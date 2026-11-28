@@ -24,7 +24,7 @@ export default function MitraPage() {
     },
     {
       question: "Siapa yang bertanggung jawab atas penjemputan?",
-      answer: "Customer atau mitra pengolah bertanggung jawab mengambil makanan langsung di lokasi UMKM sesuai jadwal yang disepakati. SavePlate menyediakan sistem pickup code untuk memastikan keamanan transaksi."
+      answer: "Customer bertanggung jawab mengambil makanan langsung di lokasi UMKM sesuai jadwal yang disepakati. SavePlate menyediakan sistem pickup code untuk memastikan keamanan transaksi."
     },
     {
       question: "Berapa lama proses verifikasi mitra?",
@@ -36,7 +36,7 @@ export default function MitraPage() {
     },
     {
       question: "Dokumen apa saja yang perlu disiapkan?",
-      answer: "Untuk UMKM: NIB/SIUP, sertifikat higiene/PIRT, foto lokasi usaha. Untuk Mitra Pengolah: profil organisasi, izin operasional pengolahan limbah (jika ada), dan dokumentasi fasilitas."
+      answer: "Untuk UMKM: NIB/SIUP, sertifikat higiene/PIRT, dan foto lokasi usaha."
     },
     {
       question: "Bagaimana jika pengajuan saya ditolak?",
@@ -85,8 +85,8 @@ export default function MitraPage() {
           </div>
 
           <div className="mitra-stat-item">
-            <div className="mitra-stat-number">4 Jenis</div>
-            <div className="mitra-stat-label">Mitra Pengolah</div>
+            <div className="mitra-stat-number">3 Peran</div>
+            <div className="mitra-stat-label">Ekosistem Terpadu</div>
           </div>
 
           <div className="mitra-stat-item">
@@ -133,33 +133,6 @@ export default function MitraPage() {
               <Link href="/gabung-umkm">
                 <button className="mitra-role-button">Daftar Sekarang</button>
               </Link>
-            </div>
-          </div>
-
-          {/* Card 2 — Mitra Pengolah */}
-          <div className="mitra-role-card mitra-role-pengolah">
-            <div className="mitra-role-content">
-              <h3 className="mitra-role-card-title">Saya Mitra Pengolah</h3>
-              <p className="mitra-role-card-desc">
-                Organisasi sosial, pembudidaya maggot, atau pengelola kompos yang membutuhkan suplai bahan organik berkualitas tinggi secara konsisten.
-              </p>
-              <ul className="mitra-role-features">
-                <li>
-                  <span className="mitra-check-icon">✓</span> Menerima Donasi Bahan Berkualitas
-                </li>
-                <li>
-                  <span className="mitra-check-icon">✓</span> Manajemen Pickup Terjadwal
-                </li>
-                <li>
-                  <span className="mitra-check-icon">✓</span> Verifikasi Badge &quot;Mitra Berdampak&quot;
-                </li>
-              </ul>
-              <Link href="/gabung-mitra-pengolah">
-                <button className="mitra-role-button">Gabung Ekosistem</button>
-              </Link>
-            </div>
-            <div className="mitra-role-image">
-              <img src="/images/karakter-mitra2.png" alt="Mitra Pengolah" />
             </div>
           </div>
         </div>
@@ -503,7 +476,7 @@ export default function MitraPage() {
           <div className="beranda-footer-column">
             <h4>Layanan Kami</h4>
             <Link href="/marketplace">Daftar Marketplace</Link>
-            <Link href="/marketplace">Daftar Sebagai Mitra Donasi</Link>
+            <Link href="/gabung-umkm">Daftar Sebagai Mitra UMKM</Link>
             <Link href="/marketplace">Voucher & Promo</Link>
             <Link href="/marketplace">Catering Sisa</Link>
           </div>
@@ -511,7 +484,7 @@ export default function MitraPage() {
           <div className="beranda-footer-column">
             <h4>Informasi</h4>
             <Link href="/marketplace">Tentang Kami</Link>
-            <Link href="/marketplace">Bantuan & FAQ</Link>
+            <Link href="/help-center">Bantuan & FAQ</Link>
             <Link href="/marketplace">Syarat & Ketentuan</Link>
             <Link href="/marketplace">Kebijakan Privasi</Link>
           </div>

@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"log"
+	"strconv"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
@@ -11,8 +14,15 @@ type ReviewHandler struct {
 }
 
 func NewReviewHandler() *ReviewHandler {
+	mlClassifier, err := services.NewMLReviewClassifier()
+	if err != nil {
+		log.Printf("⚠️ Gagal memuat model ML ulasan, fallback ke SimpleKeywordClassifier: %v", err)
+		return &ReviewHandler{
+			classifier: services.NewSimpleKeywordClassifier(),
+		}
+	}
 	return &ReviewHandler{
-		classifier: services.NewSimpleKeywordClassifier(),
+		classifier: services.NewHybridReviewClassifier(mlClassifier, services.NewLLMClientFromEnv()),
 	}
 }
 
@@ -36,35 +46,50 @@ func (h *ReviewHandler) CreateReview(c *fiber.Ctx) error {
 		})
 	}
 
-	err := services.CreateReview(db, customerID, req, h.classifier)
+	pred, err := services.CreateReview(db, customerID, req, h.classifier)
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{
 			"error": err.Error(),
 		})
 	}
 
-	return c.JSON(fiber.Map{
+	resp := fiber.Map{
 		"message": "Review berhasil disimpan",
-	})
+	}
+	if pred != nil {
+		resp["prediction"] = pred
+	}
+	return c.JSON(resp)
 }
 
 // GetKeywordSafety - GET /reviews/keywords/:umkm_id (Public, untuk badge)
 func (h *ReviewHandler) GetKeywordSafety(c *fiber.Ctx) error {
 	db := services.GetDB()
-	umkmID := c.Params("umkm_id")
+	parsedID, err := strconv.ParseUint(c.Params("umkm_id"), 10, 64)
+	if err != nil || parsedID == 0 {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "umkm_id tidak valid",
+		})
+	}
 
 	var umkm models.UMKMProfile
-	if err := db.First(&umkm, umkmID).Error; err != nil {
+	if err := db.Where("id = ? OR user_id = ?", parsedID, parsedID).First(&umkm).Error; err != nil {
 		return c.Status(404).JSON(fiber.Map{
 			"error": "UMKM tidak ditemukan",
 		})
 	}
 
-	score, err := services.GetKeywordSafetyScore(db, umkm.ID)
+	targetID := uint(parsedID)
+	score, err := services.GetKeywordSafetyScore(db, targetID)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{
 			"error": err.Error(),
 		})
+	}
+	if score.TotalAman+score.TotalWarning+score.TotalGawat == 0 && umkm.ID != targetID {
+		if alt, err := services.GetKeywordSafetyScore(db, umkm.ID); err == nil && (alt.TotalAman+alt.TotalWarning+alt.TotalGawat > 0) {
+			score = alt
+		}
 	}
 
 	return c.JSON(score)
@@ -155,17 +180,4 @@ func (h *ReviewHandler) GetReviewsByProduct(c *fiber.Ctx) error {
 		"product": product,
 		"reviews": reviews,
 	})
-}
-
-// Standalone function stubs for routes.go compatibility
-func CreateReview(c *fiber.Ctx) error {
-	return c.Status(501).JSON(fiber.Map{"error": "Not implemented - use ReviewHandler.CreateReview"})
-}
-
-func GetReviewsByUMKM(c *fiber.Ctx) error {
-	return c.Status(501).JSON(fiber.Map{"error": "Not implemented - use ReviewHandler.GetReviewsByUmkm"})
-}
-
-func GetKeywordSafetyBadge(c *fiber.Ctx) error {
-	return c.Status(501).JSON(fiber.Map{"error": "Not implemented - use ReviewHandler.GetKeywordSafety"})
 }

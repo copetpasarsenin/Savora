@@ -178,7 +178,7 @@ export default function KeuanganPage() {
             <SummaryCard
               title="Total Revenue"
               value={formatCurrency(summary?.total_service_fee || 0)}
-              subtitle="Service Fee dari semua sumber"
+              subtitle="Service Fee 5% dari transaksi orders"
               icon="💰"
             />
             <SummaryCard
@@ -186,12 +186,6 @@ export default function KeuanganPage() {
               value={formatCurrency(summary?.from_orders || 0)}
               subtitle={`${summary?.order_count || 0} transaksi`}
               icon="🛒"
-            />
-            <SummaryCard
-              title="Dari Iklan"
-              value={formatCurrency(summary?.from_ads || 0)}
-              subtitle={`${summary?.ad_count || 0} iklan`}
-              icon="📢"
             />
           </div>
 
@@ -201,7 +195,7 @@ export default function KeuanganPage() {
               Breakdown Revenue per Sumber
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '24px' }}>
-              Komposisi service fee 5% dari transaksi produk dan iklan
+              Komposisi service fee 5% dari transaksi produk
             </p>
 
             {/* Progress bars */}
@@ -232,35 +226,6 @@ export default function KeuanganPage() {
                 </div>
                 <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '6px' }}>
                   {summary?.order_count || 0} transaksi • {summary?.total_service_fee > 0 ? ((summary?.from_orders || 0) / summary.total_service_fee * 100).toFixed(1) : 0}% dari total
-                </div>
-              </div>
-
-              {/* From Ads */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '14px' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-                    📢 Service Fee dari Iklan (UMKM + Pihak Ketiga)
-                  </span>
-                  <span style={{ fontWeight: 700, color: 'var(--success-color)' }}>
-                    {formatCurrency(summary?.from_ads || 0)}
-                  </span>
-                </div>
-                <div style={{
-                  width: '100%',
-                  height: '12px',
-                  backgroundColor: 'var(--border-color)',
-                  borderRadius: '6px',
-                  overflow: 'hidden'
-                }}>
-                  <div style={{
-                    width: `${summary?.total_service_fee > 0 ? ((summary?.from_ads || 0) / summary.total_service_fee * 100) : 0}%`,
-                    height: '100%',
-                    backgroundColor: 'var(--success-color)',
-                    transition: 'width 0.3s ease'
-                  }} />
-                </div>
-                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '6px' }}>
-                  {summary?.ad_count || 0} iklan • {summary?.total_service_fee > 0 ? ((summary?.from_ads || 0) / summary.total_service_fee * 100).toFixed(1) : 0}% dari total
                 </div>
               </div>
             </div>

@@ -4,6 +4,7 @@ import {
   initialFoodScore,
 } from "./foodScore.js";
 import { baseUrl } from './apiBase.js';
+import { getToken } from './auth.js';
 
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85";
 
@@ -440,11 +441,14 @@ export function normalizeMarketplaceProduct(raw) {
 
   // Skor awal dikunci dari status Food Trust Index (PRD 12.6).
   const baseScore = initialFoodScore(base.food_trust_status || defaultMetadata.food_trust_status);
+  const rawSafety = String(base.safety_level || "").trim().toUpperCase();
+  const safetyLevel = rawSafety === "AMAN" || rawSafety === "WARNING" || rawSafety === "GAWAT" ? rawSafety : null;
 
   return {
     ...defaultMetadata,
     ...base,
     id: String(base.id),
+    umkm_id: base.umkm_id ?? null,
     name: base.name || "Rescue Deal SavePlate",
     category: base.category || "Lainnya",
     original_price: originalPrice,
@@ -457,6 +461,11 @@ export function normalizeMarketplaceProduct(raw) {
     trustScore: Number(base.trustScore ?? defaultMetadata.trustScore),
     timerMinutes: Number(base.timerMinutes ?? defaultMetadata.timerMinutes),
     photo_url: base.photo_url || defaultMetadata.photo_url,
+    safety_level: safetyLevel,
+    smart_score: base.smart_score != null && Number.isFinite(Number(base.smart_score)) ? Number(base.smart_score) : null,
+    computed_food_score: base.computed_food_score != null && Number.isFinite(Number(base.computed_food_score)) ? Number(base.computed_food_score) : null,
+    recommendation_reason: base.recommendation_reason || null,
+    score_breakdown: base.score_breakdown && typeof base.score_breakdown === "object" ? base.score_breakdown : null,
     // Timestamp & skor awal terkunci untuk scoring berbasis waktu absolut.
     _publishMs: Number.isFinite(publishMs) ? publishMs : undefined,
     _expiresMs: Number.isFinite(expiresMs) ? expiresMs : undefined,
@@ -614,6 +623,109 @@ export function selectRecommendedProducts(products, options = {}) {
   scored.sort((a, b) => b.score - a.score);
 
   return scored.slice(0, 4).map(item => item.product);
+}
+
+/**
+ * Fetch produk rekomendasi ML #2 dari GET /api/products/recommended.
+ * Fallback aman ke katalog lokal saat backend offline atau untuk slug demo non-numerik.
+ */
+export async function fetchRecommendedProducts({
+  q = "",
+  category = "",
+  productId = null,
+  limit = 4,
+  fallbackProducts = null,
+} = {}) {
+  const buildLocalFallback = () => {
+    const now = Date.now();
+    const pool = (Array.isArray(fallbackProducts)
+      ? fallbackProducts
+      : fallbackMarketplaceProducts.map(normalizeMarketplaceProduct));
+
+    const refIdStr = productId != null ? String(productId) : null;
+    const refProduct = refIdStr ? pool.find((p) => String(p.id) === refIdStr) : null;
+
+    const validPool = pool.filter((p) => {
+      if (refIdStr && String(p.id) === refIdStr) return false;
+      const { score, remainingSeconds } = computeProductScore(p, now, 0);
+      return score > 0 && remainingSeconds > 0;
+    });
+
+    let selected;
+    if (productId != null) {
+      const refCat = refProduct?.category ? String(refProduct.category).toLowerCase() : "";
+      const scored = validPool.map((p) => {
+        const { score } = computeProductScore(p, now, 0);
+        const sameCat = refCat && String(p.category || "").toLowerCase() === refCat ? 1 : 0;
+        return { product: p, sameCat, score };
+      });
+      scored.sort((a, b) => (b.sameCat - a.sameCat) || (b.score - a.score));
+      selected = scored.slice(0, limit).map((item) => item.product);
+    } else {
+      const catFilter = String(category || "").trim();
+      const qLower = String(q || "").trim().toLowerCase();
+      const filteredPool = validPool.filter((p) => {
+        if (catFilter && catFilter !== "Semua" && String(p.category || "").toLowerCase() !== catFilter.toLowerCase()) {
+          return false;
+        }
+        if (qLower) {
+          const text = `${p.name || ""} ${p.vendor || ""} ${p.category || ""}`.toLowerCase();
+          if (!text.includes(qLower)) return false;
+        }
+        return true;
+      });
+      selected = selectRecommendedProducts(filteredPool.length > 0 ? filteredPool : validPool, { now }).slice(0, limit);
+    }
+
+    return {
+      products: selected,
+      mode: productId != null ? "similar_product" : "fallback",
+      source: "fallback",
+    };
+  };
+
+  let numericProductId = 0;
+  if (productId != null && String(productId).trim() !== "") {
+    numericProductId = Number(productId);
+    if (!Number.isInteger(numericProductId) || numericProductId <= 0) {
+      return buildLocalFallback();
+    }
+  }
+
+  try {
+    const params = new URLSearchParams();
+    params.set("limit", String(limit));
+    if (String(q || "").trim()) params.set("q", String(q).trim());
+    if (String(category || "").trim() && category !== "Semua") params.set("category", String(category).trim());
+    if (numericProductId > 0) params.set("product_id", String(numericProductId));
+
+    const headers = {};
+    const token = getToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${baseUrl()}/api/products/recommended?${params.toString()}`, {
+      headers,
+      signal: AbortSignal.timeout(3000),
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok || !contentType.includes("application/json")) {
+      throw new Error("Recommended API tidak tersedia");
+    }
+    const data = await response.json();
+    if (!Array.isArray(data?.products)) {
+      throw new Error("Respons recommended tidak valid");
+    }
+
+    return {
+      products: data.products.map(normalizeMarketplaceProduct),
+      mode: data.mode || "cold_start",
+      source: "api",
+    };
+  } catch {
+    return buildLocalFallback();
+  }
 }
 
 export async function fetchMarketplaceProduct(id) {

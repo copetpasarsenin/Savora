@@ -197,6 +197,13 @@ func (h *OrderHandler) GetOrderDetail(c *fiber.Ctx) error {
 		})
 	}
 
+	// Best-effort sync status langsung ke Xendit bila masih PAYMENT_PENDING (agar localhost tanpa webhook tetap auto-update)
+	if h.xenditService != nil && order.Status == models.OrderPaymentPending && order.Payment != nil && order.Payment.ID != 0 {
+		if err := h.xenditService.CheckPaymentStatus(db, order.Payment.ID); err == nil {
+			_ = db.Preload("Product").Preload("Customer").Preload("Payment").First(&order, order.ID).Error
+		}
+	}
+
 	maskOrderForRole(claims.Role, &order)
 
 	// DTO response untuk tidak bocorkan data sensitif customer
@@ -423,13 +430,4 @@ func (h *OrderHandler) ValidatePickupCode(c *fiber.Ctx) error {
 		"order":                 order,
 		"verified_weight_grams": verifiedWeightGrams,
 	})
-}
-
-// Standalone function stubs for routes.go compatibility
-func GetOrdersByUMKM(c *fiber.Ctx) error {
-	return c.Status(501).JSON(fiber.Map{"error": "Not implemented"})
-}
-
-func UpdateOrderStatus(c *fiber.Ctx) error {
-	return c.Status(501).JSON(fiber.Map{"error": "Not implemented - use OrderHandler.UpdateOrderStatus"})
 }

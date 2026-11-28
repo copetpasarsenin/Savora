@@ -93,9 +93,11 @@ type CreateReviewRequest struct {
 	Keywords []string `json:"keywords"`
 }
 
-// CreateReview membuat review dengan keyword classification
-func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classifier KeywordClassifier) error {
-	return db.Transaction(func(tx *gorm.DB) error {
+// CreateReview membuat review dengan keyword classification + prediksi ML #1 bila tersedia.
+func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classifier KeywordClassifier) (*ReviewSafetyPrediction, error) {
+	var prediction *ReviewSafetyPrediction
+
+	err := db.Transaction(func(tx *gorm.DB) error {
 		// 1. Validasi order
 		var order models.Order
 		if err := tx.Preload("Product").First(&order, req.OrderID).Error; err != nil {
@@ -139,11 +141,13 @@ func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classif
 			return err
 		}
 
-		// 4. Klasifikasi keyword & insert review_keywords
+		// 4. Klasifikasi keyword & teks bebas (ML #1) -> insert review_keywords
 		classified := make(map[string]string)
+		savedCount := 0
+		hasGawatKeyword := false
 		if len(req.Keywords) > 0 {
 			classified = classifier.ClassifyKeywords(req.Keywords)
-			
+
 			for keyword, level := range classified {
 				// Hanya simpan keyword yang dikenali (level tidak kosong)
 				if level != "" {
@@ -156,6 +160,38 @@ func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classif
 					if err := tx.Create(&reviewKeyword).Error; err != nil {
 						return err
 					}
+					savedCount++
+					if level == models.KeywordGawat {
+						hasGawatKeyword = true
+					}
+				}
+			}
+		}
+
+		combinedText := strings.TrimSpace(req.Comment)
+		if combinedText == "" && len(req.Keywords) > 0 {
+			combinedText = strings.Join(req.Keywords, " ")
+		}
+		if tc, ok := classifier.(TextSafetyClassifier); ok && combinedText != "" {
+			pred := tc.PredictText(combinedText)
+			prediction = &pred
+
+			if savedCount == 0 || (pred.Level == models.KeywordGawat && !hasGawatKeyword) {
+				mlKeyword := "ulasan_ml"
+				if len(pred.TopTerms) > 0 {
+					mlKeyword = pred.TopTerms[0]
+				}
+				reviewKeyword := models.ReviewKeyword{
+					ReviewID:  review.ID,
+					Keyword:   mlKeyword,
+					Level:     pred.Level,
+					CreatedAt: time.Now(),
+				}
+				if err := tx.Create(&reviewKeyword).Error; err != nil {
+					return err
+				}
+				if pred.Level == models.KeywordGawat {
+					hasGawatKeyword = true
 				}
 			}
 		}
@@ -172,16 +208,16 @@ func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classif
 		}
 
 		// 7. Flag admin jika ada keyword GAWAT (REVISI #16)
-		for _, level := range classified {
-			if level == models.KeywordGawat {
-				// TODO: Trigger notification ke admin untuk verifikasi
-				// Implementasi notifikasi di fase berikutnya
-				break
-			}
+		if hasGawatKeyword {
+			// TODO: Trigger notification ke admin untuk verifikasi / Hybrid LLM check
 		}
 
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return prediction, nil
 }
 
 // updateKeywordScores menghitung ulang agregat keyword per UMKM (rolling 30 hari)
@@ -240,14 +276,20 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 		safetyLevel = models.KeywordWarning
 	}
 
-	// Upsert keyword_scores
+	// Upsert keyword_scores (FK keyword_scores.umkm_id mengacu ke umkm_profiles.id bila tersedia)
+	scoreKeyID := umkmID
+	var umkmProfile models.UMKMProfile
+	if err := tx.Where("user_id = ?", umkmID).First(&umkmProfile).Error; err == nil && umkmProfile.ID != 0 {
+		scoreKeyID = umkmProfile.ID
+	}
+
 	var keywordScore models.KeywordScore
-	err = tx.Where("umkm_id = ?", umkmID).First(&keywordScore).Error
+	err = tx.Where("umkm_id = ?", scoreKeyID).First(&keywordScore).Error
 
 	if err == gorm.ErrRecordNotFound {
 		// Insert baru
 		keywordScore = models.KeywordScore{
-			UmkmID:       umkmID,
+			UmkmID:       scoreKeyID,
 			TotalAman:    totalAman,
 			TotalWarning: totalWarning,
 			TotalGawat:   totalGawat,
@@ -266,6 +308,9 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 
 // updateUmkmRating menghitung ulang rata-rata rating UMKM
 func updateUmkmRating(tx *gorm.DB, umkmID uint) error {
+	if !tx.Migrator().HasColumn(&models.UMKMProfile{}, "rating") {
+		return nil
+	}
 	var avgRating float64
 	err := tx.Raw(`
 		SELECT COALESCE(AVG(rating), 0)
@@ -279,7 +324,7 @@ func updateUmkmRating(tx *gorm.DB, umkmID uint) error {
 
 	// Update rating di umkm_profiles
 	return tx.Model(&models.UMKMProfile{}).
-		Where("id = ?", umkmID).
+		Where("id = ? OR user_id = ?", umkmID, umkmID).
 		Update("rating", avgRating).Error
 }
 

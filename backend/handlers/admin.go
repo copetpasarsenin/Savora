@@ -763,6 +763,19 @@ func GetProductsHandler(c *fiber.Ctx) error {
 	})
 }
 
+func normalizeModerateProductStatus(raw string) (normalizedStatus string, auditAction string, ok bool) {
+	switch raw {
+	case "Active", models.ProductStatusAktif:
+		return models.ProductStatusAktif, "MODERATE_PRODUCT_ACTIVE", true
+	case "Suspended":
+		return models.ProductStatusSuspended, "MODERATE_PRODUCT_SUSPENDED", true
+	case "Warning":
+		return "Warning", "MODERATE_PRODUCT_WARNING", true
+	default:
+		return "", "", false
+	}
+}
+
 // ModerateProductHandler - PATCH /api/admin/products/{id}/status
 func ModerateProductHandler(c *fiber.Ctx) error {
 	// Get admin user from context
@@ -797,13 +810,7 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 	}
 
 	// Normalisasi input dari Bahasa Inggris ke Bahasa Indonesia (backward compatibility)
-	statusMap := map[string]string{
-		"Active":    models.ProductStatusAktif,
-		"Suspended": models.ProductStatusSuspended,
-		"Warning":   "Warning", // special action, tidak diset ke product.Status
-	}
-
-	normalizedStatus, valid := statusMap[req.Status]
+	normalizedStatus, action, valid := normalizeModerateProductStatus(req.Status)
 	if !valid {
 		return c.Status(fiber.StatusBadRequest).JSON(APIResponse{
 			Success: false,
@@ -843,14 +850,7 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 		}
 	}
 
-	// Create audit log (gunakan req.Status asli untuk backward compatibility)
-	action := "MODERATE_PRODUCT_WARNING"
-	switch req.Status {
-	case "Active":
-		action = "MODERATE_PRODUCT_ACTIVE"
-	case "Suspended":
-		action = "MODERATE_PRODUCT_SUSPENDED"
-	}
+	// Create audit log
 	createAuditLog(claims.UserID, action, "PRODUCT", uint(productID), req.Note)
 
 	return c.JSON(APIResponse{

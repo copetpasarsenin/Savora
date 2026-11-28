@@ -9,6 +9,21 @@
 //   2. Menyediakan fallback klasifikasi lokal yang MENIRU threshold
 //      backend sesuai PRD 12.7 (REVISI #16), BUKAN worst-case.
 
+import { baseUrl } from "./apiBase.js";
+import { apiPost } from "./api.js";
+
+export const REVIEW_KEYWORD_OPTIONS = [
+  "enak",
+  "segar",
+  "hangat",
+  "bersih",
+  "kurang segar",
+  "dingin",
+  "kemasan rusak",
+  "basi",
+  "bau busuk",
+];
+
 // Tiga tingkat keamanan, dari paling gawat ke paling aman.
 export const SAFETY_LEVELS = {
   gawat: { key: "gawat", label: "Gawat", rank: 3, className: "is-gawat" },
@@ -184,4 +199,106 @@ export function deriveRestaurantSafety(reviews, apiLevel) {
 
   // Selain itu: Aman.
   return { level: SAFETY_LEVELS.aman, counts, keywords: [...allKeywords] };
+}
+
+export function normalizeBackendReview(raw) {
+  const base = raw && typeof raw === "object" ? raw : {};
+  const reviewerId = base.reviewer_id ?? null;
+  return {
+    id: base.id ?? null,
+    order_id: base.order_id ?? null,
+    reviewer_id: reviewerId,
+    target_id: base.target_id ?? null,
+    name: base.reviewer_name || base.name || (reviewerId ? `Pelanggan #${reviewerId}` : "Pelanggan"),
+    rating: Number(base.rating) || 0,
+    comment: base.comment || "",
+    keywords: base.keywords || "",
+    created_at: base.created_at || null,
+    review_keywords: Array.isArray(base.review_keywords) ? base.review_keywords : [],
+  };
+}
+
+export async function fetchProductReviews(productId) {
+  const numId = Number(productId);
+  if (!Number.isInteger(numId) || numId <= 0) {
+    return { reviews: null, source: "fallback" };
+  }
+  try {
+    const response = await fetch(`${baseUrl()}/api/reviews/product/${numId}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok || !contentType.includes("application/json")) {
+      throw new Error("Reviews API tidak tersedia");
+    }
+    const data = await response.json();
+    if (!Array.isArray(data?.reviews)) {
+      throw new Error("Format respons ulasan tidak valid");
+    }
+    return {
+      reviews: data.reviews.map(normalizeBackendReview),
+      source: "api",
+    };
+  } catch {
+    return { reviews: null, source: "fallback" };
+  }
+}
+
+export async function fetchUmkmKeywordSafety(umkmId) {
+  const numId = Number(umkmId);
+  if (!Number.isInteger(numId) || numId <= 0) {
+    return { safety_level: null, total_aman: 0, total_warning: 0, total_gawat: 0, source: "fallback" };
+  }
+  try {
+    const response = await fetch(`${baseUrl()}/api/reviews/keywords/${numId}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok || !contentType.includes("application/json")) {
+      throw new Error("Keyword safety API tidak tersedia");
+    }
+    const data = await response.json();
+    return {
+      safety_level: data?.safety_level || null,
+      total_aman: Number(data?.total_aman || 0),
+      total_warning: Number(data?.total_warning || 0),
+      total_gawat: Number(data?.total_gawat || 0),
+      source: "api",
+    };
+  } catch {
+    return { safety_level: null, total_aman: 0, total_warning: 0, total_gawat: 0, source: "fallback" };
+  }
+}
+
+export async function submitReview({ orderId, rating, comment = "", keywords = [] } = {}) {
+  const oid = Number(orderId);
+  if (!Number.isInteger(oid) || oid <= 0) {
+    return { ok: false, error: "ID order tidak valid untuk ulasan" };
+  }
+  const r = Number(rating);
+  if (!Number.isInteger(r) || r < 1 || r > 5) {
+    return { ok: false, error: "Rating harus antara 1 sampai 5 bintang" };
+  }
+  const cleanedKeywords = Array.isArray(keywords)
+    ? keywords.map((kw) => String(kw || "").trim()).filter(Boolean)
+    : [];
+
+  try {
+    const res = await apiPost("/reviews", {
+      order_id: oid,
+      rating: r,
+      comment: String(comment || "").trim(),
+      keywords: cleanedKeywords,
+    });
+    return {
+      ok: true,
+      message: res?.message || "Review berhasil disimpan",
+      prediction: res?.prediction || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || "Gagal mengirim ulasan",
+    };
+  }
 }

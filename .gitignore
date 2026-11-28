@@ -86,3 +86,8 @@ backend/check_*.go
 PROPOSAL AMBA.docx
 Template Proposal CODE 6.0 (2).pdf
 .claude
+
+# Offline ML training artifacts
+ml/.venv/
+ml/__pycache__/
+ml/data/raw/

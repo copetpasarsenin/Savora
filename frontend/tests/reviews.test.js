@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import {
   classifyReviewText,
   deriveRestaurantSafety,
+  fetchProductReviews,
+  fetchUmkmKeywordSafety,
+  normalizeBackendReview,
   normalizeSafetyLevel,
   SAFETY_LEVELS,
+  submitReview,
 } from "../src/lib/reviews.js";
 
 // ---------------------------------------------------------------------------
@@ -172,4 +176,118 @@ test("normalizeSafetyLevel maps strings case-insensitively and rejects junk", ()
   assert.equal(normalizeSafetyLevel("aman"), SAFETY_LEVELS.aman);
   assert.equal(normalizeSafetyLevel("tidak-ada"), null);
   assert.equal(normalizeSafetyLevel(""), null);
+});
+
+// ---------------------------------------------------------------------------
+// Backend API integration helpers (ML #1 + Hybrid LLM)
+// ---------------------------------------------------------------------------
+
+test("normalizeBackendReview maps review_keywords and reviewer fallback name", () => {
+  const normalized = normalizeBackendReview({
+    id: 10,
+    order_id: 55,
+    reviewer_id: 9,
+    rating: "4",
+    comment: "Masih hangat tapi agak dingin kuahnya",
+    review_keywords: [{ id: 1, keyword: "dingin", level: "WARNING" }],
+  });
+  assert.equal(normalized.id, 10);
+  assert.equal(normalized.name, "Pelanggan #9");
+  assert.equal(normalized.rating, 4);
+  assert.equal(normalized.review_keywords.length, 1);
+});
+
+test("fetchProductReviews and fetchUmkmKeywordSafety parse API payloads and fallback safely", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/api/reviews/product/7")) {
+      return new Response(
+        JSON.stringify({
+          reviews: [{ id: 1, reviewer_id: 3, rating: 5, comment: "Segar dan enak", review_keywords: [] }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (target.includes("/api/reviews/keywords/5")) {
+      return new Response(
+        JSON.stringify({ umkm_id: 5, total_aman: 4, total_warning: 1, total_gawat: 0, safety_level: "AMAN" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error("network error");
+  };
+
+  try {
+    const revApi = await fetchProductReviews(7);
+    assert.equal(revApi.source, "api");
+    assert.equal(revApi.reviews.length, 1);
+    assert.equal(revApi.reviews[0].name, "Pelanggan #3");
+
+    const slugSkip = await fetchProductReviews("nasi-campur-bali");
+    assert.equal(slugSkip.source, "fallback");
+    assert.equal(slugSkip.reviews, null);
+
+    const kwApi = await fetchUmkmKeywordSafety(5);
+    assert.equal(kwApi.source, "api");
+    assert.equal(kwApi.safety_level, "AMAN");
+    assert.equal(kwApi.total_aman, 4);
+
+    const kwErr = await fetchUmkmKeywordSafety(999);
+    assert.equal(kwErr.source, "fallback");
+    assert.equal(kwErr.safety_level, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("submitReview validates inputs and returns ML #1 + Hybrid LLM prediction on success", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  let capturedMethod = "";
+  let capturedUrl = "";
+
+  globalThis.fetch = async (url, init) => {
+    called = true;
+    capturedUrl = String(url);
+    capturedMethod = init?.method || "GET";
+    return new Response(
+      JSON.stringify({
+        message: "Review berhasil disimpan",
+        prediction: {
+          level: "GAWAT",
+          confidence: 0.91,
+          top_terms: ["basi"],
+          needs_llm_check: true,
+          llm_verification: {
+            verified_level: "GAWAT",
+            reason: "Terindikasi makanan basi.",
+            action: "Periksa batch produksi segera.",
+            model: "openai/gpt-oss-120b",
+          },
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  try {
+    const invalidOrder = await submitReview({ orderId: "ORD-DEMO", rating: 5, comment: "ok" });
+    assert.equal(invalidOrder.ok, false);
+    assert.equal(called, false);
+
+    const invalidRating = await submitReview({ orderId: 12, rating: 6, comment: "ok" });
+    assert.equal(invalidRating.ok, false);
+    assert.equal(called, false);
+
+    const okRes = await submitReview({ orderId: 12, rating: 1, comment: "Sudah basi", keywords: ["basi"] });
+    assert.equal(called, true);
+    assert.ok(capturedUrl.endsWith("/api/reviews"));
+    assert.equal(capturedMethod, "POST");
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.prediction.level, "GAWAT");
+    assert.equal(okRes.prediction.llm_verification.verified_level, "GAWAT");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

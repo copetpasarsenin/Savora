@@ -419,7 +419,7 @@ export default function CartPage() {
           <div className="beranda-footer-column">
             <h4>Informasi</h4>
             <Link href="/marketplace">Tentang Kami</Link>
-            <Link href="/marketplace">Bantuan & FAQ</Link>
+            <Link href="/help-center">Bantuan & FAQ</Link>
             <Link href="/marketplace">Syarat & Ketentuan</Link>
             <Link href="/marketplace">Kebijakan Privasi</Link>
           </div>

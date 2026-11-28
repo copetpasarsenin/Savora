@@ -351,19 +351,18 @@ export const articles = {
   "layanan-lainnya": {
     id: "layanan-lainnya",
     category: "Informasi Umum",
-    title: "Layanan Lain di Ekosistem SavePlate",
+    title: "Layanan di Ekosistem SavePlate",
     searchText:
-      "Selain marketplace SavePlate juga menghadirkan program Donasi Makanan Surplus menghubungkan mitra UMKM dengan mitra donasi terverifikasi agar makanan layak yang tidak terjual tetap sampai ke yang membutuhkan serta ruang promosi bagi UMKM untuk menjangkau lebih banyak pelanggan. Pelajari cara menjadi Mitra Donasi.",
+      "SavePlate menghubungkan mitra UMKM kuliner dengan pelanggan melalui marketplace makanan surplus berbasis Food Trust Index serta menyediakan pengelolaan waste log untuk memantau makanan tidak layak konsumsi.",
     Content: ({ LinkTo }) => (
       <>
         <p>
-          Selain marketplace, SavePlate juga menghadirkan program{" "}
-          <strong>Donasi Makanan Surplus</strong> — menghubungkan mitra UMKM
-          dengan mitra donasi terverifikasi agar makanan layak yang tidak
-          terjual tetap sampai ke yang membutuhkan — serta ruang promosi bagi
-          UMKM untuk menjangkau lebih banyak pelanggan.{" "}
-          <LinkTo href="/mitra-donasi/register">
-            Pelajari cara menjadi Mitra Donasi
+          SavePlate menghubungkan mitra UMKM kuliner dengan pelanggan melalui
+          marketplace makanan surplus berbasis{" "}
+          <strong>Food Trust Index</strong>, serta menyediakan pengelolaan{" "}
+          <em>waste log</em> untuk memantau makanan tidak layak konsumsi.{" "}
+          <LinkTo href="/gabung-umkm">
+            Pelajari cara mendaftar sebagai Mitra UMKM
           </LinkTo>
           .
         </p>

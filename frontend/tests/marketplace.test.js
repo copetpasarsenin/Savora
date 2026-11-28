@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterMarketplaceProducts, normalizeMarketplaceProduct, selectRecommendedProducts } from "../src/lib/marketplace.js";
+import {
+  fetchRecommendedProducts,
+  filterMarketplaceProducts,
+  normalizeMarketplaceProduct,
+  selectRecommendedProducts,
+} from "../src/lib/marketplace.js";
 
 const now = Date.now();
 const products = [
@@ -263,4 +268,100 @@ test("normalizeMarketplaceProduct: produk API tanpa expires_at dan tanpa timerMi
   const expectedExpiresMs = createdAt.getTime() + 120 * 60 * 1000;
   assert.strictEqual(product._expiresMs, expectedExpiresMs, "Should derive _expiresMs from created_at + default timerMinutes");
   assert.ok(Number.isFinite(product._expiresMs), "_expiresMs should be a valid timestamp");
+});
+
+test("normalizeMarketplaceProduct preserves ML #2 fields and suppresses BELUM_CUKUP_DATA safety_level", () => {
+  const neutral = normalizeMarketplaceProduct({
+    id: 12,
+    umkm_id: 5,
+    name: "Nasi Padang",
+    original_price: 24000,
+    rescue_price: 12000,
+    stock: 4,
+    safety_level: "BELUM_CUKUP_DATA",
+    smart_score: 78.45,
+    computed_food_score: 88,
+    recommendation_reason: "Segera diselamatkan sebelum kedaluwarsa",
+    score_breakdown: { content_similarity: 0.5, urgency_score: 0.8, discount_score: 1, safety_score: 0.85 },
+  });
+  assert.equal(neutral.umkm_id, 5);
+  assert.equal(neutral.safety_level, null);
+  assert.equal(neutral.smart_score, 78.45);
+  assert.equal(neutral.computed_food_score, 88);
+  assert.equal(neutral.recommendation_reason, "Segera diselamatkan sebelum kedaluwarsa");
+  assert.equal(neutral.score_breakdown.urgency_score, 0.8);
+
+  const warned = normalizeMarketplaceProduct({ id: 13, safety_level: "warning" });
+  assert.equal(warned.safety_level, "WARNING");
+});
+
+test("fetchRecommendedProducts calls /api/products/recommended with query params and normalizes ML #2 payload", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+  globalThis.fetch = async (url) => {
+    capturedUrl = String(url);
+    return new Response(
+      JSON.stringify({
+        mode: "query",
+        total: 1,
+        products: [
+          {
+            id: 42,
+            umkm_id: 7,
+            name: "Roti Gandum Surplus",
+            category: "Bakery",
+            original_price: 30000,
+            rescue_price: 15000,
+            stock: 3,
+            food_trust_status: "Fresh",
+            smart_score: 84.2,
+            computed_food_score: 91,
+            safety_level: "AMAN",
+            recommendation_reason: "Relevan dengan minat pencarian Anda",
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  try {
+    const res = await fetchRecommendedProducts({ q: "roti", category: "Bakery", limit: 4 });
+    assert.ok(capturedUrl.includes("/api/products/recommended?"));
+    assert.ok(capturedUrl.includes("q=roti"));
+    assert.ok(capturedUrl.includes("category=Bakery"));
+    assert.ok(capturedUrl.includes("limit=4"));
+    assert.equal(res.source, "api");
+    assert.equal(res.mode, "query");
+    assert.equal(res.products.length, 1);
+    assert.equal(res.products[0].smart_score, 84.2);
+    assert.equal(res.products[0].safety_level, "AMAN");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchRecommendedProducts skips network for non-numeric demo slug and falls back on fetch failure", async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    throw new Error("offline");
+  };
+
+  try {
+    const slugRes = await fetchRecommendedProducts({ productId: "nasi-campur-bali", limit: 4 });
+    assert.equal(fetchCalled, false);
+    assert.equal(slugRes.source, "fallback");
+    assert.equal(slugRes.mode, "similar_product");
+    assert.ok(slugRes.products.length > 0);
+    assert.ok(slugRes.products.every((p) => p.id !== "nasi-campur-bali"));
+
+    const offlineRes = await fetchRecommendedProducts({ productId: 99, limit: 4 });
+    assert.equal(fetchCalled, true);
+    assert.equal(offlineRes.source, "fallback");
+    assert.ok(offlineRes.products.length > 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

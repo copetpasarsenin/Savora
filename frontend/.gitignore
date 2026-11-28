@@ -51,3 +51,5 @@ frontend/*.jpg
 /hero-screenshot.png
 /*-spec.txt
 .DS_Store
+testsprite_tests/tmp/
+testsprite_tests/tmp/config.json

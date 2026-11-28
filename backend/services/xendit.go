@@ -12,23 +12,35 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/saveplate/backend/models"
 	"gorm.io/gorm"
 )
 
+const defaultXenditAPIBaseURL = "https://api.xendit.co"
+
 // XenditService menghandle payment gateway Xendit
 type XenditService struct {
 	secretKey     string
 	callbackToken string
+	apiBaseURL    string
 }
 
 func NewXenditService() *XenditService {
 	return &XenditService{
 		secretKey:     os.Getenv("XENDIT_SECRET_KEY"),
 		callbackToken: os.Getenv("XENDIT_CALLBACK_TOKEN"),
+		apiBaseURL:    defaultXenditAPIBaseURL,
 	}
+}
+
+func (x *XenditService) baseURL() string {
+	if x != nil && strings.TrimSpace(x.apiBaseURL) != "" {
+		return strings.TrimRight(strings.TrimSpace(x.apiBaseURL), "/")
+	}
+	return defaultXenditAPIBaseURL
 }
 
 // CreateInvoice membuat invoice Xendit via real API call
@@ -102,7 +114,7 @@ func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.
 
 // callXenditCreateInvoice memanggil Xendit Invoice API
 func (x *XenditService) callXenditCreateInvoice(payload map[string]interface{}) (map[string]interface{}, error) {
-	apiURL := "https://api.xendit.co/v2/invoices"
+	apiURL := x.baseURL() + "/v2/invoices"
 
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
@@ -323,7 +335,75 @@ func generatePickupCode() string {
 	return string(b)
 }
 
+func (x *XenditService) callXenditGetInvoice(ctx context.Context, invoiceID string) (map[string]interface{}, []byte, error) {
+	apiURL := x.baseURL() + "/v2/invoices/" + invoiceID
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	authHeader := "Basic " + base64.StdEncoding.EncodeToString([]byte(x.secretKey+":"))
+	req.Header.Set("Authorization", authHeader)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, body, fmt.Errorf("xendit_get_status_%d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var result map[string]interface{}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, body, err
+	}
+	return result, body, nil
+}
+
+// CheckPaymentStatus memeriksa status invoice terbaru langsung ke Xendit (berguna di localhost tanpa webhook publik).
 func (x *XenditService) CheckPaymentStatus(db *gorm.DB, paymentID uint) error {
-	_ = context.Background()
-	return nil // TODO: implement manual check
+	if x == nil || strings.TrimSpace(x.secretKey) == "" || paymentID == 0 {
+		return nil
+	}
+
+	var payment models.Payment
+	if err := db.First(&payment, paymentID).Error; err != nil {
+		return err
+	}
+
+	if payment.PaymentStatus == models.PaymentPaid ||
+		payment.PaymentStatus == models.PaymentExpired ||
+		payment.PaymentStatus == models.PaymentFailed ||
+		strings.TrimSpace(payment.ProviderOrderID) == "" {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	invoiceResp, rawBody, err := x.callXenditGetInvoice(ctx, payment.ProviderOrderID)
+	if err != nil {
+		return err
+	}
+
+	rawStatus, _ := invoiceResp["status"].(string)
+	status := strings.ToUpper(strings.TrimSpace(rawStatus))
+	switch status {
+	case "PAID", "SETTLED", "EXPIRED", "FAILED":
+		_ = db.Create(&models.PaymentLog{
+			PaymentID:  payment.ID,
+			Event:      "invoice.sync." + status,
+			RawPayload: string(rawBody),
+			TokenValid: true,
+		})
+		return processPaymentStatus(db, payment, status)
+	default:
+		return nil
+	}
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard, Package, ShoppingCart, BarChart2, Settings,
-  Store, Building, Leaf, Globe, Shield, CreditCard, FileText, LifeBuoy, AlertTriangle, ArrowLeft, Megaphone, LogOut
+  Store, Building, Leaf, Globe, Shield, CreditCard, FileText, LifeBuoy, AlertTriangle, ArrowLeft, LogOut
 } from "lucide-react";
 import { useUmkm } from '@/context/UmkmContext';
 import { logout, confirmLogout } from '@/lib/auth';
@@ -25,7 +25,6 @@ function SidebarContent({ onClose }) {
     { name: "Produk", href: "/produk", icon: <Package size={20} /> },
     { name: "Pesanan", href: "/pesanan", icon: <ShoppingCart size={20} /> },
     { name: "Analitik & Insight", href: "/analitik", icon: <BarChart2 size={20} /> },
-    { name: "Promosi", href: "/promosi", icon: <Megaphone size={20} /> },
   ];
 
   const profilMenus = [

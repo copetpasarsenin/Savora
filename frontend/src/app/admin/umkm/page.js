@@ -52,7 +52,16 @@ export default function KelolaUMKMPage() {
       const data = await apiFetch(`/admin/umkm?${params}`);
 
       if (data.success) {
-        setUmkmList(data.data.umkm_list || []);
+        const normalized = (data.data.umkm_list || []).map((u) => ({
+          ...u,
+          business_name: u.business_name || u.nama_bisnis || u.user_name || "-",
+          category: u.category || u.jenis_bisnis || "",
+          email: u.email || u.user_email || "",
+          status: u.status || u.user_status || "ACTIVE",
+          phone: u.phone || u.kontak_telepon || "",
+          address: u.address || u.alamat_operasional || "",
+        }));
+        setUmkmList(normalized);
       } else {
         setError(data.error?.message || "Gagal memuat data UMKM");
       }
@@ -183,14 +192,20 @@ export default function KelolaUMKMPage() {
     return <Badge variant={config.variant}>{config.label}</Badge>;
   }
 
-  // Filter UMKM by search term (client-side)
+  // Filter UMKM (search + dropdown filters)
   const filteredUMKM = umkmList.filter((u) => {
-    const searchLower = searchTerm.toLowerCase();
-    return (
+    const searchLower = searchTerm.trim().toLowerCase();
+    const matchesSearch = !searchLower || (
       u.business_name?.toLowerCase().includes(searchLower) ||
       u.email?.toLowerCase().includes(searchLower) ||
       u.category?.toLowerCase().includes(searchLower)
     );
+    const matchesCategory = !filterCategory ||
+      u.category?.toLowerCase() === filterCategory.toLowerCase();
+    const matchesStatus = !filterStatus || u.status === filterStatus;
+    const matchesVerification = !filterVerification ||
+      u.verification_status === filterVerification;
+    return matchesSearch && matchesCategory && matchesStatus && matchesVerification;
   });
 
   // Table columns (per spec §6.1: nama+kategori, status, verification_status, jumlah produk, orders completed, rating)

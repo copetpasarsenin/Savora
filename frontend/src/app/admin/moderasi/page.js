@@ -145,7 +145,6 @@ export default function ModerasiPage() {
                 <option value="CUSTOMER">Customer</option>
                 <option value="UMKM">UMKM</option>
                 <option value="ADMIN">Admin</option>
-                <option value="MITRA_DONASI">Mitra Donasi</option>
               </select>
             </div>
             <div>

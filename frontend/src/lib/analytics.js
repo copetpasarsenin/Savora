@@ -33,7 +33,27 @@ export const fallbackInsight = {
       { keyword: "basi", count: 1 },
     ],
   },
+  ai_insight: {
+    summary: "Performa toko stabil dengan dominasi penjualan pada menu siap saji dan status keamanan ulasan Aman.",
+    recommendations: [
+      "Pertahankan diskon dinamis saat masa layak tinggal di bawah 40% untuk mempercepat serapan stok.",
+      "Pantau ulasan terkait suhu makanan dan ketahanan kemasan agar rating tetap di atas 4,5.",
+    ],
+    source: "local_fallback",
+  },
 };
+
+export function normalizeAiInsight(raw) {
+  const base = raw && typeof raw === "object" ? raw : {};
+  return {
+    summary: typeof base.summary === "string" ? base.summary : "",
+    recommendations: Array.isArray(base.recommendations)
+      ? base.recommendations.map((item) => String(item || "").trim()).filter(Boolean)
+      : [],
+    model: typeof base.model === "string" ? base.model : "",
+    source: typeof base.source === "string" && base.source ? base.source : "deterministic_fallback",
+  };
+}
 
 /**
  * Rapikan satu baris penjualan produk agar aman dirender.
@@ -66,11 +86,14 @@ export function normalizeInsight(raw) {
     total_units: Number(base.total_units ?? 0),
     top_products: top,
     keyword_safety: base.keyword_safety || { badge: "Belum Cukup Data", top_positive: [], top_negative: [] },
+    ai_insight: normalizeAiInsight(base.ai_insight),
   };
 }
 
-async function fetchJson(path) {
-  const response = await fetch(`${baseUrl()}${path}`);
+async function fetchJson(path, timeoutMs = 5000) {
+  const response = await fetch(`${baseUrl()}${path}`, {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   const contentType = response.headers.get("content-type") || "";
   if (!response.ok || !contentType.includes("application/json")) {
     throw new Error("Analytics API tidak tersedia");
@@ -99,10 +122,16 @@ export async function fetchTopProducts(umkmId = DEFAULT_UMKM_ID, limit = 5) {
  */
 export async function fetchUmkmInsight(umkmId = DEFAULT_UMKM_ID) {
   try {
-    const data = await fetchJson(`/api/analytics/insight/${umkmId}`);
-    return normalizeInsight(data);
+    const data = await fetchJson(`/api/analytics/insight/${umkmId}`, 15000);
+    return {
+      ...normalizeInsight(data),
+      source: "api",
+    };
   } catch {
-    return normalizeInsight(fallbackInsight);
+    return {
+      ...normalizeInsight(fallbackInsight),
+      source: "fallback",
+    };
   }
 }
 

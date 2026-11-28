@@ -1,0 +1,321 @@
+{
+  "dataset_total": 23679,
+  "class_distribution": {
+    "AMAN": 22366,
+    "WARNING": 1242,
+    "GAWAT": 71
+  },
+  "splits": {
+    "train": 16575,
+    "val": 3552,
+    "test": 3552
+  },
+  "vocab_size": 8000,
+  "val_macro_f1_by_c": {
+    "0.5": 0.6591,
+    "1.0": 0.6718,
+    "2.0": 0.6882,
+    "4.0": 0.6587
+  },
+  "selected_c": 2.0,
+  "rule_based_test": {
+    "accuracy": 0.904,
+    "macro_f1": 0.4317,
+    "weighted_f1": 0.9047,
+    "per_class": {
+      "AMAN": {
+        "precision": 0.9512,
+        "recall": 0.9475,
+        "f1": 0.9494,
+        "support": 3355
+      },
+      "WARNING": {
+        "precision": 0.1842,
+        "recall": 0.1129,
+        "f1": 0.14,
+        "support": 186
+      },
+      "GAWAT": {
+        "precision": 0.1146,
+        "recall": 1.0,
+        "f1": 0.2056,
+        "support": 11
+      }
+    },
+    "confusion_matrix_labels": [
+      "AMAN",
+      "WARNING",
+      "GAWAT"
+    ],
+    "confusion_matrix": [
+      [
+        3179,
+        93,
+        83
+      ],
+      [
+        163,
+        21,
+        2
+      ],
+      [
+        0,
+        0,
+        11
+      ]
+    ],
+    "stress_slice_count": 139,
+    "stress_slice_accuracy": 0.3741
+  },
+  "ml_test": {
+    "accuracy": 0.9474,
+    "macro_f1": 0.8343,
+    "weighted_f1": 0.9533,
+    "per_class": {
+      "AMAN": {
+        "precision": 0.9898,
+        "recall": 0.9544,
+        "f1": 0.9718,
+        "support": 3355
+      },
+      "WARNING": {
+        "precision": 0.5,
+        "recall": 0.8226,
+        "f1": 0.622,
+        "support": 186
+      },
+      "GAWAT": {
+        "precision": 0.9091,
+        "recall": 0.9091,
+        "f1": 0.9091,
+        "support": 11
+      }
+    },
+    "confusion_matrix_labels": [
+      "AMAN",
+      "WARNING",
+      "GAWAT"
+    ],
+    "confusion_matrix": [
+      [
+        3202,
+        153,
+        0
+      ],
+      [
+        32,
+        153,
+        1
+      ],
+      [
+        1,
+        0,
+        10
+      ]
+    ],
+    "stress_slice_count": 139,
+    "stress_slice_accuracy": 0.964
+  },
+  "top_features": {
+    "AMAN": [
+      {
+        "term": "enak",
+        "weight": 4.8441
+      },
+      {
+        "term": "cepat",
+        "weight": 3.1133
+      },
+      {
+        "term": "mantap",
+        "weight": 2.9347
+      },
+      {
+        "term": "aman",
+        "weight": 2.7075
+      },
+      {
+        "term": "bagus",
+        "weight": 2.6759
+      },
+      {
+        "term": "sesuai",
+        "weight": 2.6429
+      },
+      {
+        "term": "suka",
+        "weight": 2.0162
+      },
+      {
+        "term": "cocok",
+        "weight": 1.9529
+      },
+      {
+        "term": "seller",
+        "weight": 1.9388
+      },
+      {
+        "term": "good",
+        "weight": 1.9199
+      }
+    ],
+    "GAWAT": [
+      {
+        "term": "busuk",
+        "weight": 9.9869
+      },
+      {
+        "term": "basi",
+        "weight": 8.6711
+      },
+      {
+        "term": "expired",
+        "weight": 5.2174
+      },
+      {
+        "term": "asam",
+        "weight": 4.5154
+      },
+      {
+        "term": "bau",
+        "weight": 3.4292
+      },
+      {
+        "term": "expired msh",
+        "weight": 3.1286
+      },
+      {
+        "term": "baunya",
+        "weight": 3.1261
+      },
+      {
+        "term": "kadaluarsa",
+        "weight": 3.125
+      },
+      {
+        "term": "gua",
+        "weight": 2.9849
+      },
+      {
+        "term": "komplain",
+        "weight": 2.7284
+      }
+    ],
+    "WARNING": [
+      {
+        "term": "kecewa",
+        "weight": 4.0073
+      },
+      {
+        "term": "mahal",
+        "weight": 3.6355
+      },
+      {
+        "term": "kurang",
+        "weight": 3.6324
+      },
+      {
+        "term": "tidak",
+        "weight": 3.4367
+      },
+      {
+        "term": "pecah",
+        "weight": 3.2296
+      },
+      {
+        "term": "alot",
+        "weight": 3.1954
+      },
+      {
+        "term": "saja",
+        "weight": 3.1558
+      },
+      {
+        "term": "kurang segar",
+        "weight": 2.9635
+      },
+      {
+        "term": "keras",
+        "weight": 2.9255
+      },
+      {
+        "term": "kosong",
+        "weight": 2.8653
+      }
+    ]
+  },
+  "sample_errors": [
+    {
+      "id": "rev_00978",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "lokasi bagus banyak spot untuk foto baik di danau buatan maupun di antara kebun bunga , namun untuk permainan harga tergolong mahal , makanan tidak terlalu istimewa . hindari hari "
+    },
+    {
+      "id": "rev_01373",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "kebetulan melintas gedung sate untuk foto-foto , pas lapar dan mampir tanggal 27 desember kemarin saat liburan natal di bandung . pengunjung padat dan antri nya bikin lapar kabur ."
+    },
+    {
+      "id": "rev_07125",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "Although I dined in this afternoon at Union Plaza Senayan, I was extremely disappointed with the service from the receptionist, particularly the female receptionist. The attitude s"
+    },
+    {
+      "id": "rev_14557",
+      "true": "WARNING",
+      "pred": "GAWAT",
+      "cue_reason": "negative_sentiment",
+      "text": "tahu sdh asam rasanya"
+    },
+    {
+      "id": "rev_06876",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "The food was okay, the place had a nice atmosphere, but the staff was being so weird about the menu on the table. They kept taking the menu away when we still needed it, and we had"
+    },
+    {
+      "id": "rev_05615",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "tertarik karena melihat orang-orang yang membawa tempat makan nya dari logam dan ada makanan yang beragam di atas nya . ketika pesan , kami ditawarkan menu set berdua yaitu menu do"
+    },
+    {
+      "id": "rev_20138",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "not bad sesuai"
+    },
+    {
+      "id": "rev_20934",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "mohon di cek kembali kemasan ada yg sobek2"
+    },
+    {
+      "id": "rev_03487",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "pelayanan cepat , harga lumayan mahal . menu bervariasi . tapi . dengan menu utama nya malah mengecewakan . mie nya lembek kuah nya kurang sedap . tidak bikin kangen . menu yang la"
+    },
+    {
+      "id": "rev_00165",
+      "true": "AMAN",
+      "pred": "WARNING",
+      "cue_reason": "default_or_positive",
+      "text": "berada di area dago yang sejuk membuat atmosfir nya menjadi sangat pas untuk nongkrong bersama teman . ditambah desain tempat nya yang unik . harga makanan pun standar tetapi rasan"
+    }
+  ],
+  "model_path": "/Users/macbookpro/Documents/Savora Proyek 3/Savora/ml/artifacts/review_safety_model.json",
+  "model_size_bytes": 434995
+}

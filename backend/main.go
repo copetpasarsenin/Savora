@@ -76,6 +76,7 @@ func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
 	// Product routes (read publik; mutasi wajib JWT + cek kepemilikan di handler)
 	api.Get("/products/umkm/:umkm_id", handlers.GetProductsByUMKM)
 	api.Get("/products/marketplace", handlers.GetActiveMarketplaceProducts)
+	api.Get("/products/recommended", middleware.OptionalAuthMiddleware, handlers.GetRecommendedProducts)
 	api.Post("/products", middleware.AuthMiddleware, handlers.CreateProduct)
 	api.Put("/products/:id", middleware.AuthMiddleware, handlers.UpdateProduct)
 	api.Delete("/products/:id", middleware.AuthMiddleware, handlers.DeleteProduct)
@@ -109,18 +110,11 @@ func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
 	api.Get("/payments/:payment_id/logs", middleware.AuthMiddleware, middleware.RequireRole(models.RoleAdmin), helpHandler.GetPaymentLogs)
 	api.Patch("/help-tickets/:id/status", middleware.AuthMiddleware, middleware.RequireRole(models.RoleAdmin), helpHandler.UpdateTicketStatus)
 
-	// // Ad routes (Tugas 1)
-	// TODO(iklan-soon): dinonaktifkan sementara mengikuti build tag di handlers/ads.go
-	// api.Get("/ads/packages", handlers.GetAdPackages)
-	// api.Post("/ads", handlers.CreateAd)
-	// api.Get("/ads/umkm/:umkm_id", handlers.GetAdsByUMKM)
-	// api.Put("/ads/:id/status", handlers.UpdateAdStatus)
-	// api.Get("/ads/active", handlers.GetActiveAds)
-
 	// Waste Log routes (Tugas 2)
 	api.Get("/waste-logs/umkm/:umkm_id", handlers.GetWasteLogsByUMKM)
 	api.Post("/waste-logs", middleware.AuthMiddleware, middleware.RequireRole(models.RoleUmkm), handlers.CreateWasteLog)
 
 	// Analytics routes (Tugas 4)
 	api.Get("/analytics/insight/:umkm_id", handlers.GetUmkmInsight)
+	api.Get("/analytics/listing-metrics/:umkm_id", handlers.GetListingMetrics)
 }

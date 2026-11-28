@@ -11,9 +11,7 @@ import {
   AlertTriangle,
   Store,
   Users,
-  UserCheck,
   DollarSign,
-  Megaphone,
   LifeBuoy,
   Settings,
   User,
@@ -28,7 +26,6 @@ export default function AdminSidebar({ onClose }) {
   const [badgeCounts, setBadgeCounts] = useState({
     verifikasi: 0,
     moderasiListing: 0,
-    iklan: 0,
     helpCenter: 0
   });
 
@@ -39,9 +36,8 @@ export default function AdminSidebar({ onClose }) {
         if (data.success && data.data?.summary) {
           const s = data.data.summary;
           setBadgeCounts({
-            verifikasi: (s.umkm_pending_count || 0) + (s.mitra_pending_count || 0),
+            verifikasi: s.umkm_pending_count || 0,
             moderasiListing: s.listing_moderasi_count || 0,
-            iklan: s.iklan_pending_count || 0,
             helpCenter: s.tiket_help_baru_count || 0
           });
         }
@@ -89,11 +85,6 @@ export default function AdminSidebar({ onClose }) {
           name: "Kelola Customer",
           href: "/admin/customers",
           icon: <Users size={20} />
-        },
-        {
-          name: "Kelola Mitra Donasi",
-          href: "/admin/mitra-donasi",
-          icon: <UserCheck size={20} />
         }
       ]
     },
@@ -104,12 +95,6 @@ export default function AdminSidebar({ onClose }) {
           name: "Keuangan Platform",
           href: "/admin/keuangan",
           icon: <DollarSign size={20} />
-        },
-        {
-          name: "Manajemen Iklan",
-          href: "/admin/iklan",
-          icon: <Megaphone size={20} />,
-          badge: badgeCounts.iklan
         }
       ]
     },

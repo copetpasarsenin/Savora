@@ -214,34 +214,6 @@ export default function AdminDashboardPage() {
                 </Link>
               </div>
 
-              {/* Mitra Donasi Menunggu Persetujuan */}
-              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Users size={18} color="var(--text-muted)" />
-                  <span style={{ fontSize: '0.875rem', color: 'var(--text-main)' }}>Mitra donasi menunggu persetujuan</span>
-                  {(summary?.mitra_pending_count || 0) > 0 && (
-                    <Badge variant="danger" text={summary.mitra_pending_count} />
-                  )}
-                </div>
-                <Link href="/admin/verifikasi?tab=mitra" style={{ fontSize: '0.875rem', color: 'var(--primary-color)', textDecoration: 'none', fontWeight: 500 }}>
-                  Lihat →
-                </Link>
-              </div>
-
-              {/* Iklan Menunggu Tinjauan */}
-              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <span style={{ fontSize: '18px' }}>◉</span>
-                  <span style={{ fontSize: '0.875rem', color: 'var(--text-main)' }}>Iklan menunggu tinjauan</span>
-                  {(summary?.iklan_pending_count || 0) > 0 && (
-                    <Badge variant="danger" text={summary.iklan_pending_count} />
-                  )}
-                </div>
-                <Link href="/admin/iklan?tab=pending" style={{ fontSize: '0.875rem', color: 'var(--primary-color)', textDecoration: 'none', fontWeight: 500 }}>
-                  Lihat →
-                </Link>
-              </div>
-
               {/* Listing Perlu Moderasi */}
               <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -297,44 +269,6 @@ export default function AdminDashboardPage() {
                   </div>
                   {(summary?.umkm_pending_count || 0) > 0 && (
                     <Badge variant="danger" text={summary.umkm_pending_count} />
-                  )}
-                </div>
-              </Link>
-
-              {/* Button 2: Setujui Mitra */}
-              <Link href="/admin/verifikasi?tab=mitra" style={{ textDecoration: 'none' }}>
-                <div className="card" style={{
-                  padding: '20px',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  border: '1px solid var(--border-color)'
-                }}>
-                  <div style={{ fontSize: '32px', marginBottom: '10px' }}>♥</div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px' }}>
-                    Setujui Mitra
-                  </div>
-                  {(summary?.mitra_pending_count || 0) > 0 && (
-                    <Badge variant="danger" text={summary.mitra_pending_count} />
-                  )}
-                </div>
-              </Link>
-
-              {/* Button 3: Review Iklan */}
-              <Link href="/admin/iklan?tab=pending" style={{ textDecoration: 'none' }}>
-                <div className="card" style={{
-                  padding: '20px',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  border: '1px solid var(--border-color)'
-                }}>
-                  <div style={{ fontSize: '32px', marginBottom: '10px' }}>◉</div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px' }}>
-                    Review Iklan
-                  </div>
-                  {(summary?.iklan_pending_count || 0) > 0 && (
-                    <Badge variant="danger" text={summary.iklan_pending_count} />
                   )}
                 </div>
               </Link>

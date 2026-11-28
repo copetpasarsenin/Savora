@@ -22,9 +22,6 @@ function getRoleLabel(role) {
       return 'UMKM';
     case 'ADMIN':
       return 'Admin';
-    case 'MITRA_DONASI':
-    case 'MITRA':
-      return 'Mitra Donasi';
     default:
       return 'Pengguna';
   }

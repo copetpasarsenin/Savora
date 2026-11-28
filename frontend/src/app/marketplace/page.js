@@ -15,9 +15,8 @@ import {
   ShoppingCart,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts } from "@/lib/marketplace";
-import { fetchAds, AD_TYPES } from "@/lib/ads";
-import { deriveRestaurantSafety } from "@/lib/reviews";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts } from "@/lib/marketplace";
+import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
@@ -26,6 +25,9 @@ function MarketplaceContent() {
   const { count } = useCart();
   const [allProducts, setAllProducts] = useState([]);
   const [dataSource, setDataSource] = useState("api");
+  const [apiRecommended, setApiRecommended] = useState([]);
+  const [recMode, setRecMode] = useState("cold_start");
+  const [recSource, setRecSource] = useState("fallback");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [sortMode, setSortMode] = useState("default");
@@ -34,8 +36,6 @@ function MarketplaceContent() {
   const [ratingActive, setRatingActive] = useState(false);
   const [distanceActive, setDistanceActive] = useState(false);
   const [openNowActive, setOpenNowActive] = useState(false);
-  const [ads, setAds] = useState([]);
-  const [adsSource, setAdsSource] = useState("api");
   const [elapsed, setElapsed] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const sortDropdownRef = useRef(null);
@@ -48,27 +48,43 @@ function MarketplaceContent() {
     });
   }, []);
 
-  // Read category from query params on mount
+  // Fetch ML #2 recommendations (debounced on search/category)
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      fetchRecommendedProducts({
+        q: searchTerm,
+        category: selectedCategory,
+        limit: 4,
+      }).then((res) => {
+        if (!active) return;
+        setApiRecommended(res.products || []);
+        setRecMode(res.mode || "cold_start");
+        setRecSource(res.source || "fallback");
+      });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchTerm, selectedCategory]);
+
+  // Read category & search from query params on mount
   useEffect(() => {
     let active = true;
     const categoryParam = searchParams.get("category");
-    if (categoryParam && categoryParam !== "Semua") {
+    const searchParam = searchParams.get("search");
+    if ((categoryParam && categoryParam !== "Semua") || searchParam) {
       queueMicrotask(() => {
-        if (active) setSelectedCategory(categoryParam);
+        if (!active) return;
+        if (categoryParam && categoryParam !== "Semua") setSelectedCategory(categoryParam);
+        if (searchParam) setSearchTerm(searchParam);
       });
     }
     return () => {
       active = false;
     };
   }, [searchParams]);
-
-  // Fetch ads
-  useEffect(() => {
-    fetchAds(2).then(result => {
-      setAds(result.ads);
-      setAdsSource(result.source);
-    });
-  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -174,6 +190,11 @@ function MarketplaceContent() {
       setAllProducts(result.products || []);
       setDataSource(result.source || "api");
     });
+    fetchRecommendedProducts({ q: searchTerm, category: selectedCategory, limit: 4 }).then((res) => {
+      setApiRecommended(res.products || []);
+      setRecMode(res.mode || "cold_start");
+      setRecSource(res.source || "fallback");
+    });
   };
 
   const sortLabel = sortMode === "nearest" ? "Terdekat" : sortMode === "lowest-price" ? "Termurah" : "Terpopuler";
@@ -193,13 +214,21 @@ function MarketplaceContent() {
   };
 
   const nearbyProducts = products.slice(0, 12);
-  // Pilih produk rekomendasi dengan logika adaptif untuk katalog kecil
-  const recommendedBase = selectRecommendedProducts(products, { now, elapsedSeconds: elapsed });
-  // Inject ads hanya jika: mode api DAN ada iklan (fallback tidak pernah dirender)
-  const shouldShowAds = adsSource === 'api' && ads.length > 0;
-  const recommendedProducts = shouldShowAds
-    ? [...ads.slice(0, 2), ...recommendedBase].slice(0, 6)
-    : recommendedBase;
+  // Gunakan rekomendasi ML #2 dari backend bila tersedia, fallback ke selector lokal.
+  const activeApiRecommended = recSource === "api"
+    ? apiRecommended.filter((p) => {
+        const { score, remainingSeconds } = computeProductScore(p, now, elapsed);
+        return score > 0 && remainingSeconds > 0;
+      })
+    : [];
+  const recommendedProducts = activeApiRecommended.length > 0
+    ? activeApiRecommended
+    : selectRecommendedProducts(products, { now, elapsedSeconds: elapsed });
+  const recModeLabel = recMode === "personalized"
+    ? "Dipersonalisasi AI"
+    : recMode === "query"
+      ? "Relevan Pencarian"
+      : "Smart Ranking AI";
 
   const categories = [
     { name: "Bakery", icon: "/categories/bakery.svg", bgColor: "#ecfdf5", iconColor: "#059669" },
@@ -526,7 +555,7 @@ function MarketplaceContent() {
               const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
 
               // Safety badge (PRD 12.7)
-              const showSafetyBadge = product.safety_level || (product.reviews && product.reviews.length >= 3);
+              const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
               const safetyData = showSafetyBadge ? deriveRestaurantSafety(product.reviews || [], product.safety_level) : null;
               const safetyColor = safetyData?.level.key === "aman" ? "#16a34a" : safetyData?.level.key === "warning" ? "#f59e0b" : "#ef4444";
 
@@ -595,6 +624,13 @@ function MarketplaceContent() {
                         <span className={`beranda-product-stock${product.stock <= 3 ? ' is-low' : ''}`}>
                           Sisa {product.stock} porsi
                         </span>
+                      )}
+                      {(product.recommendation_reason || product.smart_score != null) && (
+                        <p style={{ fontSize: "11px", color: "#006a3f", fontWeight: 600, margin: "4px 0 6px 0", lineHeight: 1.3 }}>
+                          {product.smart_score != null ? `Smart Score ${Math.round(product.smart_score)}` : ""}
+                          {product.smart_score != null && product.recommendation_reason ? " · " : ""}
+                          {product.recommendation_reason || ""}
+                        </p>
                       )}
                       <div className="beranda-product-footer">
                         <div className="beranda-product-price">
@@ -631,7 +667,21 @@ function MarketplaceContent() {
       <section className="beranda-section">
         <div className="beranda-container">
           <div className="beranda-section-header">
-            <h2>Makanan Rekomendasi</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <h2>Makanan Rekomendasi</h2>
+              {recSource === "api" && (
+                <span style={{
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  color: "#006a3f",
+                  backgroundColor: "rgba(6,134,81,0.10)",
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                }}>
+                  {recModeLabel}
+                </span>
+              )}
+            </div>
             <Link href="/marketplace" className="beranda-link">
               Lihat Semua <ChevronRight size={16} />
             </Link>
@@ -651,59 +701,6 @@ function MarketplaceContent() {
           ) : (
             <div className="beranda-products-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
             {recommendedProducts.map((item) => {
-              // Check if this is an ad or a product
-              const isAd = item.sponsor !== undefined;
-
-              if (isAd) {
-                // Render ad card
-                const adLabel = item.type === "umkm" ? "Promoted UMKM" : "Iklan";
-                return (
-                  <div key={item.id} className="beranda-product-card">
-                    <a
-                      href={item.href}
-                      target={item.external ? "_blank" : "_self"}
-                      rel={item.external ? "noopener noreferrer" : undefined}
-                      className="beranda-product-link"
-                    >
-                      <div className="beranda-product-image">
-                        <img src={item.photo_url} alt={item.headline} />
-                        <div className="beranda-product-badges">
-                          <span
-                            className="beranda-badge-timer"
-                            style={{ backgroundColor: "#f59e0b", color: "#fff" }}
-                          >
-                            {adLabel}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="beranda-product-info">
-                        <h3 style={{ fontSize: "14px", marginBottom: "4px" }}>{item.headline}</h3>
-                        <p className="beranda-product-vendor">
-                          <MapPin size={9} /> {item.sponsor}
-                        </p>
-                        <div className="beranda-product-footer">
-                          <button
-                            style={{
-                              backgroundColor: "#16a34a",
-                              color: "#fff",
-                              fontSize: "13px",
-                              fontWeight: 600,
-                              padding: "8px 16px",
-                              borderRadius: "10px",
-                              border: "none",
-                              cursor: "pointer",
-                              width: "100%",
-                            }}
-                          >
-                            {item.cta}
-                          </button>
-                        </div>
-                      </div>
-                    </a>
-                  </div>
-                );
-              }
-
               // Render regular product card (same as nearbyProducts)
               const product = item;
               const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
@@ -714,7 +711,7 @@ function MarketplaceContent() {
               const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
 
               // Safety badge (PRD 12.7)
-              const showSafetyBadge = product.safety_level || (product.reviews && product.reviews.length >= 3);
+              const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
               const safetyData = showSafetyBadge ? deriveRestaurantSafety(product.reviews || [], product.safety_level) : null;
               const safetyColor = safetyData?.level.key === "aman" ? "#16a34a" : safetyData?.level.key === "warning" ? "#f59e0b" : "#ef4444";
 
@@ -783,6 +780,13 @@ function MarketplaceContent() {
                         <span className={`beranda-product-stock${product.stock <= 3 ? ' is-low' : ''}`}>
                           Sisa {product.stock} porsi
                         </span>
+                      )}
+                      {(product.recommendation_reason || product.smart_score != null) && (
+                        <p style={{ fontSize: "11px", color: "#006a3f", fontWeight: 600, margin: "4px 0 6px 0", lineHeight: 1.3 }}>
+                          {product.smart_score != null ? `Smart Score ${Math.round(product.smart_score)}` : ""}
+                          {product.smart_score != null && product.recommendation_reason ? " · " : ""}
+                          {product.recommendation_reason || ""}
+                        </p>
                       )}
                       <div className="beranda-product-footer">
                         <div className="beranda-product-price">
@@ -943,7 +947,7 @@ function MarketplaceContent() {
           <div className="beranda-footer-column">
             <h4>Informasi</h4>
             <Link href="/marketplace">Tentang Kami</Link>
-            <Link href="/marketplace">Bantuan & FAQ</Link>
+            <Link href="/help-center">Bantuan & FAQ</Link>
             <Link href="/marketplace">Syarat & Ketentuan</Link>
             <Link href="/marketplace">Kebijakan Privasi</Link>
           </div>

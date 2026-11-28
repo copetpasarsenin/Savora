@@ -121,9 +121,6 @@ export function getRedirectAfterLogin(roleOrData, verificationStatus = null) {
       return '/verifikasi-umkm'; // PENDING atau REJECTED → halaman menunggu verifikasi
     case 'customer':
       return '/'; // F2: customer → home (bukan /marketplace)
-    case 'mitra_donasi':
-    case 'mitra':
-      return '/mitra-donasi/dashboard'; // Halaman status mitra dengan badge
     default:
       // Fail-closed: role tak dikenal → logout dan redirect ke /login
       removeToken();

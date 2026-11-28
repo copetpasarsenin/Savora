@@ -142,7 +142,7 @@ func TestModerateUserHandler_Warning(t *testing.T) {
 	var auditCount int64
 	database.DB.Table("audit_logs").
 		Where("actor_id = ? AND action = ? AND target_type = ? AND target_id = ?",
-			adminUser.ID, "MODERATE_USER_WARNING", "USER", targetUser.ID).
+			adminUser.ID, "WARNING_USER", "USER", targetUser.ID).
 		Count(&auditCount)
 
 	if auditCount == 0 {
@@ -234,7 +234,7 @@ func TestModerateUserHandler_Suspend(t *testing.T) {
 	var auditCount int64
 	database.DB.Table("audit_logs").
 		Where("actor_id = ? AND action = ? AND target_type = ? AND target_id = ?",
-			adminUser.ID, "MODERATE_USER_SUSPEND", "USER", targetUser.ID).
+			adminUser.ID, "SUSPEND_USER", "USER", targetUser.ID).
 		Count(&auditCount)
 
 	if auditCount == 0 {
@@ -326,10 +326,32 @@ func TestModerateUserHandler_Approve(t *testing.T) {
 	var auditCount int64
 	database.DB.Table("audit_logs").
 		Where("actor_id = ? AND action = ? AND target_type = ? AND target_id = ?",
-			adminUser.ID, "MODERATE_USER_APPROVE", "USER", targetUser.ID).
+			adminUser.ID, "APPROVE_USER", "USER", targetUser.ID).
 		Count(&auditCount)
 
 	if auditCount == 0 {
 		t.Error("Expected audit log to be created for APPROVE action")
+	}
+}
+
+func TestNormalizeModerateProductStatus(t *testing.T) {
+	cases := []struct {
+		input      string
+		wantStatus string
+		wantAction string
+		wantOK     bool
+	}{
+		{"Active", models.ProductStatusAktif, "MODERATE_PRODUCT_ACTIVE", true},
+		{"Aktif", models.ProductStatusAktif, "MODERATE_PRODUCT_ACTIVE", true},
+		{"Suspended", models.ProductStatusSuspended, "MODERATE_PRODUCT_SUSPENDED", true},
+		{"Warning", "Warning", "MODERATE_PRODUCT_WARNING", true},
+		{"Invalid", "", "", false},
+	}
+	for _, tc := range cases {
+		status, action, ok := normalizeModerateProductStatus(tc.input)
+		if status != tc.wantStatus || action != tc.wantAction || ok != tc.wantOK {
+			t.Errorf("normalizeModerateProductStatus(%q) = (%q, %q, %v), want (%q, %q, %v)",
+				tc.input, status, action, ok, tc.wantStatus, tc.wantAction, tc.wantOK)
+		}
 	}
 }

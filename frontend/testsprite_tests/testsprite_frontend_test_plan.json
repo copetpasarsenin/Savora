@@ -1,0 +1,1092 @@
+[
+  {
+    "id": "TC001",
+    "title": "Create a local order from checkout",
+    "description": "A customer can submit the checkout form and receive a local order creation result that leads to the payment status page.",
+    "category": "Cart, Checkout, and Order Tracking",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace/checkout"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the checkout form with valid details"
+      },
+      {
+        "type": "action",
+        "description": "Submit the order"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a local order confirmation is shown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the payment status page is available for the new order"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC002",
+    "title": "Log in as a customer and reach the marketplace",
+    "description": "A customer can sign in successfully and land on the customer-facing browsing area.",
+    "category": "Multi-Role Authentication",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the customer destination page is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the marketplace browsing content is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC003",
+    "title": "Log in as a merchant and reach the dashboard",
+    "description": "A UMKM merchant can sign in successfully and land on the merchant dashboard area.",
+    "category": "Multi-Role Authentication",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the merchant dashboard is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify merchant overview content is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC004",
+    "title": "Log in as an admin and reach the admin dashboard",
+    "description": "An admin can sign in successfully and land on the admin control area.",
+    "category": "Multi-Role Authentication",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify admin summary content is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC005",
+    "title": "Create a new surplus product listing",
+    "description": "An UMKM merchant can fill in the new product form and see the created product appear in the product list.",
+    "category": "UMKM Dashboard, Product Management, and Incoming Orders",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /produk/tambah"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the new product form with valid product details"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Return to the product list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the newly created product appears in the product list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product list reflects the new listing"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC006",
+    "title": "Adjust the cart and proceed to checkout",
+    "description": "A customer can change cart quantities, remove an unwanted item, and continue toward checkout from the cart page.",
+    "category": "Cart, Checkout, and Order Tracking",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /cart"
+      },
+      {
+        "type": "action",
+        "description": "Adjust the quantity of an item in the cart"
+      },
+      {
+        "type": "action",
+        "description": "Remove an item from the cart if needed"
+      },
+      {
+        "type": "action",
+        "description": "Continue to checkout"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the checkout flow is reached from the cart"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the cart changes are reflected before checkout"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC007",
+    "title": "Approve or reject a UMKM verification request",
+    "description": "This verifies that a logged-in admin can review the UMKM verification queue and complete a verification decision on a merchant request.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the UMKM verification page link"
+      },
+      {
+        "type": "action",
+        "description": "Review the verification queue"
+      },
+      {
+        "type": "action",
+        "description": "Approve or reject a merchant verification request"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the verification status updates in the queue"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC008",
+    "title": "Inspect incoming orders and pickup verification details",
+    "description": "An UMKM merchant can open the incoming orders page and review the pickup verification information for current orders.",
+    "category": "UMKM Dashboard, Product Management, and Incoming Orders",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /pesanan"
+      },
+      {
+        "type": "action",
+        "description": "Review the incoming customer orders"
+      },
+      {
+        "type": "action",
+        "description": "Open an order entry"
+      },
+      {
+        "type": "action",
+        "description": "Inspect the pickup verification information"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify incoming orders are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify pickup verification details are shown"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC009",
+    "title": "Moderate a product listing status",
+    "description": "This verifies that a logged-in admin can review listing moderation items and change a product listing status when moderation is needed.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the listings moderation page link"
+      },
+      {
+        "type": "action",
+        "description": "Review the listing moderation items"
+      },
+      {
+        "type": "action",
+        "description": "Change a listing status"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the listing moderation status updates"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC010",
+    "title": "View invoice and payment status for a new order",
+    "description": "A customer can open the local order payment page after checkout and review the invoice and payment status details without completing external payment.",
+    "category": "Cart, Checkout, and Order Tracking",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace/checkout"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the checkout form with valid details"
+      },
+      {
+        "type": "action",
+        "description": "Submit the order"
+      },
+      {
+        "type": "action",
+        "description": "Open the local payment page for the created order"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the invoice details are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the payment status information is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC011",
+    "title": "Review order history and pickup code in account",
+    "description": "A customer can open their account area, view past orders, and find the pickup code for a completed order.",
+    "category": "Cart, Checkout, and Order Tracking",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /akun"
+      },
+      {
+        "type": "action",
+        "description": "Review the order history"
+      },
+      {
+        "type": "action",
+        "description": "Open a past order entry"
+      },
+      {
+        "type": "action",
+        "description": "Review the order status details"
+      },
+      {
+        "type": "action",
+        "description": "Locate the pickup code for the order"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify order history entries are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify pickup code information is shown for a completed order"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC012",
+    "title": "Review platform summary metrics",
+    "description": "This verifies that a logged-in admin can open the admin dashboard and see the platform summary metrics used for oversight.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the admin dashboard link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify platform summary metrics are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC013",
+    "title": "Inspect a product and add it to the cart",
+    "description": "A customer can open a marketplace listing, review its key details and safety information, and add the item to the cart successfully.",
+    "category": "Product Detail, Reviews, and Cart Addition",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Open a product detail page"
+      },
+      {
+        "type": "action",
+        "description": "Review the listing details"
+      },
+      {
+        "type": "action",
+        "description": "Read the customer review information"
+      },
+      {
+        "type": "action",
+        "description": "Add the product to the cart"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product is added to the cart"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the cart now contains the selected item"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC014",
+    "title": "Open a product detail page from the marketplace",
+    "description": "A customer can select a listing from the marketplace and view its product detail information.",
+    "category": "Marketplace Browsing & Smart Recommendations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Click a product from the listing grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product detail page is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify product details are visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC015",
+    "title": "Review user moderation items",
+    "description": "This verifies that a logged-in admin can open the moderation page and inspect user moderation items for management actions.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the user moderation page link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify user moderation items are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC016",
+    "title": "Browse recommended listings in the marketplace",
+    "description": "A customer can view the marketplace and see recommended surplus food listings.",
+    "category": "Marketplace Browsing & Smart Recommendations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify recommended listings are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product grid is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC017",
+    "title": "Search for a product in the marketplace",
+    "description": "A customer can search the marketplace and see the listing results narrow to the search term.",
+    "category": "Marketplace Browsing & Smart Recommendations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the search field with a product name"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the filtered marketplace results are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify matching listings remain visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC018",
+    "title": "Use marketplace recommendations and filters to find a product",
+    "description": "A customer can search and filter marketplace listings, then open a suitable product after comparing the available options.",
+    "category": "Product Detail, Reviews, and Cart Addition",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Search for a product or ingredient"
+      },
+      {
+        "type": "action",
+        "description": "Apply a category filter"
+      },
+      {
+        "type": "action",
+        "description": "Review the filtered results"
+      },
+      {
+        "type": "action",
+        "description": "Open a product detail page from the filtered results"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the chosen product detail page is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the listing shows product and merchant information"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC019",
+    "title": "Filter marketplace listings by category",
+    "description": "A customer can apply a category filter and see the marketplace results narrow accordingly.",
+    "category": "Marketplace Browsing & Smart Recommendations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Select a marketplace category filter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the narrowed listing results are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product grid updates to the selected category"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC020",
+    "title": "Review merchant dashboard overview metrics",
+    "description": "An UMKM merchant can open the dashboard and review the summary metrics needed to monitor their business performance.",
+    "category": "UMKM Dashboard, Product Management, and Incoming Orders",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Review the dashboard summary metrics"
+      },
+      {
+        "type": "action",
+        "description": "Review the recent business overview information"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the merchant overview metrics are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify dashboard performance summaries are visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC021",
+    "title": "Review UMKM analytics dashboard metrics",
+    "description": "This verifies that a logged-in UMKM merchant can open the analytics page and see listing metrics and trend data for performance tracking.",
+    "category": "UMKM Analytics and AI/ML Insight",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the analytics page link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify listing metrics are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify trend chart data is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC022",
+    "title": "Browse customer and merchant directories and revenue overview",
+    "description": "This verifies that a logged-in admin can inspect the customer directory, UMKM directory, and finance overview pages for platform administration.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the customer directory link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify customer directory entries are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the UMKM directory link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify UMKM directory entries are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the finance overview link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify revenue metrics are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC023",
+    "title": "View AI insight recommendations",
+    "description": "This verifies that a logged-in UMKM merchant can open the insight page and see AI-generated guidance for food rescue and business performance.",
+    "category": "UMKM Analytics and AI/ML Insight",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the insight page link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify AI-generated insight content is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify food rescue recommendation content is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC024",
+    "title": "Compare waste performance with analytics trends",
+    "description": "This verifies that a logged-in UMKM merchant can review waste-related metrics and compare them against trend information on the analytics page.",
+    "category": "UMKM Analytics and AI/ML Insight",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the analytics page link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify waste-related metrics are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify performance trend data is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC025",
+    "title": "Check product safety guidance before deciding to buy",
+    "description": "A customer can inspect the ML safety badge and keyword highlights on a product page to decide whether the item is suitable for purchase.",
+    "category": "Product Detail, Reviews, and Cart Addition",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /marketplace"
+      },
+      {
+        "type": "action",
+        "description": "Open a product detail page"
+      },
+      {
+        "type": "action",
+        "description": "Review the safety classification badge"
+      },
+      {
+        "type": "action",
+        "description": "Review the keyword highlights"
+      },
+      {
+        "type": "action",
+        "description": "Review the product pricing and expiry information"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify safety guidance is displayed on the product page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the product page shows the key purchase details"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC026",
+    "title": "Review help tickets and account settings",
+    "description": "This verifies that a logged-in admin can open help tickets and view profile and password settings for administrative account management.",
+    "category": "Admin Dashboard, Verification, Moderation, and Finance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the help center management link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify help tickets are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the admin settings link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify profile and password settings are displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC027",
+    "title": "Submit a review for a past order",
+    "description": "A customer can open a past order in the account area and submit a review about the order experience.",
+    "category": "Cart, Checkout, and Order Tracking",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /akun"
+      },
+      {
+        "type": "action",
+        "description": "Open a past order entry"
+      },
+      {
+        "type": "action",
+        "description": "Read the review submission area"
+      },
+      {
+        "type": "action",
+        "description": "Submit a review for the order experience"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the review submission is accepted"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the submitted review is shown in the account area"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC028",
+    "title": "Show an error for invalid login credentials",
+    "description": "Entering invalid credentials shows an authentication error and does not sign the user in.",
+    "category": "Multi-Role Authentication",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with invalid@example.com"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with invalid-password"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an authentication error message is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user remains on the login page"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC029",
+    "title": "Explore public landing and support pages",
+    "description": "A public visitor can browse the landing page and informational support pages before choosing to register or log in.",
+    "category": "Public Pages and Information",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the about page"
+      },
+      {
+        "type": "action",
+        "description": "Open the partnership information page"
+      },
+      {
+        "type": "action",
+        "description": "Open the help center page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the public informational pages are accessible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the landing and support content is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC030",
+    "title": "Show login validation when required fields are empty",
+    "description": "Submitting the login form without credentials shows validation feedback instead of signing in.",
+    "category": "Multi-Role Authentication",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify validation messages are visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user remains on the login page"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC031",
+    "title": "Explore the public landing page",
+    "description": "A public visitor can open the landing page and see the core SavePlate introduction content.",
+    "category": "Public Information Pages",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the landing page content is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify sign-in or registration entry points are available"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC032",
+    "title": "Open the public help center",
+    "description": "A public visitor can open the help center and view support information without signing in.",
+    "category": "Public Information Pages",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /help-center"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify help center content is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify support information is displayed"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC033",
+    "title": "Read the about page",
+    "description": "A public visitor can open the about page and view information about SavePlate.",
+    "category": "Public Information Pages",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /tentang"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify about page content is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify SavePlate information is displayed"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC034",
+    "title": "Read the partnership page",
+    "description": "A public visitor can open the partnership page and review information for UMKM collaborators.",
+    "category": "Public Information Pages",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /mitra"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify partnership page content is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify UMKM partnership information is displayed"
+      }
+    ],
+    "priority": "Low"
+  }
+]

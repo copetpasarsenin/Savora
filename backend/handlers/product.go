@@ -54,6 +54,51 @@ func GetProductsByUMKM(c *fiber.Ctx) error {
 	return c.JSON(products)
 }
 
+// MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis & status keamanan UMKM.
+type MarketplaceProductResponse struct {
+	models.Product
+	UmkmName    string `json:"umkm_name,omitempty"`
+	SafetyLevel string `json:"safety_level,omitempty"`
+}
+
+func loadUMKMNameMap() map[uint]string {
+	result := make(map[uint]string)
+	var profiles []models.UMKMProfile
+	if err := services.GetDB().Find(&profiles).Error; err != nil {
+		return result
+	}
+	for _, p := range profiles {
+		if strings.TrimSpace(p.NamaBisnis) == "" {
+			continue
+		}
+		if p.UserID != 0 {
+			result[p.UserID] = p.NamaBisnis
+		}
+		if p.ID != 0 {
+			result[p.ID] = p.NamaBisnis
+		}
+	}
+	return result
+}
+
+func loadUMKMSafetyMap() map[uint]string {
+	result := make(map[uint]string)
+	var scores []models.KeywordScore
+	if err := services.GetDB().Preload("Umkm").Find(&scores).Error; err != nil {
+		return result
+	}
+	for _, s := range scores {
+		if strings.TrimSpace(s.SafetyLevel) == "" {
+			continue
+		}
+		result[s.UmkmID] = s.SafetyLevel
+		if s.Umkm.UserID != 0 {
+			result[s.Umkm.UserID] = s.SafetyLevel
+		}
+	}
+	return result
+}
+
 // GetActiveMarketplaceProducts
 func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 	var products []models.Product
@@ -62,7 +107,19 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	return c.JSON(products)
+	umkmNameByID := loadUMKMNameMap()
+	safetyByUMKM := loadUMKMSafetyMap()
+
+	enriched := make([]MarketplaceProductResponse, 0, len(products))
+	for _, p := range products {
+		enriched = append(enriched, MarketplaceProductResponse{
+			Product:     p,
+			UmkmName:    umkmNameByID[p.UmkmID],
+			SafetyLevel: safetyByUMKM[p.UmkmID],
+		})
+	}
+
+	return c.JSON(enriched)
 }
 
 // CreateProduct

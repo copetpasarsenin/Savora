@@ -38,13 +38,14 @@ export default function DashboardPage() {
     rating: 4.9,
   });
   const [redistReport, setRedistReport] = useState(null);
+  const [insight, setInsight] = useState(null);
 
   useEffect(() => {
     async function loadDashboardData() {
       try {
         const umkmId = getUser()?.id || 1;
-        const [insight, products, orders, reportRes] = await Promise.all([
-          fetchUmkmInsight(umkmId).catch(() => ({ total_revenue: 0, avg_rating: 0 })),
+        const [insightRes, products, orders, reportRes] = await Promise.all([
+          fetchUmkmInsight(umkmId).catch(() => ({ total_revenue: 0, avg_rating: 0, review_count: 0, ai_insight: null, keyword_safety: null, source: "fallback" })),
           fetchUMKMProducts(umkmId).catch(() => []),
           fetchUMKMOrders().catch(() => []),
           apiGet('/redistribution/report').catch(() => null),
@@ -53,14 +54,15 @@ export default function DashboardPage() {
         const activeOrders = orders.filter(o => ["Menunggu", "Menunggu Pembayaran", "Diproses", "Siap Diambil"].includes(o.status)).length;
         const activeProducts = products.filter(p => p.status === "Aktif").length;
 
+        setInsight(insightRes);
         setData(prev => ({
           ...prev,
-          sales_today: insight.total_revenue > 0 ? insight.total_revenue / 30 : 0,
+          sales_today: insightRes.total_revenue > 0 ? insightRes.total_revenue / 30 : 0,
           active_orders: activeOrders,
           active_products: activeProducts,
-          monthly_revenue: insight.total_revenue || 0,
-          trust_score: insight.avg_rating || prev.trust_score,
-          rating: insight.avg_rating || prev.rating,
+          monthly_revenue: insightRes.total_revenue || 0,
+          trust_score: insightRes.review_count > 0 ? insightRes.avg_rating : 0,
+          rating: insightRes.review_count > 0 ? insightRes.avg_rating : 0,
         }));
 
         if (reportRes?.success && reportRes?.data) {
@@ -406,6 +408,37 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* AI Insight Operasional (Hybrid LLM + Metrik DB Terverifikasi) */}
+        {insight?.ai_insight && (
+          <div className="card" style={{ marginTop: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>AI Insight Operasional</h3>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>
+                  Ringkasan performa berbasis metrik DB terverifikasi & keamanan ulasan ML #1.
+                </div>
+              </div>
+              <Badge type={insight.ai_insight.source === 'llm' ? 'success' : 'info'}>
+                {insight.ai_insight.source === 'llm'
+                  ? `Hybrid LLM (${insight.ai_insight.model || 'Groq'})`
+                  : insight.source === 'api'
+                    ? 'Analisis Deterministik'
+                    : 'Data Demo'}
+              </Badge>
+            </div>
+            <p style={{ fontSize: '0.9rem', color: '#1F2937', lineHeight: 1.55, margin: '0 0 12px 0' }}>
+              {insight.ai_insight.summary}
+            </p>
+            {Array.isArray(insight.ai_insight.recommendations) && insight.ai_insight.recommendations.length > 0 && (
+              <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.85rem', color: '#374151' }}>
+                {insight.ai_insight.recommendations.map((rec, idx) => (
+                  <li key={idx}>{rec}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Reputasi & Aksi Cepat */}
         <div className="grid-sidebar-right" style={{ marginTop: '20px' }}>
           <div className="card">
@@ -420,19 +453,31 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>4.8</div>
-                <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>Trust Score</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Sangat Terpercaya</div>
-                <div style={{ width: '100%', height: '4px', backgroundColor: '#E5E7EB', borderRadius: '2px', marginTop: '8px' }}>
-                  <div style={{ width: '96%', height: '100%', backgroundColor: '#10B981' }}></div>
-                </div>
+                {(() => {
+                  const ksBadge = insight?.keyword_safety?.badge || 'Belum Cukup Data';
+                  const ksColor = ksBadge === 'Gawat' ? '#EF4444' : ksBadge === 'Warning' ? '#F59E0B' : ksBadge === 'Aman' ? '#10B981' : '#6B7280';
+                  return (
+                    <>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 700, color: ksColor }}>{ksBadge}</div>
+                      <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>Keamanan Ulasan (ML #1)</div>
+                      <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Rolling 30 hari</div>
+                      <div style={{ width: '100%', height: '4px', backgroundColor: '#E5E7EB', borderRadius: '2px', marginTop: '8px' }}>
+                        <div style={{ width: ksBadge === 'Gawat' ? '30%' : ksBadge === 'Warning' ? '65%' : '96%', height: '100%', backgroundColor: ksColor }}></div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
               <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>4.9</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>
+                  {insight ? (insight.review_count > 0 ? insight.avg_rating.toFixed(1) : '—') : data.rating}
+                </div>
                 <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>Rating Pelanggan</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Dari 127 ulasan</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+                  {insight ? `Dari ${insight.review_count} ulasan` : 'Memuat...'}
+                </div>
                 <div style={{ width: '100%', height: '4px', backgroundColor: '#E5E7EB', borderRadius: '2px', marginTop: '8px' }}>
-                  <div style={{ width: '98%', height: '100%', backgroundColor: '#10B981' }}></div>
+                  <div style={{ width: `${Math.min(100, Math.round(((insight?.avg_rating || 0) / 5) * 100))}%`, height: '100%', backgroundColor: '#10B981' }}></div>
                 </div>
               </div>
             </div>
