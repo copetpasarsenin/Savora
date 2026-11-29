@@ -35,17 +35,14 @@ func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 	return roleUpper == models.RoleUmkm && productUmkmID == claims.UserID
 }
 
-// GetProductsByUMKM returns all products for a UMKM excluding Expired/Limbah status
-// (for active product management - expired products are archived automatically)
+// GetProductsByUMKM returns all products for a UMKM excluding Limbah status
+// (Kedaluwarsa products are returned so the UMKM Kedaluwarsa tab can display them)
 func GetProductsByUMKM(c *fiber.Ctx) error {
 	umkmID := c.Params("umkm_id")
 	var products []models.Product
 
-	// Exclude Kadaluwarsa (expired) and Limbah (waste) products from main product list
-	// These products are archived and should only appear in history/waste logs
-	// Using Indonesian status values to match database data
 	if err := services.GetDB().
-		Where("umkm_id = ? AND status NOT IN (?)", umkmID, []string{"Kadaluwarsa", "Limbah"}).
+		Where("umkm_id = ? AND status != ?", umkmID, models.ProductStatusLimbah).
 		Order("created_at desc").
 		Find(&products).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})

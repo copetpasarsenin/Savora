@@ -251,6 +251,7 @@ export default function ProdukPage() {
     const statusMap = {
       "Aktif": ["Aktif"],
       "Habis": ["Habis"],
+      "Kedaluwarsa": ["Kedaluwarsa"],
       "Draft": ["Draft"]
     };
 
@@ -276,6 +277,7 @@ export default function ProdukPage() {
     "Semua": products.filter(p => p.status !== "Kedaluwarsa" && p.status !== "Limbah").length,
     "Aktif": products.filter(p => p.status === "Aktif").length,
     "Habis": products.filter(p => p.status === "Habis").length,
+    "Kedaluwarsa": products.filter(p => p.status === "Kedaluwarsa").length,
     "Draft": products.filter(p => p.status === "Draft").length,
     "Mystery Box": products.filter(p => p.name.includes("Mystery Box")).length
   };
@@ -375,7 +377,7 @@ export default function ProdukPage() {
         {/* Product Table List */}
         <div className="card" style={{ padding: '0', overflow: 'hidden', marginBottom: '20px' }}>
           <div style={{ padding: '15px 20px', borderBottom: '1px solid #E5E7EB', display: 'flex', gap: '25px' }}>
-            {['Semua', 'Aktif', 'Habis', 'Draft', 'Mystery Box'].map(tab => (
+            {['Semua', 'Aktif', 'Habis', 'Kedaluwarsa', 'Draft', 'Mystery Box'].map(tab => (
               <div key={tab} onClick={() => setActiveTab(tab)} style={{ 
                 cursor: 'pointer', 
                 fontWeight: activeTab === tab ? 600 : 400, 

@@ -582,7 +582,7 @@ export async function fetchMarketplaceProducts() {
   };
   try {
     const response = await fetch(`${baseUrl()}/api/products/marketplace`, {
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(10000),
     });
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok || !contentType.includes("application/json")) throw new Error("Marketplace API tidak tersedia");
@@ -707,7 +707,7 @@ export async function fetchRecommendedProducts({
 
     const response = await fetch(`${baseUrl()}/api/products/recommended?${params.toString()}`, {
       headers,
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(10000),
     });
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok || !contentType.includes("application/json")) {

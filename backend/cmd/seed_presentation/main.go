@@ -64,6 +64,7 @@ func main() {
 
 	// 2. Upsert 8 produk surplus aktif (campuran Fresh, Layak Dijual, Segera Dijual)
 	now := time.Now()
+	// shortcut: window kedaluwarsa 10-30 hari untuk testing panjang, kembalikan ke skala jam sebelum demo final jika perlu
 	productSpecs := []models.Product{
 		{
 			UmkmID:             umkm1.ID,
@@ -79,8 +80,8 @@ func main() {
 			PickupAddress:      "Jl. Mangga Dua No. 45, Jakarta Utara",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-1 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(18 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(21 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -97,8 +98,8 @@ func main() {
 			PickupAddress:      "Jl. Mangga Dua No. 45, Jakarta Utara",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-1 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(20 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(24 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -115,8 +116,8 @@ func main() {
 			PickupAddress:      "Jl. Mangga Dua No. 45, Jakarta Utara",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-5 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(7 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-10 * 24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(14 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -133,8 +134,8 @@ func main() {
 			PickupAddress:      "Jl. Mangga Dua No. 45, Jakarta Utara",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-8 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(4 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-25 * 24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(10 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -151,8 +152,8 @@ func main() {
 			PickupAddress:      "Jl. Pandega Marta No. 34, Sleman, Yogyakarta",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-2 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(24 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-48 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(30 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -169,8 +170,8 @@ func main() {
 			PickupAddress:      "Jl. Pandega Marta No. 34, Sleman, Yogyakarta",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-6 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(8 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-12 * 24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(16 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -187,8 +188,8 @@ func main() {
 			PickupAddress:      "Jl. Pandega Marta No. 34, Sleman, Yogyakarta",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-1 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(14 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(18 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 		{
@@ -205,8 +206,8 @@ func main() {
 			PickupAddress:      "Jl. Pandega Marta No. 34, Sleman, Yogyakarta",
 			PackagingCondition: "Baik",
 			StorageMethod:      "Sesuai",
-			ProductionTime:     timePtr(now.Add(-7 * time.Hour)),
-			ExpiresAt:          timePtr(now.Add(4 * time.Hour)),
+			ProductionTime:     timePtr(now.Add(-24 * 24 * time.Hour)),
+			ExpiresAt:          timePtr(now.Add(10 * 24 * time.Hour)),
 			Status:             models.ProductStatusAktif,
 		},
 	}
@@ -299,7 +300,7 @@ func main() {
 		PaymentMethod:            "XENDIT_SANDBOX",
 		PaymentStatus:            models.PaymentPaid,
 		ReservedUntil:            now.Add(-20 * time.Minute),
-		PickupDeadline:           timePtr(now.Add(24 * time.Hour)),
+		PickupDeadline:           timePtr(now.Add(14 * 24 * time.Hour)),
 		WeightPerPortionSnapshot: nasiGoreng.WeightPerPortion,
 		Status:                   models.OrderReadyForPickup,
 		PaidAt:                   timePtr(now.Add(-15 * time.Minute)),
