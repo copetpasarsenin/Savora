@@ -1,0 +1,236 @@
+2026-12-06 12:56:14.789 UTC [107] LOG:  statement: -- ping
+2026-12-06 12:56:14.796 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.796 UTC [107] DETAIL:  parameters: $1 = 'admin@savora.com', $2 = '1'
+2026-12-06 12:56:14.864 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.864 UTC [107] DETAIL:  parameters: $1 = 'admin@savora.com', $2 = '1'
+2026-12-06 12:56:14.930 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.930 UTC [107] DETAIL:  parameters: $1 = 'tidakada@savora.com', $2 = '1'
+2026-12-06 12:56:14.932 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.932 UTC [107] DETAIL:  parameters: $1 = '''', $2 = '1'
+2026-12-06 12:56:14.934 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.934 UTC [107] DETAIL:  parameters: $1 = ''' OR ''1''=''1'' --', $2 = '1'
+2026-12-06 12:56:14.935 UTC [107] LOG:  execute stmtcache_314469a30cbcc0c4d6c39ce4dc802883701baf5f382df269: SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+2026-12-06 12:56:14.935 UTC [107] DETAIL:  parameters: $1 = 'admin@savora.com'' --', $2 = '1'
+2026-12-06 12:56:14.937 UTC [107] LOG:  execute stmtcache_93e7055e222c329f46e44c1cb7ea31ddaa9d0ae16ac84085: SELECT * FROM "users" ORDER BY created_at desc
+2026-12-06 12:56:14.939 UTC [107] LOG:  execute stmtcache_0667423b31348ce63b3fac0f11b9f09ade17bd433ea58849: SELECT * FROM "users" WHERE name ILIKE $1 OR email ILIKE $2 ORDER BY created_at desc
+2026-12-06 12:56:14.939 UTC [107] DETAIL:  parameters: $1 = '%admin%', $2 = '%admin%'
+2026-12-06 12:56:14.940 UTC [107] LOG:  execute stmtcache_0667423b31348ce63b3fac0f11b9f09ade17bd433ea58849: SELECT * FROM "users" WHERE name ILIKE $1 OR email ILIKE $2 ORDER BY created_at desc
+2026-12-06 12:56:14.940 UTC [107] DETAIL:  parameters: $1 = '%tidakada%', $2 = '%tidakada%'
+2026-12-06 12:56:14.942 UTC [107] LOG:  execute stmtcache_0667423b31348ce63b3fac0f11b9f09ade17bd433ea58849: SELECT * FROM "users" WHERE name ILIKE $1 OR email ILIKE $2 ORDER BY created_at desc
+2026-12-06 12:56:14.942 UTC [107] DETAIL:  parameters: $1 = '%''%', $2 = '%''%'
+2026-12-06 12:56:14.943 UTC [107] LOG:  execute stmtcache_0667423b31348ce63b3fac0f11b9f09ade17bd433ea58849: SELECT * FROM "users" WHERE name ILIKE $1 OR email ILIKE $2 ORDER BY created_at desc
+2026-12-06 12:56:14.943 UTC [107] DETAIL:  parameters: $1 = '%'' OR ''1''=''1'' --%', $2 = '%'' OR ''1''=''1'' --%'
+2026-12-06 12:56:14.944 UTC [107] LOG:  execute stmtcache_0667423b31348ce63b3fac0f11b9f09ade17bd433ea58849: SELECT * FROM "users" WHERE name ILIKE $1 OR email ILIKE $2 ORDER BY created_at desc
+2026-12-06 12:56:14.944 UTC [107] DETAIL:  parameters: $1 = '%x%'' OR 1=1 --%', $2 = '%x%'' OR 1=1 --%'
+2026-12-06 12:56:14.949 UTC [107] LOG:  execute stmtcache_4d559b11756a466e5d2c40f19446857b3999d7e9bdf17c63: SELECT COALESCE(SUM(orders.total_price), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.949 UTC [107] DETAIL:  parameters: $1 = '1', $2 = 'COMPLETED', $3 = 'PAID'
+2026-12-06 12:56:14.950 UTC [107] LOG:  execute stmtcache_a383520e2f5fc9f32f83caf3007103eb021f3366b40c4ed7: SELECT COALESCE(SUM(orders.quantity), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.950 UTC [107] DETAIL:  parameters: $1 = '1', $2 = 'COMPLETED', $3 = 'PAID'
+2026-12-06 12:56:14.952 UTC [107] LOG:  execute stmtcache_653fc388cae08213610b5dff8cab2adedb48e873cb283c01: SELECT products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0 GROUP BY products.id, products.name, products.category ORDER BY units_sold DESC LIMIT $4
+2026-12-06 12:56:14.952 UTC [107] DETAIL:  parameters: $1 = '1', $2 = 'COMPLETED', $3 = 'PAID', $4 = '3'
+2026-12-06 12:56:14.953 UTC [107] LOG:  execute stmtcache_2bbbe80e08495206536fb4c614e54576883a968b624dad5f: SELECT COALESCE(AVG(rating), 0) as avg_rating, COUNT(*) as review_count FROM "reviews" WHERE target_id = $1
+2026-12-06 12:56:14.953 UTC [107] DETAIL:  parameters: $1 = '1'
+2026-12-06 12:56:14.955 UTC [107] LOG:  execute stmtcache_5772e6d2ecbb23c41a3648752e8632f1d76c8457d3ccea57: 
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level = $3
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.955 UTC [107] DETAIL:  parameters: $1 = '1', $2 = '2026-11-06 19:56:14.95551+07', $3 = 'AMAN'
+2026-12-06 12:56:14.956 UTC [107] LOG:  execute stmtcache_d1cdda54ace5cdadd4125657eb57a0fd07f12e3e1495a687: 
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level IN ($3, $4)
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.956 UTC [107] DETAIL:  parameters: $1 = '1', $2 = '2026-11-06 19:56:14.95551+07', $3 = 'WARNING', $4 = 'GAWAT'
+2026-12-06 12:56:14.957 UTC [107] LOG:  execute stmtcache_bd7a6ad4b7d235502024f1d17edcf38fd6f359c8cad9154c: SELECT * FROM "keyword_scores" WHERE umkm_id = $1 ORDER BY "keyword_scores"."id" LIMIT $2
+2026-12-06 12:56:14.957 UTC [107] DETAIL:  parameters: $1 = '1', $2 = '1'
+2026-12-06 12:56:14.958 UTC [107] LOG:  execute stmtcache_3098b9d36acf331847b3acc14eee0a20c7e82a241a741a6b: SELECT * FROM "umkm_profiles" WHERE user_id = $1 ORDER BY "umkm_profiles"."id" LIMIT $2
+2026-12-06 12:56:14.958 UTC [107] DETAIL:  parameters: $1 = '1', $2 = '1'
+2026-12-06 12:56:14.959 UTC [107] LOG:  execute stmtcache_4d559b11756a466e5d2c40f19446857b3999d7e9bdf17c63: SELECT COALESCE(SUM(orders.total_price), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.959 UTC [107] DETAIL:  parameters: $1 = '999', $2 = 'COMPLETED', $3 = 'PAID'
+2026-12-06 12:56:14.960 UTC [107] LOG:  execute stmtcache_a383520e2f5fc9f32f83caf3007103eb021f3366b40c4ed7: SELECT COALESCE(SUM(orders.quantity), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.960 UTC [107] DETAIL:  parameters: $1 = '999', $2 = 'COMPLETED', $3 = 'PAID'
+2026-12-06 12:56:14.960 UTC [107] LOG:  execute stmtcache_653fc388cae08213610b5dff8cab2adedb48e873cb283c01: SELECT products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0 GROUP BY products.id, products.name, products.category ORDER BY units_sold DESC LIMIT $4
+2026-12-06 12:56:14.960 UTC [107] DETAIL:  parameters: $1 = '999', $2 = 'COMPLETED', $3 = 'PAID', $4 = '3'
+2026-12-06 12:56:14.960 UTC [107] LOG:  execute stmtcache_2bbbe80e08495206536fb4c614e54576883a968b624dad5f: SELECT COALESCE(AVG(rating), 0) as avg_rating, COUNT(*) as review_count FROM "reviews" WHERE target_id = $1
+2026-12-06 12:56:14.960 UTC [107] DETAIL:  parameters: $1 = '999'
+2026-12-06 12:56:14.961 UTC [107] LOG:  execute stmtcache_5772e6d2ecbb23c41a3648752e8632f1d76c8457d3ccea57: 
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level = $3
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.961 UTC [107] DETAIL:  parameters: $1 = '999', $2 = '2026-11-06 19:56:14.962476+07', $3 = 'AMAN'
+2026-12-06 12:56:14.961 UTC [107] LOG:  execute stmtcache_d1cdda54ace5cdadd4125657eb57a0fd07f12e3e1495a687: 
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level IN ($3, $4)
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.961 UTC [107] DETAIL:  parameters: $1 = '999', $2 = '2026-11-06 19:56:14.962476+07', $3 = 'WARNING', $4 = 'GAWAT'
+2026-12-06 12:56:14.962 UTC [107] LOG:  execute stmtcache_bd7a6ad4b7d235502024f1d17edcf38fd6f359c8cad9154c: SELECT * FROM "keyword_scores" WHERE umkm_id = $1 ORDER BY "keyword_scores"."id" LIMIT $2
+2026-12-06 12:56:14.962 UTC [107] DETAIL:  parameters: $1 = '999', $2 = '1'
+2026-12-06 12:56:14.962 UTC [107] LOG:  execute stmtcache_3098b9d36acf331847b3acc14eee0a20c7e82a241a741a6b: SELECT * FROM "umkm_profiles" WHERE user_id = $1 ORDER BY "umkm_profiles"."id" LIMIT $2
+2026-12-06 12:56:14.962 UTC [107] DETAIL:  parameters: $1 = '999', $2 = '1'
+2026-12-06 12:56:14.963 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.963 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.963 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.total_price), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.964 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.964 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.964 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.quantity), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.965 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.965 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.965 UTC [107] STATEMENT:  SELECT products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0 GROUP BY products.id, products.name, products.category ORDER BY units_sold DESC LIMIT $4
+2026-12-06 12:56:14.965 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.965 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.965 UTC [107] STATEMENT:  SELECT COALESCE(AVG(rating), 0) as avg_rating, COUNT(*) as review_count FROM "reviews" WHERE target_id = $1
+2026-12-06 12:56:14.966 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.966 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.966 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level = $3
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.967 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.967 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.967 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level IN ($3, $4)
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.968 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.968 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.968 UTC [107] STATEMENT:  SELECT * FROM "keyword_scores" WHERE umkm_id = $1 ORDER BY "keyword_scores"."id" LIMIT $2
+2026-12-06 12:56:14.968 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.968 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.968 UTC [107] STATEMENT:  SELECT * FROM "umkm_profiles" WHERE user_id = $1 ORDER BY "umkm_profiles"."id" LIMIT $2
+2026-12-06 12:56:14.970 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.970 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.970 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.total_price), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.971 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.971 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.971 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.quantity), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.972 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.972 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.972 UTC [107] STATEMENT:  SELECT products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0 GROUP BY products.id, products.name, products.category ORDER BY units_sold DESC LIMIT $4
+2026-12-06 12:56:14.973 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.973 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.973 UTC [107] STATEMENT:  SELECT COALESCE(AVG(rating), 0) as avg_rating, COUNT(*) as review_count FROM "reviews" WHERE target_id = $1
+2026-12-06 12:56:14.974 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.974 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.974 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level = $3
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.975 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.975 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.975 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level IN ($3, $4)
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.977 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.977 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.977 UTC [107] STATEMENT:  SELECT * FROM "keyword_scores" WHERE umkm_id = $1 ORDER BY "keyword_scores"."id" LIMIT $2
+2026-12-06 12:56:14.978 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.978 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.978 UTC [107] STATEMENT:  SELECT * FROM "umkm_profiles" WHERE user_id = $1 ORDER BY "umkm_profiles"."id" LIMIT $2
+2026-12-06 12:56:14.979 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.979 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.979 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.total_price), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.980 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.980 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.980 UTC [107] STATEMENT:  SELECT COALESCE(SUM(orders.quantity), 0) FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0
+2026-12-06 12:56:14.981 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.981 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.981 UTC [107] STATEMENT:  SELECT products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count FROM "orders" JOIN products ON products.id = orders.product_id WHERE products.umkm_id = $1 AND orders.status = $2 AND orders.payment_status = $3
+			AND orders.completed_at IS NOT NULL AND orders.weight_per_portion_snapshot > 0 AND orders.quantity > 0 GROUP BY products.id, products.name, products.category ORDER BY units_sold DESC LIMIT $4
+2026-12-06 12:56:14.982 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.982 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.982 UTC [107] STATEMENT:  SELECT COALESCE(AVG(rating), 0) as avg_rating, COUNT(*) as review_count FROM "reviews" WHERE target_id = $1
+2026-12-06 12:56:14.984 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.984 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.984 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level = $3
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.985 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.985 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.985 UTC [107] STATEMENT:  
+			SELECT rk.keyword, COUNT(*) as count
+			FROM review_keywords rk
+			JOIN reviews r ON r.id = rk.review_id
+			WHERE r.target_id = $1 AND r.created_at > $2 AND rk.level IN ($3, $4)
+			GROUP BY rk.keyword
+			ORDER BY count DESC
+			LIMIT 5
+		
+2026-12-06 12:56:14.986 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.986 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.986 UTC [107] STATEMENT:  SELECT * FROM "keyword_scores" WHERE umkm_id = $1 ORDER BY "keyword_scores"."id" LIMIT $2
+2026-12-06 12:56:14.987 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.987 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.987 UTC [107] STATEMENT:  SELECT * FROM "umkm_profiles" WHERE user_id = $1 ORDER BY "umkm_profiles"."id" LIMIT $2
+2026-12-06 12:56:14.988 UTC [107] LOG:  execute stmtcache_86f2f2aed7782bd238de68847cf899bea15ce8f43e2f0dfd: SELECT * FROM "products" WHERE umkm_id = $1 AND status != $2 ORDER BY created_at desc
+2026-12-06 12:56:14.988 UTC [107] DETAIL:  parameters: $1 = '1', $2 = 'Limbah'
+2026-12-06 12:56:14.989 UTC [107] LOG:  execute stmtcache_86f2f2aed7782bd238de68847cf899bea15ce8f43e2f0dfd: SELECT * FROM "products" WHERE umkm_id = $1 AND status != $2 ORDER BY created_at desc
+2026-12-06 12:56:14.989 UTC [107] DETAIL:  parameters: $1 = '999', $2 = 'Limbah'
+2026-12-06 12:56:14.989 UTC [107] ERROR:  invalid input syntax for type bigint: "%27"
+2026-12-06 12:56:14.989 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.989 UTC [107] STATEMENT:  SELECT * FROM "products" WHERE umkm_id = $1 AND status != $2 ORDER BY created_at desc
+2026-12-06 12:56:14.991 UTC [107] ERROR:  invalid input syntax for type bigint: "%27%20OR%20%271%27%3D%271%27%20--"
+2026-12-06 12:56:14.991 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.991 UTC [107] STATEMENT:  SELECT * FROM "products" WHERE umkm_id = $1 AND status != $2 ORDER BY created_at desc
+2026-12-06 12:56:14.992 UTC [107] ERROR:  invalid input syntax for type bigint: "1%3BSELECT%20pg_sleep%283%29--"
+2026-12-06 12:56:14.992 UTC [107] CONTEXT:  unnamed portal parameter $1 = '...'
+2026-12-06 12:56:14.992 UTC [107] STATEMENT:  SELECT * FROM "products" WHERE umkm_id = $1 AND status != $2 ORDER BY created_at desc

@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,14 +40,19 @@ func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 // GetProductsByUMKM returns all products for a UMKM excluding Limbah status
 // (Kedaluwarsa products are returned so the UMKM Kedaluwarsa tab can display them)
 func GetProductsByUMKM(c *fiber.Ctx) error {
-	umkmID := c.Params("umkm_id")
+	umkmID, err := strconv.ParseUint(c.Params("umkm_id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "umkm_id tidak valid"})
+	}
 	var products []models.Product
 
 	if err := services.GetDB().
 		Where("umkm_id = ? AND status != ?", umkmID, models.ProductStatusLimbah).
 		Order("created_at desc").
 		Find(&products).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		// Detail error DB hanya ke log server, jangan ke klien (CWE-209)
+		log.Printf("GetProductsByUMKM: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
 	}
 
 	return c.JSON(products)
