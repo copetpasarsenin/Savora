@@ -33,11 +33,10 @@ import {
   Sun,
 } from "lucide-react";
 import {
+  cardTimer,
   computeProductScore,
-  fallbackMarketplaceProducts,
   fetchMarketplaceProduct,
   fetchRecommendedProducts,
-  normalizeMarketplaceProduct,
 } from "@/lib/marketplace";
 import { foodScoreBand, rescueTimeColor, rescueTimeParts } from "@/lib/foodScore";
 import {
@@ -118,10 +117,10 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const id = String(params.id || "");
   const { items, count, addItem } = useCart();
-  const [product, setProduct] = useState(() => fallbackMarketplaceProducts.map(normalizeMarketplaceProduct).find((item) => item.id === id));
+  const [product, setProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [notice, setNotice] = useState("");
-  const [dataSource, setDataSource] = useState("fallback");
+  const [dataSource, setDataSource] = useState("api");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -228,6 +227,21 @@ export default function ProductDetailPage() {
               <div className="saveplate-skeleton-line" style={{ width: "60%", height: "24px", background: '#e5e7eb' }} />
             </div>
           </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!product && dataSource === "error") {
+    return (
+      <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
+        <SavePlateNavbar />
+        <main role="alert" style={{ maxWidth: '600px', margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
+          <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#1d1d1d', marginBottom: '16px' }}>Gagal memuat produk</h1>
+          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>Server tidak terjangkau. Periksa koneksi lalu coba lagi.</p>
+          <button type="button" onClick={handleRetry} disabled={isRefetching} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', border: 'none', borderRadius: '24px', fontSize: '14px', fontWeight: '600', cursor: isRefetching ? 'wait' : 'pointer' }}>
+            <RefreshCw size={16} aria-hidden="true" /> {isRefetching ? 'Memuat...' : 'Coba Lagi'}
+          </button>
         </main>
       </div>
     );
@@ -789,8 +803,8 @@ export default function ProductDetailPage() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 234px)', gap: '20px' }}>
               {relatedProducts.map((item) => {
-                const { score, remainingSeconds } = computeProductScore(item, now, 0);
-                const time = rescueTimeParts(remainingSeconds);
+                const timer = cardTimer(item, now);
+                const time = rescueTimeParts(timer.seconds);
                 const timerDisplay = `${String(time.hours).padStart(2, '0')}:${String(time.minutes).padStart(2, '0')}`;
 
                 return (
@@ -799,8 +813,8 @@ export default function ProductDetailPage() {
                       <div style={{ position: 'relative', height: '174px', background: '#eaf8ec' }}>
                         <img src={item.photo_url || "/detail/related-1.png"} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         {item.hasRealTimer && (
-                          <div style={{ position: 'absolute', top: '12px', left: '12px', background: 'rgba(225, 113, 0, 0.9)', color: 'white', padding: '4px 7px', borderRadius: '9999px', fontSize: '9px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            ⏱ {timerDisplay}
+                          <div title={`${timer.label} ${timerDisplay}`} style={{ position: 'absolute', top: '12px', left: '12px', background: 'rgba(225, 113, 0, 0.9)', color: 'white', padding: '4px 7px', borderRadius: '9999px', fontSize: '9px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                            ⏱ {timer.label} {timerDisplay}
                           </div>
                         )}
                         {item.discountPercent > 0 && (

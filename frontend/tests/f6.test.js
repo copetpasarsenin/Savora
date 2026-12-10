@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PRODUCT_CATEGORIES, normalizeCategory } from "../src/lib/constants.js";
-import { acmfrLabels, fetchRecommendedProducts, filterMarketplaceProducts } from "../src/lib/marketplace.js";
+import { acmfrChipLabel, acmfrLabels, cardTimer, fetchMarketplaceProducts, fetchRecommendedProducts, filterMarketplaceProducts, normalizeMarketplaceProduct } from "../src/lib/marketplace.js";
 
 test("kategori dan alias sama dengan backend/models/category.go", () => {
   const go = readFileSync(new URL("../../backend/models/category.go", import.meta.url), "utf8");
@@ -44,7 +44,7 @@ test("fetchRecommendedProducts mengirim city/lat/lon/k dan meneruskan ranker + r
   globalThis.fetch = async (u) => {
     url = new URL(u);
     return new Response(
-      JSON.stringify({ ranker: "acmfr", reason_code: "EMPTY_ELIGIBLE_SET", mode: "cold_start", products: [] }),
+      JSON.stringify({ ranker: "acmfr", reason_code: "EMPTY_ELIGIBLE_SET", mode: "cold_start", user_status: "USER_COLD_START_BASE", products: [] }),
       { headers: { "content-type": "application/json" } },
     );
   };
@@ -53,10 +53,45 @@ test("fetchRecommendedProducts mengirim city/lat/lon/k dan meneruskan ranker + r
     assert.deepEqual(Object.fromEntries(url.searchParams), { limit: "4", k: "4", city: "Cimahi", lat: "-6.88", lon: "107.54" });
     assert.equal(res.ranker, "acmfr");
     assert.equal(res.reasonCode, "EMPTY_ELIGIBLE_SET");
+    assert.equal(res.userStatus, "USER_COLD_START_BASE");
     assert.deepEqual(res.products, []);
 
     await fetchRecommendedProducts({ limit: 4 });
     assert.deepEqual([...url.searchParams.keys()], ["limit", "k"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("acmfrChipLabel: cold start = prioritas penyelamatan, warm/active = disesuaikan", () => {
+  assert.equal(acmfrChipLabel("USER_COLD_START_BASE"), "Prioritas penyelamatan");
+  assert.equal(acmfrChipLabel("USER_COLD_START_ONBOARDING"), "Prioritas penyelamatan");
+  assert.equal(acmfrChipLabel("USER_WARM_UP"), "Disesuaikan untukmu");
+  assert.equal(acmfrChipLabel("USER_ACTIVE"), "Disesuaikan untukmu");
+  assert.equal(acmfrChipLabel(null), "Prioritas penyelamatan");
+});
+
+test("cardTimer: hitung ke pickup_deadline, fallback expires_at", () => {
+  const now = Date.parse("2026-12-11T10:00:00Z");
+  const withPickup = normalizeMarketplaceProduct({ id: 1, expires_at: "2026-12-11T14:00:00Z", pickup_deadline: "2026-12-11T12:00:00Z" });
+  assert.deepEqual(cardTimer(withPickup, now), { seconds: 7200, label: "Batas ambil" });
+  const noPickup = normalizeMarketplaceProduct({ id: 2, expires_at: "2026-12-11T14:00:00Z" });
+  assert.deepEqual(cardTimer(noPickup, now), { seconds: 14400, label: "Kedaluwarsa" });
+  assert.equal(cardTimer(withPickup, Date.parse("2026-12-11T13:00:00Z")).seconds, 0);
+});
+
+test("API produk/rekomendasi mati: hasil kosong bertanda error, tanpa produk tiruan", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("offline");
+  };
+  try {
+    const list = await fetchMarketplaceProducts();
+    assert.equal(list.source, "error");
+    assert.deepEqual(list.products, []);
+    const rec = await fetchRecommendedProducts({ limit: 4 });
+    assert.equal(rec.source, "error");
+    assert.deepEqual(rec.products, []);
   } finally {
     globalThis.fetch = originalFetch;
   }

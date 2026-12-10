@@ -15,7 +15,7 @@ import {
   ShoppingCart,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer } from "@/lib/marketplace";
 import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
 import { useCart } from "@/lib/CartContext";
@@ -60,12 +60,49 @@ function WaspadaBadge() {
   );
 }
 
+// API gagal: tampilkan error + coba lagi, bukan data tiruan.
+function LoadError({ title, onRetry }) {
+  return (
+    <div role="alert" style={{
+      textAlign: "center",
+      padding: "32px 24px",
+      backgroundColor: "#fef2f2",
+      borderRadius: "15px",
+      border: "1px solid #fecaca",
+    }}>
+      <p style={{ fontSize: "16px", fontWeight: 600, color: "#991b1b", marginBottom: "8px" }}>{title}</p>
+      <p style={{ fontSize: "14px", color: "#7f1d1d", marginBottom: "16px" }}>
+        Server tidak terjangkau. Periksa koneksi lalu coba lagi.
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        style={{
+          backgroundColor: "#16a34a",
+          color: "#fff",
+          fontSize: "14px",
+          fontWeight: 700,
+          padding: "8px 18px",
+          borderRadius: "10px",
+          border: "none",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "6px",
+        }}
+      >
+        <RefreshCw size={14} aria-hidden="true" /> Coba Lagi
+      </button>
+    </div>
+  );
+}
+
 function MarketplaceContent() {
   const searchParams = useSearchParams();
   const { count } = useCart();
   const [allProducts, setAllProducts] = useState([]);
   const [dataSource, setDataSource] = useState("api");
-  const [rec, setRec] = useState({ products: [], mode: "cold_start", source: "fallback" });
+  const [rec, setRec] = useState({ products: [], mode: "cold_start", source: "loading" });
   const [reloadTick, setReloadTick] = useState(0);
   const location = useBuyerLocation();
   const { city, coords } = location;
@@ -170,10 +207,11 @@ function MarketplaceContent() {
   const hasDistance = allProducts.some((p) => p.distanceKm != null);
 
   // Apply filtering
+  const effectiveSort = sortMode === "nearest" && !hasDistance ? "default" : sortMode;
   const products = filterMarketplaceProducts(allProducts, {
     search: searchTerm,
     category: selectedCategory,
-    sort: sortMode,
+    sort: effectiveSort,
     promo: promoActive,
     minRating: ratingActive ? 4.5 : null,
     maxDistanceKm: distanceActive && hasDistance ? 1 : null,
@@ -238,7 +276,7 @@ function MarketplaceContent() {
     setReloadTick((tick) => tick + 1);
   };
 
-  const sortLabel = sortMode === "nearest" ? "Terdekat" : sortMode === "lowest-price" ? "Termurah" : "Terpopuler";
+  const sortLabel = effectiveSort === "nearest" ? "Terdekat" : effectiveSort === "lowest-price" ? "Termurah" : "Terpopuler";
 
   const formatTimer = (seconds) => {
     const h = Math.floor(seconds / 3600);
@@ -257,6 +295,7 @@ function MarketplaceContent() {
   const nearbyProducts = products.slice(0, 12);
   // Gunakan rekomendasi ML #2 dari backend bila tersedia, fallback ke selector lokal.
   const isAcmfr = rec.ranker === "acmfr";
+  const recError = rec.source === "error";
   const activeApiRecommended = rec.source === "api"
     ? rec.products.filter((p) => {
         const { score, remainingSeconds } = computeProductScore(p, now, elapsed);
@@ -264,11 +303,15 @@ function MarketplaceContent() {
       })
     : [];
   // AC-MFR kosong berarti memang tidak ada yang layak: jangan diisi selector lokal.
-  const recommendedProducts = isAcmfr || activeApiRecommended.length > 0
+  const recommendedProducts = recError
+    ? []
+    : isAcmfr || activeApiRecommended.length > 0
     ? activeApiRecommended
     : selectRecommendedProducts(products, { now, elapsedSeconds: elapsed });
   const needsCity = isAcmfr && Boolean(rec.reasonCode) && !city;
-  const recModeLabel = rec.mode === "personalized"
+  const recModeLabel = isAcmfr
+    ? acmfrChipLabel(rec.userStatus)
+    : rec.mode === "personalized"
     ? "Dipersonalisasi AI"
     : rec.mode === "query"
       ? "Relevan Pencarian"
@@ -361,19 +404,21 @@ function MarketplaceContent() {
                 <div className="beranda-sort-dropdown">
                   <button
                     onClick={() => handleSortSelect("default")}
-                    className={`beranda-sort-option ${sortMode === "default" ? "is-active" : ""}`}
+                    className={`beranda-sort-option ${effectiveSort === "default" ? "is-active" : ""}`}
                   >
                     Terpopuler
                   </button>
-                  <button
-                    onClick={() => handleSortSelect("nearest")}
-                    className={`beranda-sort-option ${sortMode === "nearest" ? "is-active" : ""}`}
-                  >
-                    Terdekat
-                  </button>
+                  {hasDistance && (
+                    <button
+                      onClick={() => handleSortSelect("nearest")}
+                      className={`beranda-sort-option ${effectiveSort === "nearest" ? "is-active" : ""}`}
+                    >
+                      Terdekat
+                    </button>
+                  )}
                   <button
                     onClick={() => handleSortSelect("lowest-price")}
-                    className={`beranda-sort-option ${sortMode === "lowest-price" ? "is-active" : ""}`}
+                    className={`beranda-sort-option ${effectiveSort === "lowest-price" ? "is-active" : ""}`}
                   >
                     Termurah
                   </button>
@@ -524,48 +569,15 @@ function MarketplaceContent() {
 
       <section className="beranda-section">
         <div className="beranda-container">
-          {dataSource === "fallback" && (
-            <div style={{
-              backgroundColor: "#fff3cd",
-              border: "1px solid #ffc107",
-              borderRadius: "15px",
-              padding: "12px 16px",
-              marginBottom: "16px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-            }}>
-              <span style={{ fontSize: "14px", color: "#856404" }}>
-                Menampilkan data demo — server tidak terjangkau
-              </span>
-              <button
-                onClick={handleRetry}
-                style={{
-                  backgroundColor: "#ffc107",
-                  color: "#000",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  padding: "6px 14px",
-                  borderRadius: "10px",
-                  border: "none",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                <RefreshCw size={14} /> Coba Lagi
-              </button>
-            </div>
-          )}
           <div className="beranda-section-header">
             <h2>Semua Makanan</h2>
             <Link href="/marketplace" className="beranda-link">
               Lihat Semua <ChevronRight size={16} />
             </Link>
           </div>
-          {products.length === 0 ? (
+          {dataSource === "error" ? (
+            <LoadError title="Gagal memuat daftar makanan" onRetry={handleRetry} />
+          ) : products.length === 0 ? (
             <div style={{
               textAlign: "center",
               padding: "48px 24px",
@@ -583,9 +595,10 @@ function MarketplaceContent() {
           ) : null}
           <div className="beranda-products-grid">
             {nearbyProducts.map((product) => {
-              const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
+              const { score } = computeProductScore(product, now, elapsed);
               const badge = getFoodScoreBadge(score);
-              const timerColor = remainingSeconds < 3600 ? "#ba1a1a" : remainingSeconds < 10800 ? "#f59e0b" : "#16a34a";
+              const timer = cardTimer(product, now);
+              const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
               const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
@@ -605,8 +618,9 @@ function MarketplaceContent() {
                           <span
                             className="beranda-badge-timer"
                             style={{ backgroundColor: timerColor, color: "#fff" }}
+                            title={`${timer.label} ${formatTimer(timer.seconds)}`}
                           >
-                            <Clock size={12} /> {formatTimer(remainingSeconds)}
+                            <Clock size={12} aria-hidden="true" /> {timer.label} {formatTimer(timer.seconds)}
                           </span>
                           {safetyData && (
                             <span
@@ -722,7 +736,9 @@ function MarketplaceContent() {
               Lihat Semua <ChevronRight size={16} />
             </Link>
           </div>
-          {recommendedProducts.length === 0 ? (
+          {recError ? (
+            <LoadError title="Gagal memuat rekomendasi" onRetry={handleRetry} />
+          ) : recommendedProducts.length === 0 ? (
             <div style={{
               textAlign: "center",
               padding: "32px 24px",
@@ -762,9 +778,10 @@ function MarketplaceContent() {
             {recommendedProducts.map((item) => {
               // Render regular product card (same as nearbyProducts)
               const product = item;
-              const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
+              const { score } = computeProductScore(product, now, elapsed);
               const badge = getFoodScoreBadge(score);
-              const timerColor = remainingSeconds < 3600 ? "#ba1a1a" : remainingSeconds < 10800 ? "#f59e0b" : "#16a34a";
+              const timer = cardTimer(product, now);
+              const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
               const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
@@ -786,8 +803,9 @@ function MarketplaceContent() {
                           <span
                             className="beranda-badge-timer"
                             style={{ backgroundColor: timerColor, color: "#fff" }}
+                            title={`${timer.label} ${formatTimer(timer.seconds)}`}
                           >
-                            <Clock size={12} /> {formatTimer(remainingSeconds)}
+                            <Clock size={12} aria-hidden="true" /> {timer.label} {formatTimer(timer.seconds)}
                           </span>
                           {safetyData && (
                             <span

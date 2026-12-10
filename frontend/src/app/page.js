@@ -18,10 +18,11 @@ import {
   Trophy,
   Globe,
   Trees,
+  RefreshCw,
   Utensils,
   Lock,
 } from "lucide-react";
-import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProducts } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProducts, cardTimer } from "@/lib/marketplace";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
@@ -31,12 +32,15 @@ export default function BerandaPage() {
   const [elapsed, setElapsed] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [searchQuery, setSearchQuery] = useState("");
+  const [loadError, setLoadError] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     fetchMarketplaceProducts().then((result) => {
       setProducts(result.products || []);
+      setLoadError(result.source === "error");
     });
-  }, []);
+  }, [reloadTick]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -244,16 +248,25 @@ export default function BerandaPage() {
             </Link>
           </div>
           <div className="beranda-products-grid">
-            {topProducts.length === 0 ? (
+            {loadError ? (
+              <div role="alert" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '48px 20px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '15px' }}>
+                <p style={{ fontSize: '15px', fontWeight: 600, color: '#991b1b', margin: '0 0 8px 0' }}>Gagal memuat rekomendasi.</p>
+                <p style={{ fontSize: '13px', color: '#7f1d1d', margin: '0 0 16px 0' }}>Server tidak terjangkau. Periksa koneksi lalu coba lagi.</p>
+                <button type="button" onClick={() => setReloadTick((tick) => tick + 1)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}>
+                  <RefreshCw size={14} aria-hidden="true" /> Coba Lagi
+                </button>
+              </div>
+            ) : topProducts.length === 0 ? (
               <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '60px 20px', color: '#9ca3af' }}>
                 <p style={{ fontSize: '15px', margin: '0 0 8px 0' }}>Tidak ada produk tersedia saat ini.</p>
                 <p style={{ fontSize: '13px', margin: 0 }}>Coba lagi nanti untuk rescue deal baru.</p>
               </div>
             ) : (
               topProducts.map((product) => {
-                const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
+                const { score } = computeProductScore(product, now, elapsed);
                 const badge = getFoodScoreBadge(score);
-                const timerColor = remainingSeconds < 3600 ? "#ba1a1a" : remainingSeconds < 10800 ? "#f59e0b" : "#16a34a";
+                const timer = cardTimer(product, now);
+                const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
                 const hasReviews = product.reviews && product.reviews.length > 0;
                 const rating = hasReviews ? product.rating : null;
                 const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
@@ -268,8 +281,9 @@ export default function BerandaPage() {
                             <span
                               className="beranda-badge-timer"
                               style={{ backgroundColor: timerColor, color: "#fff" }}
+                              title={`${timer.label} ${formatTimer(timer.seconds)}`}
                             >
-                              <Clock size={12} /> {formatTimer(remainingSeconds)}
+                              <Clock size={12} aria-hidden="true" /> {timer.label} {formatTimer(timer.seconds)}
                             </span>
                           </div>
                         )}

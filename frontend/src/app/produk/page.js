@@ -9,7 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 
 import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
-import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct, fallbackProducts } from "@/lib/products";
+import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct } from "@/lib/products";
 import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
 import { PRODUCT_TAGS } from "@/lib/constants";
 

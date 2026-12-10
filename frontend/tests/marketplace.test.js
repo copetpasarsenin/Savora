@@ -341,7 +341,7 @@ test("fetchRecommendedProducts calls /api/products/recommended with query params
   }
 });
 
-test("fetchRecommendedProducts skips network for non-numeric demo slug and falls back on fetch failure", async () => {
+test("fetchRecommendedProducts skips network for non-numeric slug and returns error (no mock) on fetch failure", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCalled = false;
   globalThis.fetch = async () => {
@@ -352,15 +352,14 @@ test("fetchRecommendedProducts skips network for non-numeric demo slug and falls
   try {
     const slugRes = await fetchRecommendedProducts({ productId: "nasi-campur-bali", limit: 4 });
     assert.equal(fetchCalled, false);
-    assert.equal(slugRes.source, "fallback");
+    assert.equal(slugRes.source, "skipped");
     assert.equal(slugRes.mode, "similar_product");
-    assert.ok(slugRes.products.length > 0);
-    assert.ok(slugRes.products.every((p) => p.id !== "nasi-campur-bali"));
+    assert.deepEqual(slugRes.products, []);
 
     const offlineRes = await fetchRecommendedProducts({ productId: 99, limit: 4 });
     assert.equal(fetchCalled, true);
-    assert.equal(offlineRes.source, "fallback");
-    assert.ok(offlineRes.products.length > 0);
+    assert.equal(offlineRes.source, "error");
+    assert.deepEqual(offlineRes.products, []);
   } finally {
     globalThis.fetch = originalFetch;
   }

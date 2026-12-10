@@ -412,7 +412,7 @@ function CheckoutPageContent() {
         const data = await fetchMarketplaceProduct(productId);
         if (!active) return;
         if (!data || !data.product) {
-          setError("Produk tidak ditemukan");
+          setError(data?.source === "error" ? "Gagal memuat produk" : "Produk tidak ditemukan");
           return;
         }
         setProduct(data.product);
