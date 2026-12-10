@@ -270,9 +270,6 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 		}
 	}
 
-	// Tentukan safety level berdasarkan threshold (PRD 12.7)
-	safetyLevel := models.KeywordAman // default
-
 	// Hitung jumlah customer unik yang beri keyword Gawat
 	var uniqueGawatCustomers int64
 	tx.Raw(`
@@ -282,11 +279,7 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 		WHERE r.target_id = ? AND r.created_at > ? AND rk.level = ?
 	`, umkmID, thirtyDaysAgo, models.KeywordGawat).Scan(&uniqueGawatCustomers)
 
-	if totalGawat >= 3 && uniqueGawatCustomers >= 2 {
-		safetyLevel = models.KeywordGawat
-	} else if totalWarning >= 3 || (totalGawat >= 1 && totalGawat < 3) {
-		safetyLevel = models.KeywordWarning
-	}
+	safetyLevel := KeywordSafetyLevel(totalAman, totalWarning, totalGawat, int(uniqueGawatCustomers))
 
 	scoreKeyID := umkmProfile.ID
 
@@ -311,6 +304,20 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 	keywordScore.TotalGawat = totalGawat
 	keywordScore.SafetyLevel = safetyLevel
 	return tx.Save(&keywordScore).Error
+}
+
+// KeywordSafetyLevel = aturan badge keyword_scores (PRD 12.7) dari hitungan keyword 30 hari:
+// GAWAT bila >= 3 keyword GAWAT dari >= 2 customer unik; WARNING bila >= 3 keyword WARNING
+// atau >= 1 keyword GAWAT (termasuk >= 3 GAWAT dari 1 customer); selain itu AMAN.
+// Monoton: menambah keyword GAWAT/WARNING tidak pernah menurunkan level. totalAman tidak memengaruhi hasil.
+func KeywordSafetyLevel(totalAman, totalWarning, totalGawat, uniqueGawatCustomers int) string {
+	switch {
+	case totalGawat >= 3 && uniqueGawatCustomers >= 2:
+		return models.KeywordGawat
+	case totalWarning >= 3 || totalGawat >= 1:
+		return models.KeywordWarning
+	}
+	return models.KeywordAman
 }
 
 // updateUmkmRating menghitung ulang rata-rata rating UMKM
