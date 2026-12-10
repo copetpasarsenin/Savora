@@ -10,7 +10,8 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
 import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct, fallbackProducts } from "@/lib/products";
-import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension } from "@/lib/dateValidation";
+import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
+import { PRODUCT_TAGS } from "@/lib/constants";
 
 export default function ProdukPage() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function ProdukPage() {
   // Product form state - MUST be declared before any early returns
   const [newProduct, setNewProduct] = useState({ 
     name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "",
-    production_time: "", expires_at: "", packaging_condition: "Standar", storage_method: "Sesuai"
+    production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai"
   });
 
   useEffect(() => {
@@ -114,6 +115,11 @@ export default function ProdukPage() {
     if (!validation.valid) {
       errors.push(...validation.errors);
     }
+    const pickupChanged = !editingProductId || newProduct.pickup_deadline !== originalProductData?.pickup_deadline;
+    if (pickupChanged && expiresAtISO) {
+      const pickupError = validatePickupDeadline(newProduct.pickup_deadline, expiresAtISO);
+      if (pickupError) errors.push(pickupError);
+    }
     if (errors.length > 0) {
       setValidationErrors(errors);
       return; // Stop submission
@@ -141,10 +147,15 @@ export default function ProdukPage() {
       weight_per_portion: weightGrams,
       production_time: productionTimeISO,
       expires_at: expiresAtISO,
+      tags: newProduct.tags,
       packaging_condition: newProduct.packaging_condition || "Standar",
       storage_method: newProduct.storage_method || "Sesuai",
       status: currentFtiStatus === "Tidak Layak Konsumsi" ? "Limbah" : "Aktif",
     };
+    // Edit: kirim hanya bila diubah, supaya produk lama dengan batas ambil yang sudah lewat tetap bisa diedit.
+    if (pickupChanged && newProduct.pickup_deadline) {
+      productData.pickup_deadline = datetimeLocalToISO(newProduct.pickup_deadline);
+    }
     
     try {
       if (editingProductId) {
@@ -165,7 +176,7 @@ export default function ProdukPage() {
         }
       }
 
-      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", packaging_condition: "Standar", storage_method: "Sesuai" });
+      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai" });
       setIsModalOpen(false);
       setAddMode(null);
       setEditingProductId(null);
@@ -184,7 +195,8 @@ export default function ProdukPage() {
     // Store original data for comparison
     setOriginalProductData({
       production_time: p.production_time,
-      expires_at: p.expires_at
+      expires_at: p.expires_at,
+      pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
     });
     
     // Populate form with existing data, converting ISO to datetime-local
@@ -197,6 +209,8 @@ export default function ProdukPage() {
       weight_per_portion: p.weight_per_portion || "",
       production_time: isoToDatetimeLocal(p.production_time),
       expires_at: isoToDatetimeLocal(p.expires_at),
+      pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
+      tags: p.tags || [],
       packaging_condition: p.packaging_condition || "Standar",
       storage_method: p.storage_method || "Sesuai"
     });
@@ -728,12 +742,49 @@ export default function ProdukPage() {
                         <input
                           type="datetime-local"
                           value={newProduct.expires_at}
-                          onChange={(e) => setNewProduct({...newProduct, expires_at: e.target.value})}
+                          onChange={(e) => setNewProduct({
+                            ...newProduct,
+                            expires_at: e.target.value,
+                            pickup_deadline: pickupAfterExpiryChange(newProduct.pickup_deadline, newProduct.expires_at, e.target.value),
+                          })}
                           style={{ width: '100%', padding: '10px', borderRadius: '8px', border: validationErrors.length > 0 ? '1px solid #EF4444' : '1px solid #D1D5DB' }}
                         />
                       </div>
                     </div>
                     
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
+                      <div>
+                        <label htmlFor="pickup-deadline" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Batas Ambil *</label>
+                        <input
+                          id="pickup-deadline"
+                          type="datetime-local"
+                          value={newProduct.pickup_deadline}
+                          max={newProduct.expires_at || undefined}
+                          onChange={(e) => setNewProduct({...newProduct, pickup_deadline: e.target.value})}
+                          style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB' }}
+                        />
+                        <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 0' }}>Default sama dengan waktu kedaluwarsa.</p>
+                      </div>
+                      <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <legend style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Tag Produk</legend>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px' }}>
+                          {PRODUCT_TAGS.map((t) => (
+                            <label key={t} style={{ fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <input
+                                type="checkbox"
+                                checked={newProduct.tags.includes(t)}
+                                onChange={(e) => setNewProduct({
+                                  ...newProduct,
+                                  tags: e.target.checked ? [...newProduct.tags, t] : newProduct.tags.filter((x) => x !== t),
+                                })}
+                              />
+                              {t}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </div>
+
                     {/* Validation Errors */}
                     {validationErrors.length > 0 && (
                       <div style={{ backgroundColor: '#FEE2E2', border: '1px solid #EF4444', borderRadius: '8px', padding: '10px', marginBottom: '15px' }}>

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
+import { SUPPORTED_CITIES } from "@/lib/constants";
+import LocationPicker from "@/components/molecules/LocationPicker";
 
 export default function GabungUMKMPage() {
   const router = useRouter();
@@ -26,7 +28,9 @@ export default function GabungUMKMPage() {
     estimasi_volume_sampah: "",
     jam_operasional: "",
     dokumen_url: "",
+    city: "",
   });
+  const [location, setLocation] = useState(null); // { lat, lon } dari pemilih peta
 
   // Check user role to prevent UMKM from re-registering
   useEffect(() => {
@@ -60,10 +64,16 @@ export default function GabungUMKMPage() {
     setLoading(true);
     setError("");
 
+    if (!location) {
+      setError("Titik lokasi toko wajib dipilih di peta.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const data = await apiFetch('/umkm/register', {
         method: 'POST',
-        body: formData
+        body: { ...formData, latitude: location.lat, longitude: location.lon }
       });
 
       if (!data.success) {
@@ -210,6 +220,31 @@ export default function GabungUMKMPage() {
                 style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px", resize: "vertical" }}
                 placeholder="Alamat lengkap lokasi usaha"
               />
+            </div>
+
+            {/* Kota & Titik Lokasi (wajib, dipakai rekomendasi) */}
+            <div style={{ marginBottom: "1.5rem" }}>
+              <label htmlFor="city" style={{ display: "block", fontWeight: "600", color: "var(--text-main)", marginBottom: "0.5rem" }}>
+                Kota <span style={{ color: "var(--danger-color)" }}>*</span>
+              </label>
+              <select
+                id="city"
+                name="city"
+                value={formData.city}
+                onChange={handleChange}
+                required
+                style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px" }}
+              >
+                <option value="">-- Pilih Kota --</option>
+                {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div style={{ marginBottom: "1.5rem" }}>
+              <label style={{ display: "block", fontWeight: "600", color: "var(--text-main)", marginBottom: "0.5rem" }}>
+                Titik Lokasi Toko <span style={{ color: "var(--danger-color)" }}>*</span>
+              </label>
+              <LocationPicker value={location} onChange={setLocation} />
+              <small style={{ color: "var(--text-muted)", fontSize: "14px" }}>Klik peta atau geser pin ke lokasi pickup toko.</small>
             </div>
 
             {/* Kontak Telepon & Estimasi Volume Sampah (2 kolom) */}

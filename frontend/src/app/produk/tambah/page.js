@@ -4,6 +4,8 @@ import { useState, useRef } from "react";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
+import { PRODUCT_TAGS } from "@/lib/constants";
+import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
 import {
   LayoutDashboard,
   Package,
@@ -60,15 +62,6 @@ const MYSTERY_CATEGORIES = [
   "Minuman",
   "Mixed / Campuran",
   "Dessert",
-];
-
-const PRODUCT_TAGS = [
-  "Halal",
-  "Vegetarian",
-  "Gluten Free",
-  "Pedas",
-  "Vegan",
-  "Organik",
 ];
 
 const ALLERGEN_OPTIONS = [
@@ -1004,6 +997,10 @@ function Step1Form({
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  const pickupError = form.expiresAt
+    ? validatePickupDeadline(form.pickupDeadline, form.expiresAt)
+    : null;
+
   return (
     <div className="grid grid-cols-5 gap-6">
       {/* Left: Form */}
@@ -1098,10 +1095,23 @@ function Step1Form({
             <FormField label="Tanggal & Jam Kedaluwarsa" hint="Waktu produk tidak layak konsumsi (sesuai standar BPOM/produsen)">
               <Input
                 value={form.expiresAt}
-                onChange={(v) => set("expiresAt", v)}
+                onChange={(v) => setForm((prev) => ({
+                  ...prev,
+                  expiresAt: v,
+                  pickupDeadline: pickupAfterExpiryChange(prev.pickupDeadline, prev.expiresAt, v),
+                }))}
                 type="datetime-local"
                 placeholder="2026-07-23T18:00"
               />
+            </FormField>
+            <FormField label="Batas Ambil" hint="Batas terakhir pembeli mengambil pesanan. Default sama dengan waktu kedaluwarsa, tidak boleh melewatinya.">
+              <Input
+                value={form.pickupDeadline}
+                onChange={(v) => set("pickupDeadline", v)}
+                type="datetime-local"
+                placeholder="2026-07-23T18:00"
+              />
+              {pickupError && <p role="alert" className="text-xs text-red-600">{pickupError}</p>}
             </FormField>
           </div>
         </div>
@@ -1257,7 +1267,7 @@ function Step1Form({
           </button>
           <button
             onClick={onNext}
-            disabled={!form.qualityChecked}
+            disabled={!form.qualityChecked || Boolean(pickupError)}
             className="px-6 py-2.5 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
           >
             Lanjut Penilaian
@@ -2101,6 +2111,7 @@ const DEFAULT_FORM = {
   category: "",
   expiryDate: "", // Deprecated - diganti expiresAt
   expiresAt: "", // BARU: Format datetime-local (YYYY-MM-DDTHH:mm)
+  pickupDeadline: "", // datetime-local; default ikut expiresAt
   productionTime: "", // Format time (HH:mm)
   normalPrice: "",
   rescuePrice: "",
@@ -2187,6 +2198,10 @@ export default function App() {
         throw new Error("Berat per porsi/box wajib diisi dengan angka lebih dari 0 gram.");
       }
 
+      // Cek ulang: waktu bisa lewat antara langkah 1 dan publish.
+      const pickupError = form.expiresAt ? validatePickupDeadline(form.pickupDeadline, form.expiresAt) : null;
+      if (pickupError) throw new Error(pickupError);
+
       const currentUser = getUser();
       const productName = form.productType === "mystery" ? (form.mysteryName || form.name) : form.name;
       const productCategory = form.productType === "mystery" ? (form.mysteryCategory || form.category) : form.category;
@@ -2214,6 +2229,8 @@ export default function App() {
           return d.toISOString();
         })() : null,
         expires_at: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        pickup_deadline: form.pickupDeadline ? new Date(form.pickupDeadline).toISOString() : null,
+        tags: form.tags,
         status: "Aktif",
       };
 
@@ -2228,7 +2245,7 @@ export default function App() {
     } catch (error) {
       console.error("❌ Error saat publish produk:", error);
       setSubmitError(error.message);
-      alert(`Gagal menyimpan produk: ${error.message}\n\nPastikan backend berjalan di port 8000`);
+      alert(`Gagal menyimpan produk: ${error.message}`);
     } finally {
       setIsSubmitting(false);
     }

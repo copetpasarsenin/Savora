@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// AllowedProductTags = PRODUCT_TAGS di frontend/src/app/produk/tambah/page.js (urutan sama).
+// AllowedProductTags = PRODUCT_TAGS di frontend/src/lib/constants.js (urutan sama).
 var AllowedProductTags = []string{"Halal", "Vegetarian", "Gluten Free", "Pedas", "Vegan", "Organik"}
 
 // NormalizeTags merapikan tag (trim, case-insensitive ke bentuk kanonik, dedupe dengan urutan

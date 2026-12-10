@@ -1,15 +1,82 @@
 "use client";
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useAuthGuard } from '@/lib/useAuthGuard';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { 
   ArrowLeft, HelpCircle,
   Phone, FileCheck, Lock, Smartphone, Eye, CheckCircle, Clock, Upload, Plus, ChevronRight, Copy, CreditCard,
-  Camera, Store, Star, MapPin, Mail, User, Shield, Info, Map, Bell, Globe, Moon, Sun, Leaf, Activity, CheckCircle2, AlertTriangle, MessageSquare, Image as ImageIcon
+  Camera, Store, Star, MapPin, Mail, User, Shield, Info, Bell, Globe, Moon, Sun, Leaf, Activity, CheckCircle2, AlertTriangle, MessageSquare, Image as ImageIcon
 } from "lucide-react";
 import { useUmkm } from '@/context/UmkmContext';
+import { apiGet, apiFetch } from '@/lib/api';
+import { SUPPORTED_CITIES } from '@/lib/constants';
+import LocationPicker from '@/components/molecules/LocationPicker';
+
+// Kota + titik toko dari umkm_profiles (data asli, bukan mock UmkmContext).
+// PATCH /api/me: city/latitude/longitude wajib dikirim bersama (aturan semua-atau-tidak di backend).
+function UmkmLocationEditor() {
+  const [city, setCity] = useState('');
+  const [location, setLocation] = useState(null);
+  const [status, setStatus] = useState({ loading: true, saving: false, error: '', saved: false });
+  const [savedKey, setSavedKey] = useState(JSON.stringify(['', null]));
+  const unsaved = JSON.stringify([city, location]) !== savedKey;
+
+  useEffect(() => {
+    apiGet('/me')
+      .then((res) => {
+        const p = res?.data?.umkm_profile;
+        if (p) {
+          const loc = p.latitude != null && p.longitude != null ? { lat: p.latitude, lon: p.longitude } : null;
+          setCity(p.city || '');
+          setLocation(loc);
+          setSavedKey(JSON.stringify([p.city || '', loc]));
+        }
+        setStatus((s) => ({ ...s, loading: false, error: p ? '' : 'Profil UMKM tidak ditemukan.' }));
+      })
+      .catch((err) => setStatus((s) => ({ ...s, loading: false, error: err.message })));
+  }, []);
+
+  async function save() {
+    if (!city || !location) {
+      setStatus((s) => ({ ...s, error: 'Kota dan titik lokasi wajib diisi.', saved: false }));
+      return;
+    }
+    setStatus((s) => ({ ...s, saving: true, error: '', saved: false }));
+    try {
+      await apiFetch('/me', { method: 'PATCH', body: { city, latitude: location.lat, longitude: location.lon } });
+      setSavedKey(JSON.stringify([city, location]));
+      setStatus((s) => ({ ...s, saving: false, saved: true }));
+    } catch (err) {
+      setStatus((s) => ({ ...s, saving: false, error: err.message }));
+    }
+  }
+
+  if (status.loading) return <div style={{ fontSize: '13px', color: '#6B7280' }}>Memuat lokasi toko...</div>;
+
+  return (
+    <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px' }}>
+      <label htmlFor="umkm-city" style={{ display: 'block', fontSize: '14px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>Kota *</label>
+      <select id="umkm-city" value={city} onChange={(e) => { setCity(e.target.value); setStatus((s) => ({ ...s, saved: false })); }} style={{ width: '100%', padding: '12px 16px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '14px', marginBottom: '16px' }}>
+        <option value="">-- Pilih Kota --</option>
+        {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+      </select>
+      <div style={{ fontSize: '14px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>Titik Lokasi Toko *</div>
+      <LocationPicker value={location} onChange={(v) => { setLocation(v); setStatus((s) => ({ ...s, saved: false })); }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', gap: '12px' }}>
+        <div style={{ fontSize: '13px' }} aria-live="polite">
+          {status.error && <span style={{ color: '#B91C1C' }}>{status.error}</span>}
+          {status.saved && !unsaved && <span style={{ color: '#047857' }}>Lokasi toko tersimpan.</span>}
+          {unsaved && <span style={{ color: '#B45309', display: 'block', fontWeight: 600 }}>Lokasi belum disimpan</span>}
+        </div>
+        <button type="button" onClick={save} disabled={status.saving} style={{ padding: '8px 16px', border: 'none', borderRadius: '8px', fontSize: '13px', fontWeight: 600, backgroundColor: '#10B981', color: 'white', cursor: status.saving ? 'wait' : 'pointer' }}>
+          {status.saving ? 'Menyimpan...' : 'Simpan Lokasi'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function ProfilContent() {
   const { loading: authLoading } = useAuthGuard(['UMKM'], { checkVerification: true });
@@ -297,21 +364,7 @@ function ProfilContent() {
                    <textarea value={umkmData.umkm_profiles.address} onChange={(e) => setUmkmData({...umkmData, umkm_profiles: {...umkmData.umkm_profiles, address: e.target.value}})} style={{ width: '100%', padding: '12px 16px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '14px', minHeight: '80px', resize: 'vertical' }}></textarea>
                  </div>
                  
-                 <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', overflow: 'hidden' }}>
-                    <div style={{ height: '200px', backgroundColor: '#F3F4F6', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                       <Map size={48} color="#D1D5DB" />
-                       <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -100%)', color: '#EF4444' }}>
-                          <MapPin size={32} fill="#EF4444" color="white" />
-                       </div>
-                       <div style={{ position: 'absolute', bottom: '16px', left: '16px', backgroundColor: 'white', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-                          Geo: {umkmData.umkm_profiles.geo_location}
-                       </div>
-                    </div>
-                    <div style={{ padding: '16px', backgroundColor: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                       <div style={{ fontSize: '13px', color: '#6B7280' }}>Pastikan pin point sesuai agar memudahkan pickup customer.</div>
-                       <button className="btn-secondary" style={{ padding: '8px 16px', border: '1px solid #D1D5DB', borderRadius: '8px', fontSize: '13px', fontWeight: 600, backgroundColor: 'white', cursor: 'pointer' }}>Ubah Pin Lokasi</button>
-                    </div>
-                 </div>
+                 <UmkmLocationEditor />
               </div>
             </div>
           )}
@@ -447,7 +500,8 @@ function ProfilContent() {
       </div>
 
       {/* Floating Action Bar */}
-      {showSaveBar && (
+      {/* Disembunyikan di tab informasi: tombol mock ini tidak menyimpan lokasi. */}
+      {showSaveBar && activeTab !== 'informasi' && (
         <div style={{ position: 'fixed', bottom: 0, left: '250px', right: 0, backgroundColor: 'white', borderTop: '1px solid #E5E7EB', padding: '16px', zIndex: 100 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 40px' }}>
             <div style={{ fontSize: '14px', color: '#9CA3AF' }}>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { TrendingUp, ShoppingBag, Package, FileText, BarChart2, Plus, Users, MessageSquare, ShieldCheck, Star, Award, Leaf, Wind, Sprout } from "lucide-react";
 
@@ -39,6 +40,7 @@ export default function DashboardPage() {
   });
   const [redistReport, setRedistReport] = useState(null);
   const [insight, setInsight] = useState(null);
+  const [missingLocation, setMissingLocation] = useState(false);
 
   useEffect(() => {
     async function loadDashboardData() {
@@ -50,6 +52,12 @@ export default function DashboardPage() {
           fetchUMKMOrders().catch(() => []),
           apiGet('/redistribution/report').catch(() => null),
         ]);
+
+        // Profil tanpa kota/titik tidak lolos gate kota rekomendasi AC-MFR.
+        apiGet('/me').then((res) => {
+          const p = res?.data?.umkm_profile;
+          setMissingLocation(Boolean(p) && (!p.city || p.latitude == null || p.longitude == null));
+        }).catch(() => {});
 
         const activeOrders = orders.filter(o => ["Menunggu", "Menunggu Pembayaran", "Diproses", "Siap Diambil"].includes(o.status)).length;
         const activeProducts = products.filter(p => p.status === "Aktif").length;
@@ -118,6 +126,12 @@ export default function DashboardPage() {
       <TopHeader title={`Halo, ${umkmData?.umkm_profiles?.business_name} 👋`} subtitle="Kamis, 9 Juli 2026" />
 
       <div className="content-area">
+        {missingLocation && (
+          <div role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 18px', marginBottom: '20px', borderRadius: '12px', background: '#FFFBEB', border: '1px solid #F59E0B', color: '#92400E', fontSize: '14px' }}>
+            <span>Lengkapi lokasi toko agar produkmu tampil di rekomendasi</span>
+            <Link href="/profil?tab=informasi" style={{ fontWeight: 700, color: '#92400E', whiteSpace: 'nowrap' }}>Lengkapi lokasi →</Link>
+          </div>
+        )}
         {/* KPI Cards */}
         <div className="grid-4" style={{ marginBottom: '25px' }}>
           <SummaryCard 

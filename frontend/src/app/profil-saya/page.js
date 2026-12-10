@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useAuthGuard } from '@/lib/useAuthGuard';
 import { getUser } from '@/lib/auth';
-import { apiGet } from '@/lib/api';
+import { apiGet, apiFetch } from '@/lib/api';
+import { SUPPORTED_CITIES } from '@/lib/constants';
 import SavePlateNavbar from '@/components/navbar/SavePlateNavbar';
 
 /**
@@ -71,6 +72,18 @@ export default function ProfilSayaPage() {
   const [userData, setUserData] = useState(null);
   const [dataLoading, setDataLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
+  const [city, setCity] = useState('');
+  const [cityStatus, setCityStatus] = useState({ saving: false, error: '', saved: false });
+
+  async function saveCity() {
+    setCityStatus({ saving: true, error: '', saved: false });
+    try {
+      await apiFetch('/me', { method: 'PATCH', body: { city } });
+      setCityStatus({ saving: false, error: '', saved: true });
+    } catch (err) {
+      setCityStatus({ saving: false, error: err.message, saved: false });
+    }
+  }
 
   useEffect(() => {
     const loadUserData = async () => {
@@ -91,6 +104,7 @@ export default function ProfilSayaPage() {
         const response = await apiGet('/me');
         if (response.success && response.data?.user) {
           setUserData(response.data.user);
+          setCity(response.data.customer_profile?.city || '');
         }
         // Jika gagal fetch, tetap pakai localUser (tidak masalah)
       } catch (err) {
@@ -261,6 +275,39 @@ export default function ProfilSayaPage() {
                 {userData.email || 'Tidak tersedia'}
               </div>
             </div>
+
+            {/* Kota (khusus pembeli, opsional) */}
+            {userData.role === 'CUSTOMER' && (
+              <div>
+                <label htmlFor="customer-city" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#6B7280', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Kota (opsional)
+                </label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <select
+                    id="customer-city"
+                    value={city}
+                    onChange={(e) => { setCity(e.target.value); setCityStatus({ saving: false, error: '', saved: false }); }}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '14px' }}
+                  >
+                    {/* shortcut: backend belum bisa mengosongkan kota (city kosong diabaikan), jadi pilihan kosong hanya untuk akun yang belum memilih */}
+                    <option value="" disabled={Boolean(city)}>Pilih kota</option>
+                    {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={saveCity}
+                    disabled={!city || cityStatus.saving}
+                    style={{ padding: '8px 14px', border: 'none', borderRadius: '8px', backgroundColor: '#1B7A43', color: '#FFFFFF', fontSize: '13px', fontWeight: 600, cursor: 'pointer', opacity: (!city || cityStatus.saving) ? 0.5 : 1 }}
+                  >
+                    {cityStatus.saving ? 'Menyimpan...' : 'Simpan'}
+                  </button>
+                </div>
+                <div aria-live="polite" style={{ fontSize: '12px', marginTop: '4px' }}>
+                  {cityStatus.error && <span style={{ color: '#B91C1C' }}>{cityStatus.error}</span>}
+                  {cityStatus.saved && <span style={{ color: '#047857' }}>Kota tersimpan.</span>}
+                </div>
+              </div>
+            )}
 
             {/* Tanggal Bergabung */}
             <div>
