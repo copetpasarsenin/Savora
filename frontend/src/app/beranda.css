@@ -2315,6 +2315,27 @@
 }
 
 /* Responsive */
+/* Tablet/laptop kecil: navbar penuh butuh ~1140px, jadi rapatkan dan izinkan turun baris */
+@media (min-width: 769px) and (max-width: 1200px) {
+  .beranda-navbar-container {
+    flex-wrap: wrap;
+    gap: 12px 16px;
+  }
+
+  .beranda-nav {
+    gap: 18px;
+  }
+
+  /* tamu: lokasi selalu di kiri baris kedua, agar dropdown 320px-nya tidak keluar layar */
+  .beranda-navbar-container:has(.beranda-location) .beranda-nav {
+    flex-basis: calc(100% - 250px);
+  }
+
+  .beranda-actions {
+    margin-left: auto;
+  }
+}
+
 @media (max-width: 1024px) {
   .beranda-navbar-container {
     padding: 16px 24px;
@@ -2366,8 +2387,15 @@
     display: none;
   }
 
+  .beranda-navbar-container {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  /* basis auto: tombol turun ke baris kedua bila tak muat di samping logo */
   .beranda-actions {
-    flex: 1;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
   
@@ -2456,6 +2484,11 @@
   
   .beranda-impact-stats {
     grid-template-columns: 1fr;
+  }
+
+  /* digeser di dalam deretan, bukan melebarkan halaman */
+  .beranda-shops {
+    overflow-x: auto;
   }
 }
 
