@@ -5,6 +5,7 @@ import {
 } from "./foodScore.js";
 import { baseUrl } from './apiBase.js';
 import { getToken } from './auth.js';
+import { normalizeCategory } from './constants.js';
 
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85";
 
@@ -506,6 +507,28 @@ export function computeProductScore(product, now, elapsedSeconds = 0) {
   return { score, remainingSeconds };
 }
 
+// Bandingkan lewat kategori kanonik supaya data beralias ("Bakery", "Nasi") tetap cocok dengan chip.
+function sameCategory(a, b) {
+  const canon = (c) => normalizeCategory(c) ?? String(c || "").trim().toLowerCase();
+  return canon(a) === canon(b);
+}
+
+const URGENCY_LABELS = { "High Urgency": "Segera diselamatkan", Moderate: "Mendesak" };
+
+// Label kartu dari blok "acmfr" respons ranker (skor angka sengaja tidak ditampilkan).
+export function acmfrLabels(signals) {
+  const { urgency_level, distance_km, review_flag } = signals || {};
+  const labels = [];
+  if (URGENCY_LABELS[urgency_level]) {
+    labels.push({ type: urgency_level === "Moderate" ? "moderate" : "high", text: URGENCY_LABELS[urgency_level] });
+  }
+  if (Number.isFinite(distance_km)) {
+    labels.push({ type: "distance", text: `${distance_km.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km` });
+  }
+  if (review_flag === "INSUFFICIENT_REVIEW_DATA") labels.push({ type: "new", text: "UMKM baru" });
+  return labels;
+}
+
 export function filterMarketplaceProducts(products, { search = "", category = "Semua", trustStatus = "Semua", sort = "default", promo = false, minRating = null, maxDistanceKm = null, openNow = false } = {}) {
   const term = search.trim().toLowerCase();
   const now = Date.now();
@@ -526,7 +549,7 @@ export function filterMarketplaceProducts(products, { search = "", category = "S
     // Filter search, kategori, dan status
     const searchTarget = `${product.name} ${product.vendor} ${product.category}`.toLowerCase();
     if (term && !searchTarget.includes(term)) return false;
-    if (category !== "Semua" && product.category !== category) return false;
+    if (category !== "Semua" && !sameCategory(product.category, category)) return false;
     if (trustStatus !== "Semua" && product.food_trust_status !== trustStatus) return false;
 
     // Filter promo: diskon >= 40%
@@ -628,6 +651,7 @@ export function selectRecommendedProducts(products, options = {}) {
 /**
  * Fetch produk rekomendasi ML #2 dari GET /api/products/recommended.
  * Fallback aman ke katalog lokal saat backend offline atau untuk slug demo non-numerik.
+ * city/lat/lon dan `ranker`/`reasonCode` hanya dipakai ranker AC-MFR.
  */
 export async function fetchRecommendedProducts({
   q = "",
@@ -635,6 +659,9 @@ export async function fetchRecommendedProducts({
   productId = null,
   limit = 4,
   fallbackProducts = null,
+  city = "",
+  lat = null,
+  lon = null,
 } = {}) {
   const buildLocalFallback = () => {
     const now = Date.now();
@@ -665,7 +692,7 @@ export async function fetchRecommendedProducts({
       const catFilter = String(category || "").trim();
       const qLower = String(q || "").trim().toLowerCase();
       const filteredPool = validPool.filter((p) => {
-        if (catFilter && catFilter !== "Semua" && String(p.category || "").toLowerCase() !== catFilter.toLowerCase()) {
+        if (catFilter && catFilter !== "Semua" && !sameCategory(p.category, catFilter)) {
           return false;
         }
         if (qLower) {
@@ -695,6 +722,12 @@ export async function fetchRecommendedProducts({
   try {
     const params = new URLSearchParams();
     params.set("limit", String(limit));
+    params.set("k", String(limit)); // AC-MFR membaca k, bukan limit
+    if (city) params.set("city", city);
+    if (lat != null && lon != null) {
+      params.set("lat", String(lat));
+      params.set("lon", String(lon));
+    }
     if (String(q || "").trim()) params.set("q", String(q).trim());
     if (String(category || "").trim() && category !== "Semua") params.set("category", String(category).trim());
     if (numericProductId > 0) params.set("product_id", String(numericProductId));
@@ -722,6 +755,8 @@ export async function fetchRecommendedProducts({
       products: data.products.map(normalizeMarketplaceProduct),
       mode: data.mode || "cold_start",
       source: "api",
+      ranker: data.ranker || "legacy",
+      reasonCode: data.reason_code || null,
     };
   } catch {
     return buildLocalFallback();

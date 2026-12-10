@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PRODUCT_CATEGORIES, normalizeCategory } from "../src/lib/constants.js";
+import { acmfrLabels, fetchRecommendedProducts, filterMarketplaceProducts } from "../src/lib/marketplace.js";
+
+test("kategori dan alias sama dengan backend/models/category.go", () => {
+  const go = readFileSync(new URL("../../backend/models/category.go", import.meta.url), "utf8");
+  const canonical = go.match(/CanonicalCategories = \[\]string\{([^}]*)\}/)[1].match(/"[^"]+"/g).map((s) => s.slice(1, -1));
+  assert.deepEqual(PRODUCT_CATEGORIES, canonical);
+  const lookup = go.match(/categoryLookup = map\[string\]string\{([^}]*)\}/)[1];
+  const pairs = [...lookup.matchAll(/"([^"]+)":\s*"([^"]+)"/g)];
+  assert.ok(pairs.length > 8);
+  for (const [, alias, want] of pairs) assert.equal(normalizeCategory(alias), want, alias);
+});
+
+test("normalizeCategory: huruf/spasi bebas, tak dikenal -> null", () => {
+  assert.equal(normalizeCategory("  bakery  &  ROTI "), "Bakery & Roti");
+  assert.equal(normalizeCategory("UMKM"), null);
+  assert.equal(normalizeCategory("constructor"), null);
+});
+
+test("chip kanonik cocok dengan produk yang masih memakai alias", () => {
+  const now = Date.now();
+  const product = { id: 1, category: "Bakery", stock: 1, _baseScore: 90, _publishMs: now - 1000, _expiresMs: now + 3600000 };
+  assert.equal(filterMarketplaceProducts([product], { category: "Bakery & Roti" }).length, 1);
+  assert.equal(filterMarketplaceProducts([product], { category: "Kue & Pastri" }).length, 0);
+});
+
+test("acmfrLabels: urgensi, jarak format Indonesia, UMKM baru", () => {
+  const texts = (s) => acmfrLabels(s).map((l) => l.text);
+  assert.deepEqual(
+    texts({ urgency_level: "High Urgency", distance_km: 6.2834, review_flag: "INSUFFICIENT_REVIEW_DATA" }),
+    ["Segera diselamatkan", "6,3 km", "UMKM baru"],
+  );
+  assert.deepEqual(texts({ urgency_level: "Moderate", distance_km: 2, review_flag: "SUFFICIENT" }), ["Mendesak", "2,0 km"]);
+  assert.deepEqual(texts({ urgency_level: "Normal", distance_km: null, review_flag: "SELLER_FALLBACK" }), []);
+  assert.deepEqual(texts(undefined), []);
+});
+
+test("fetchRecommendedProducts mengirim city/lat/lon/k dan meneruskan ranker + reason_code", async () => {
+  const originalFetch = globalThis.fetch;
+  let url;
+  globalThis.fetch = async (u) => {
+    url = new URL(u);
+    return new Response(
+      JSON.stringify({ ranker: "acmfr", reason_code: "EMPTY_ELIGIBLE_SET", mode: "cold_start", products: [] }),
+      { headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const res = await fetchRecommendedProducts({ limit: 4, city: "Cimahi", lat: -6.88, lon: 107.54 });
+    assert.deepEqual(Object.fromEntries(url.searchParams), { limit: "4", k: "4", city: "Cimahi", lat: "-6.88", lon: "107.54" });
+    assert.equal(res.ranker, "acmfr");
+    assert.equal(res.reasonCode, "EMPTY_ELIGIBLE_SET");
+    assert.deepEqual(res.products, []);
+
+    await fetchRecommendedProducts({ limit: 4 });
+    assert.deepEqual([...url.searchParams.keys()], ["limit", "k"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

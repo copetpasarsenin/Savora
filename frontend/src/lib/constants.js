@@ -2,8 +2,45 @@
 // - SUPPORTED_CITIES  -> backend/models/city.go (SupportedCities)
 // - PRODUCT_TAGS      -> backend/models/tags.go (AllowedProductTags, urutan sama)
 // - INDONESIA_BBOX    -> backend/handlers/location.go (indoLat*/indoLon*)
+// - PRODUCT_CATEGORIES, CATEGORY_ALIASES -> backend/models/category.go
 
 export const SUPPORTED_CITIES = ["Bandung", "Cimahi"];
+
+export const PRODUCT_CATEGORIES = [
+  "Makanan Siap Saji",
+  "Bakery & Roti",
+  "Minuman & Bowl",
+  "Sandwich & Wrap",
+  "Pizza & Pasta",
+  "Makanan Sehat",
+  "Kue & Pastri",
+  "Snack & Camilan",
+];
+
+const CATEGORY_ALIASES = {
+  nasi: "Makanan Siap Saji",
+  resto: "Makanan Siap Saji",
+  catering: "Makanan Siap Saji",
+  "makanan berat": "Makanan Siap Saji",
+  "mixed / campuran": "Makanan Siap Saji",
+  vegan: "Makanan Sehat",
+  minuman: "Minuman & Bowl",
+  drinks: "Minuman & Bowl",
+  cafe: "Minuman & Bowl",
+  bakery: "Bakery & Roti",
+  "bakeri & roti": "Bakery & Roti",
+  "bakery & pastry": "Bakery & Roti",
+  "kue & pastry": "Kue & Pastri",
+  snack: "Snack & Camilan",
+  snacks: "Snack & Camilan",
+  dessert: "Snack & Camilan",
+};
+
+// Kategori mentah (kanonik/alias) -> kanonik; tak dikenal -> null. Sama dengan NormalizeCategory backend.
+export function normalizeCategory(raw) {
+  const key = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return PRODUCT_CATEGORIES.find((c) => c.toLowerCase() === key) ?? (Object.hasOwn(CATEGORY_ALIASES, key) ? CATEGORY_ALIASES[key] : null);
+}
 
 export const PRODUCT_TAGS = ["Halal", "Vegetarian", "Gluten Free", "Pedas", "Vegan", "Organik"];
 

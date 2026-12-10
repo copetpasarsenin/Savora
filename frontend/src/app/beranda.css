@@ -2504,3 +2504,119 @@
 #tentang {
   background: #ffffff;
 }
+
+/* Marketplace: 8 kategori kanonik */
+@media (min-width: 1025px) {
+  .beranda-categories-8 {
+    grid-template-columns: repeat(8, 1fr);
+  }
+}
+
+/* Marketplace: lokasi pembeli */
+.buyer-location {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.buyer-location select,
+.buyer-location button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid #e8e8e8;
+  border-radius: 999px;
+  background: #fff;
+  color: #3e4941;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.buyer-location button.is-active {
+  background: rgba(6, 134, 81, 0.1);
+  color: #006a3f;
+}
+
+.buyer-location [role="alert"] {
+  font-size: 12px;
+  color: #ba1a1a;
+}
+
+/* Marketplace: label AC-MFR */
+.acmfr-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.acmfr-label {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #3e4941;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.acmfr-label.is-high {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.acmfr-label.is-moderate {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.acmfr-label.is-new {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.acmfr-waspada {
+  position: absolute;
+  top: 44px;
+  right: 10px;
+  z-index: 2;
+}
+
+.acmfr-waspada button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #fbbf24;
+  color: #422006;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: help;
+}
+
+.acmfr-waspada [role="tooltip"] {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 190px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.acmfr-waspada [role="tooltip"].is-open {
+  display: block;
+}
+
+@media (hover: hover) {
+  .acmfr-waspada:hover [role="tooltip"] {
+    display: block;
+  }
+}
