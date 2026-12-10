@@ -104,6 +104,17 @@ func ComputeFoodScore(p models.Product, now time.Time) (score int, freshnessFrac
 	return score, f, score > 0
 }
 
+// sameCategory membandingkan dua kategori lewat bentuk kanonik (alias "Bakery" = "Bakery & Roti");
+// bila salah satu tak dikenal, jatuh ke perbandingan teks case-insensitive.
+func sameCategory(a, b string) bool {
+	ca, okA := models.NormalizeCategory(a)
+	cb, okB := models.NormalizeCategory(b)
+	if okA && okB {
+		return ca == cb
+	}
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
 func productDocumentText(p models.Product) string {
 	return strings.TrimSpace(p.Name + " " + p.Category + " " + p.Description)
 }
@@ -260,7 +271,7 @@ func RankRecommendedProducts(candidates []models.Product, opts RecommendationOpt
 		if opts.ReferenceProductID > 0 && p.ID == opts.ReferenceProductID {
 			continue
 		}
-		if catFilter != "" && !strings.EqualFold(strings.TrimSpace(p.Category), catFilter) {
+		if catFilter != "" && !sameCategory(p.Category, catFilter) {
 			continue
 		}
 		score, f, ok := ComputeFoodScore(p, now)

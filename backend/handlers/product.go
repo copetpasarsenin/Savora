@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -22,6 +23,26 @@ func validateProductInput(name string, stock int, weightPerPortion float64) erro
 		return errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
 	}
 	return nil
+}
+
+func invalidCategoryMessage() string {
+	return "Kategori tidak valid. Pilih salah satu: " + strings.Join(models.CanonicalCategories, ", ")
+}
+
+// categoryForUpdate: kosong = tidak diubah; alias/kanonik -> kanonik; kategori lama yang
+// tak dikenal tetap diterima bila dikirim ulang apa adanya (produk lama tetap bisa diedit).
+func categoryForUpdate(sent, stored string) (string, bool) {
+	raw := strings.TrimSpace(sent)
+	if raw == "" {
+		return "", true
+	}
+	if canon, ok := models.NormalizeCategory(raw); ok {
+		return canon, true
+	}
+	if strings.EqualFold(raw, strings.TrimSpace(stored)) {
+		return stored, true
+	}
+	return "", false
 }
 
 func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
@@ -58,42 +79,56 @@ type MarketplaceProductResponse struct {
 	SafetyLevel string `json:"safety_level,omitempty"`
 }
 
+// Map nama & safety di-key HANYA dengan users.id (= Product.UmkmID). umkm_profiles.id
+// tidak boleh ikut jadi key: bisa bertabrakan dengan users.id penjual lain.
+
 func loadUMKMNameMap() map[uint]string {
-	result := make(map[uint]string)
 	var profiles []models.UMKMProfile
 	if err := services.GetDB().Find(&profiles).Error; err != nil {
-		return result
+		return map[uint]string{}
 	}
+	return buildUMKMNameMap(profiles)
+}
+
+func buildUMKMNameMap(profiles []models.UMKMProfile) map[uint]string {
+	result := make(map[uint]string, len(profiles))
 	for _, p := range profiles {
-		if strings.TrimSpace(p.NamaBisnis) == "" {
+		if p.UserID == 0 || strings.TrimSpace(p.NamaBisnis) == "" {
 			continue
 		}
-		if p.UserID != 0 {
-			result[p.UserID] = p.NamaBisnis
-		}
-		if p.ID != 0 {
-			result[p.ID] = p.NamaBisnis
-		}
+		result[p.UserID] = p.NamaBisnis
 	}
 	return result
 }
 
 func loadUMKMSafetyMap() map[uint]string {
-	result := make(map[uint]string)
 	var scores []models.KeywordScore
 	if err := services.GetDB().Preload("Umkm").Find(&scores).Error; err != nil {
-		return result
+		return map[uint]string{}
 	}
+	result, orphans := buildUMKMSafetyMap(scores)
+	if orphans > 0 {
+		log.Printf("[safety] %d baris keyword_scores tanpa umkm_profiles dilewati (umkm_id tidak bisa dipetakan ke users.id)", orphans)
+	}
+	return result
+}
+
+// buildUMKMSafetyMap: users.id -> safety level, via KeywordScore.Umkm (preload umkm_profiles).
+// Baris tanpa profil tidak dimasukkan dan dikembalikan sebagai jumlah orphan.
+func buildUMKMSafetyMap(scores []models.KeywordScore) (map[uint]string, int) {
+	result := make(map[uint]string, len(scores))
+	orphans := 0
 	for _, s := range scores {
+		if s.Umkm.UserID == 0 {
+			orphans++
+			continue
+		}
 		if strings.TrimSpace(s.SafetyLevel) == "" {
 			continue
 		}
-		result[s.UmkmID] = s.SafetyLevel
-		if s.Umkm.UserID != 0 {
-			result[s.Umkm.UserID] = s.SafetyLevel
-		}
+		result[s.Umkm.UserID] = s.SafetyLevel
 	}
-	return result
+	return result, orphans
 }
 
 // GetActiveMarketplaceProducts
@@ -140,6 +175,12 @@ func CreateProduct(c *fiber.Ctx) error {
 	if err := validateProductInput(product.Name, product.Stock, product.WeightPerPortion); err != nil {
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": err.Error()})
 	}
+
+	category, ok := models.NormalizeCategory(product.Category)
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
+	}
+	product.Category = category
 
 	// Paksa umkm_id dari JWT untuk role UMKM agar tidak bisa spoof milik UMKM lain
 	if roleUpper == models.RoleUmkm {
@@ -222,6 +263,11 @@ func UpdateProduct(c *fiber.Ctx) error {
 	if updateData.Stock < 0 {
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "Stok produk tidak boleh negatif"})
 	}
+	category, ok := categoryForUpdate(updateData.Category, product.Category)
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
+	}
+	updateData.Category = category
 
 	// Jaga kepemilikan UMKM tidak bisa diubah lewat payload
 	updateData.UmkmID = product.UmkmID

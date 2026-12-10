@@ -67,35 +67,35 @@ func TestComputeFoodScore_PRD126Benchmarks(t *testing.T) {
 func TestRankRecommendedProducts_Scenarios(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	prodBase := now.Add(-2 * time.Hour)
-	expFresh := now.Add(6 * time.Hour)   // 6/8 left -> low urgency (0.25)
-	expUrgent := now.Add(1 * time.Hour)  // 1/8 left -> high urgency (0.875)
+	expFresh := now.Add(6 * time.Hour)  // 6/8 left -> low urgency (0.25)
+	expUrgent := now.Add(1 * time.Hour) // 1/8 left -> high urgency (0.875)
 	prodUrgent := now.Add(-7 * time.Hour)
 
 	candidates := []models.Product{
 		{
 			ID: 1, UmkmID: 10, Name: "Nasi Campur Bali Ayam", Category: "Nasi",
-			Description: "Nasi campur ayam suwir dan sambal matah hangat",
+			Description:   "Nasi campur ayam suwir dan sambal matah hangat",
 			OriginalPrice: 30000, RescuePrice: 15000, Stock: 5,
 			FoodTrustStatus: "Fresh", Status: models.ProductStatusAktif,
 			ProductionTime: &prodBase, ExpiresAt: &expFresh,
 		},
 		{
 			ID: 2, UmkmID: 20, Name: "Roti Sourdough Artisan Bakery", Category: "Bakery",
-			Description: "Roti sourdough panggang pagi renyah lembut",
+			Description:   "Roti sourdough panggang pagi renyah lembut",
 			OriginalPrice: 40000, RescuePrice: 20000, Stock: 3,
 			FoodTrustStatus: "Fresh", Status: models.ProductStatusAktif,
 			ProductionTime: &prodBase, ExpiresAt: &expFresh,
 		},
 		{
 			ID: 3, UmkmID: 30, Name: "Croissant Butter Bakery", Category: "Bakery",
-			Description: "Croissant panggang lembut cocok untuk sarapan",
+			Description:   "Croissant panggang lembut cocok untuk sarapan",
 			OriginalPrice: 30000, RescuePrice: 15000, Stock: 4,
 			FoodTrustStatus: "Segera Dijual", Status: models.ProductStatusAktif,
 			ProductionTime: &prodUrgent, ExpiresAt: &expUrgent,
 		},
 		{
 			ID: 4, UmkmID: 40, Name: "Nasi Goreng Spesial", Category: "Nasi",
-			Description: "Nasi goreng ayam dan telur dadar",
+			Description:   "Nasi goreng ayam dan telur dadar",
 			OriginalPrice: 25000, RescuePrice: 10000, Stock: 4,
 			FoodTrustStatus: "Fresh", Status: models.ProductStatusAktif,
 			ProductionTime: &prodUrgent, ExpiresAt: &expUrgent,
@@ -177,4 +177,47 @@ func TestRankRecommendedProducts_Scenarios(t *testing.T) {
 			t.Fatalf("expected Nasi Campur (ID 1) boosted by history, got ID %d", res[0].ID)
 		}
 	})
+}
+
+func TestRankRecommendedProducts_CategoryFilterCanonical(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	mk := func(id uint, cat string) models.Product {
+		return models.Product{ID: id, UmkmID: 1, Name: "Produk", Category: cat, Status: models.ProductStatusAktif, FoodTrustStatus: "Fresh", Stock: 1, FoodScore: 90}
+	}
+	candidates := []models.Product{
+		mk(1, "Bakery & Roti"),      // data baru (kanonik)
+		mk(2, "Bakery"),             // data lama (alias)
+		mk(3, " bakeri & roti "),    // data lama (alias, variasi)
+		mk(4, "Kue & Pastri"),       // klaster sama, kanonik beda -> tidak ikut
+		mk(5, "Makanan Siap Saji"),  // kategori lain
+		mk(6, "Kategori Lama Aneh"), // tak dikenal
+	}
+	ids := func(cat string) map[uint]bool {
+		got := map[uint]bool{}
+		for _, r := range RankRecommendedProducts(candidates, RecommendationOptions{Now: now, Category: cat, Limit: 30}) {
+			got[r.ID] = true
+		}
+		return got
+	}
+	cases := []struct {
+		filter string
+		want   []uint
+	}{
+		{"Bakery", []uint{1, 2, 3}},
+		{"bakery & roti", []uint{1, 2, 3}},
+		{"Resto", []uint{5}},
+		{"kategori lama aneh", []uint{6}}, // fallback EqualFold
+		{"Fruits", nil},
+	}
+	for _, tc := range cases {
+		got := ids(tc.filter)
+		if len(got) != len(tc.want) {
+			t.Fatalf("filter %q: got %v, want %v", tc.filter, got, tc.want)
+		}
+		for _, id := range tc.want {
+			if !got[id] {
+				t.Fatalf("filter %q: got %v, want %v", tc.filter, got, tc.want)
+			}
+		}
+	}
 }

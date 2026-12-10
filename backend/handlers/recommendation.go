@@ -9,6 +9,8 @@ import (
 	"github.com/saveplate/backend/services"
 )
 
+const legacyHistoryWindow = 10
+
 // GetRecommendedProducts - GET /api/products/recommended
 // Mengembalikan produk surplus terurut oleh ML #2 (content-based TF-IDF + FoodScore + keamanan UMKM).
 func GetRecommendedProducts(c *fiber.Ctx) error {
@@ -35,16 +37,13 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 	var historyTexts []string
 	if userLocal := c.Locals("user"); userLocal != nil {
 		if claims, ok := userLocal.(*JWTClaims); ok && claims != nil {
-			var recentOrders []models.Order
-			if err := db.Preload("Product").
-				Where("customer_id = ?", claims.UserID).
-				Order("created_at desc").
-				Limit(10).
-				Find(&recentOrders).Error; err == nil {
-				for _, o := range recentOrders {
-					if o.Product.ID != 0 {
-						historyTexts = append(historyTexts, strings.TrimSpace(o.Product.Name+" "+o.Product.Category+" "+o.Product.Description))
-					}
+			if history, err := services.LoadPurchaseHistory(db, claims.UserID); err == nil {
+				// Ranker TF-IDF lama tetap memakai 10 pembelian sah terbaru (jendela sama seperti sebelumnya).
+				if len(history) > legacyHistoryWindow {
+					history = history[:legacyHistoryWindow]
+				}
+				for _, h := range history {
+					historyTexts = append(historyTexts, strings.TrimSpace(h.Product.Name+" "+h.Product.Category+" "+h.Product.Description))
 				}
 			}
 		}

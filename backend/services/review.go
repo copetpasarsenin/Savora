@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -32,23 +33,23 @@ func NewSimpleKeywordClassifier() *SimpleKeywordClassifier {
 		"sesuai deskripsi": models.KeywordAman,
 		"lezat":            models.KeywordAman,
 		"mantap":           models.KeywordAman,
-		
+
 		// WARNING
-		"kurang segar":  models.KeywordWarning,
-		"dingin":        models.KeywordWarning,
-		"keras":         models.KeywordWarning,
-		"agak asam":     models.KeywordWarning,
+		"kurang segar":     models.KeywordWarning,
+		"dingin":           models.KeywordWarning,
+		"keras":            models.KeywordWarning,
+		"agak asam":        models.KeywordWarning,
 		"bau kurang sedap": models.KeywordWarning,
-		"kemasan rusak": models.KeywordWarning,
-		"porsi kurang":  models.KeywordWarning,
-		
+		"kemasan rusak":    models.KeywordWarning,
+		"porsi kurang":     models.KeywordWarning,
+
 		// GAWAT
-		"basi":       models.KeywordGawat,
-		"bau busuk":  models.KeywordGawat,
-		"berjamur":   models.KeywordGawat,
-		"berlendir":  models.KeywordGawat,
+		"basi":        models.KeywordGawat,
+		"bau busuk":   models.KeywordGawat,
+		"berjamur":    models.KeywordGawat,
+		"berlendir":   models.KeywordGawat,
 		"sakit perut": models.KeywordGawat,
-		"keracunan":  models.KeywordGawat,
+		"keracunan":   models.KeywordGawat,
 	}
 
 	return &SimpleKeywordClassifier{keywordMap: keywordMap}
@@ -56,16 +57,16 @@ func NewSimpleKeywordClassifier() *SimpleKeywordClassifier {
 
 func (c *SimpleKeywordClassifier) ClassifyKeywords(keywords []string) map[string]string {
 	result := make(map[string]string)
-	
+
 	for _, kw := range keywords {
 		kwLower := strings.ToLower(strings.TrimSpace(kw))
-		
+
 		// Exact match
 		if level, found := c.keywordMap[kwLower]; found {
 			result[kw] = level
 			continue
 		}
-		
+
 		// Substring match (case-insensitive)
 		matched := false
 		for dictKeyword, level := range c.keywordMap {
@@ -75,13 +76,13 @@ func (c *SimpleKeywordClassifier) ClassifyKeywords(keywords []string) map[string
 				break
 			}
 		}
-		
+
 		// Keyword tidak dikenal - simpan tanpa level
 		if !matched {
 			result[kw] = "" // empty = tidak memengaruhi badge
 		}
 	}
-	
+
 	return result
 }
 
@@ -222,6 +223,17 @@ func CreateReview(db *gorm.DB, customerID uint, req CreateReviewRequest, classif
 
 // updateKeywordScores menghitung ulang agregat keyword per UMKM (rolling 30 hari)
 func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
+	// keyword_scores.umkm_id = umkm_profiles.id. Tanpa profil, jangan fallback ke users.id
+	// (dua ruang ID di satu kolom -> GAWAT bisa menempel ke penjual lain).
+	var umkmProfile models.UMKMProfile
+	if err := tx.Where("user_id = ?", umkmID).First(&umkmProfile).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			log.Printf("[keyword_scores] WARNING: UMKM user_id=%d tidak punya umkm_profiles; skor keyword tidak disimpan", umkmID)
+			return nil
+		}
+		return err
+	}
+
 	thirtyDaysAgo := time.Now().AddDate(0, 0, -30)
 
 	// Hitung total keyword per level dari 30 hari terakhir
@@ -276,12 +288,7 @@ func updateKeywordScores(tx *gorm.DB, umkmID uint) error {
 		safetyLevel = models.KeywordWarning
 	}
 
-	// Upsert keyword_scores (FK keyword_scores.umkm_id mengacu ke umkm_profiles.id bila tersedia)
-	scoreKeyID := umkmID
-	var umkmProfile models.UMKMProfile
-	if err := tx.Where("user_id = ?", umkmID).First(&umkmProfile).Error; err == nil && umkmProfile.ID != 0 {
-		scoreKeyID = umkmProfile.ID
-	}
+	scoreKeyID := umkmProfile.ID
 
 	var keywordScore models.KeywordScore
 	err = tx.Where("umkm_id = ?", scoreKeyID).First(&keywordScore).Error
@@ -324,7 +331,7 @@ func updateUmkmRating(tx *gorm.DB, umkmID uint) error {
 
 	// Update rating di umkm_profiles
 	return tx.Model(&models.UMKMProfile{}).
-		Where("id = ? OR user_id = ?", umkmID, umkmID).
+		Where("user_id = ?", umkmID).
 		Update("rating", avgRating).Error
 }
 
