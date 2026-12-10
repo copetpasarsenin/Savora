@@ -1,4 +1,4 @@
-﻿package handlers
+package handlers
 
 import (
 	"math"
@@ -10,16 +10,16 @@ import (
 // Sesuai PRD Section 13.2 dan 13.3 (guardrail harga minimum)
 func CalculateDynamicDiscount(c *fiber.Ctx) error {
 	type DiscountRequest struct {
-		TrustStatus   string  `json:"trust_status"`   // Fresh, Layak Dijual, Segera Dijual
+		TrustStatus   string  `json:"trust_status"` // Fresh, Layak Dijual, Segera Dijual
 		OriginalPrice float64 `json:"original_price"`
 		MinimumPrice  float64 `json:"minimum_price"` // Guardrail dari UMKM
 	}
 
 	type DiscountResult struct {
-		Discount      float64 `json:"discount"`       // Persentase diskon
-		RescuePrice   float64 `json:"rescue_price"`   // Harga setelah diskon
-		Reason        string  `json:"reason"`
-		MinPriceHit   bool    `json:"min_price_hit"`  // Apakah guardrail aktif
+		Discount    float64 `json:"discount"`     // Persentase diskon
+		RescuePrice float64 `json:"rescue_price"` // Harga setelah diskon
+		Reason      string  `json:"reason"`
+		MinPriceHit bool    `json:"min_price_hit"` // Apakah guardrail aktif
 	}
 
 	var req DiscountRequest

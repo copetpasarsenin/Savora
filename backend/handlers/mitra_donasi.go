@@ -211,25 +211,25 @@ func RegisterMitraDonasiHandler(c *fiber.Ctx) error {
 
 	// Buat profile mitra donasi
 	profile := models.MitraDonasiProfile{
-		UserID:                 user.ID,
-		OrgName:                req.OrgName,
-		Phone:                  req.Phone,
-		Address:                req.Address,
-		Description:            req.Description,
-		DocumentURL:            req.DocumentURL, // Backward compatibility
-		Category:               req.Category,
-		NomorAktaPendirian:     req.NomorAktaPendirian,
-		AktaPendirianURL:       req.AktaPendirianURL,
-		NomorSKKemenkumham:     req.NomorSKKemenkumham,
-		SKKemenkumhamURL:       req.SKKemenkumhamURL,
-		NPWPYayasan:            req.NPWPYayasan,
-		NPWPYayasanURL:         req.NPWPYayasanURL,
-		KTPPenanggungJawabURL:  req.KTPPenanggungJawabURL,
-		SelfieKTPURL:           req.SelfieKTPURL,
-		FotoFasilitasURL:       req.FotoFasilitasURL,
-		NIBUrl:                 req.NIBUrl,
-		TandaDaftarLKSURL:      req.TandaDaftarLKSURL,
-		VerificationStatus:     models.VerificationPending,
+		UserID:                user.ID,
+		OrgName:               req.OrgName,
+		Phone:                 req.Phone,
+		Address:               req.Address,
+		Description:           req.Description,
+		DocumentURL:           req.DocumentURL, // Backward compatibility
+		Category:              req.Category,
+		NomorAktaPendirian:    req.NomorAktaPendirian,
+		AktaPendirianURL:      req.AktaPendirianURL,
+		NomorSKKemenkumham:    req.NomorSKKemenkumham,
+		SKKemenkumhamURL:      req.SKKemenkumhamURL,
+		NPWPYayasan:           req.NPWPYayasan,
+		NPWPYayasanURL:        req.NPWPYayasanURL,
+		KTPPenanggungJawabURL: req.KTPPenanggungJawabURL,
+		SelfieKTPURL:          req.SelfieKTPURL,
+		FotoFasilitasURL:      req.FotoFasilitasURL,
+		NIBUrl:                req.NIBUrl,
+		TandaDaftarLKSURL:     req.TandaDaftarLKSURL,
+		VerificationStatus:    models.VerificationPending,
 	}
 
 	if err := database.DB.Create(&profile).Error; err != nil {
@@ -812,8 +812,8 @@ func GetMitraDashboardStatsHandler(c *fiber.Ctx) error {
 				"total_portions":    portionSum.TotalPortions,
 				"unique_donors":     uniqueDonors,
 			},
-			"latest_offers":      latestOffers,
-			"scheduled_pickups":  scheduledPickups,
+			"latest_offers":     latestOffers,
+			"scheduled_pickups": scheduledPickups,
 		},
 		Error: nil,
 	})

@@ -150,9 +150,9 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 // GetUsersHandler - GET /api/admin/users
 func GetUsersHandler(c *fiber.Ctx) error {
 	// Parse query params
-	roleFilter := c.Query("role")       // Filter by role (CUSTOMER, UMKM, ADMIN, MITRA_DONASI)
-	statusFilter := c.Query("status")   // Filter by status (ACTIVE, SUSPENDED, PENDING)
-	searchQuery := c.Query("search")    // Search by name or email
+	roleFilter := c.Query("role")     // Filter by role (CUSTOMER, UMKM, ADMIN, MITRA_DONASI)
+	statusFilter := c.Query("status") // Filter by status (ACTIVE, SUSPENDED, PENDING)
+	searchQuery := c.Query("search")  // Search by name or email
 
 	query := database.DB.Model(&models.User{})
 
@@ -337,10 +337,10 @@ func GetUMKMListHandler(c *fiber.Ctx) error {
 	// Execute query
 	type UMKMWithUser struct {
 		models.UMKMProfile
-		UserName      string    `json:"user_name"`
-		UserEmail     string    `json:"user_email"`
-		UserStatus    string    `json:"user_status"`
-		UserCreatedAt string    `json:"user_created_at"`
+		UserName      string `json:"user_name"`
+		UserEmail     string `json:"user_email"`
+		UserStatus    string `json:"user_status"`
+		UserCreatedAt string `json:"user_created_at"`
 	}
 
 	var umkmList []UMKMWithUser
@@ -408,17 +408,17 @@ func GetAdminSummaryHandler(c *fiber.Ctx) error {
 		// === FIELD BARU UNTUK DASHBOARD (spec §2) ===
 
 		// Platform Overview - delta vs periode sebelumnya (§2.1)
-		UMKMAktifDeltaPersen   float64 `json:"umkm_aktif_delta_persen"`   // % perubahan UMKM aktif vs bulan lalu
-		CustomerBaruCount      int64   `json:"customer_baru_count"`       // Customer baru bulan ini
-		TransaksiHariIniCount  int64   `json:"transaksi_hari_ini_count"`  // Order hari ini
-		RevenueBulanIni        float64 `json:"revenue_bulan_ini"`         // Revenue bulan berjalan
-		RevenueDeltaPersen     float64 `json:"revenue_delta_persen"`      // % perubahan revenue vs bulan lalu
+		UMKMAktifDeltaPersen  float64 `json:"umkm_aktif_delta_persen"`  // % perubahan UMKM aktif vs bulan lalu
+		CustomerBaruCount     int64   `json:"customer_baru_count"`      // Customer baru bulan ini
+		TransaksiHariIniCount int64   `json:"transaksi_hari_ini_count"` // Order hari ini
+		RevenueBulanIni       float64 `json:"revenue_bulan_ini"`        // Revenue bulan berjalan
+		RevenueDeltaPersen    float64 `json:"revenue_delta_persen"`     // % perubahan revenue vs bulan lalu
 
 		// Aktivitas Hari Ini (§2.2)
-		OrdersTodayCount           int64            `json:"orders_today_count"`            // Total order hari ini
-		OrdersTodayByStatus        map[string]int64 `json:"orders_today_by_status"`        // Breakdown status order hari ini
-		RegistrationsTodayUMKM     int64            `json:"registrations_today_umkm"`      // Pendaftaran UMKM hari ini
-		RegistrationsTodayCustomer int64            `json:"registrations_today_customer"`  // Pendaftaran customer hari ini
+		OrdersTodayCount           int64            `json:"orders_today_count"`           // Total order hari ini
+		OrdersTodayByStatus        map[string]int64 `json:"orders_today_by_status"`       // Breakdown status order hari ini
+		RegistrationsTodayUMKM     int64            `json:"registrations_today_umkm"`     // Pendaftaran UMKM hari ini
+		RegistrationsTodayCustomer int64            `json:"registrations_today_customer"` // Pendaftaran customer hari ini
 
 		// Moderasi Prioritas - counts untuk badge sidebar & panel (§2.3)
 		// umkm_pending sudah ada di atas
@@ -707,11 +707,11 @@ type ModerateProductRequest struct {
 // Return list products dengan filter status & search
 func GetProductsHandler(c *fiber.Ctx) error {
 	// Parse query params
-	statusFilter := c.Query("status")           // Filter by status (Active, Suspended)
-	searchQuery := c.Query("search")            // Search by name or UMKM
-	categoryFilter := c.Query("category")       // Filter by category
-	foodTrustFilter := c.Query("food_trust")    // Filter by food_trust_status
-	expiredFilter := c.Query("expired")         // Filter expired products (true/false)
+	statusFilter := c.Query("status")        // Filter by status (Active, Suspended)
+	searchQuery := c.Query("search")         // Search by name or UMKM
+	categoryFilter := c.Query("category")    // Filter by category
+	foodTrustFilter := c.Query("food_trust") // Filter by food_trust_status
+	expiredFilter := c.Query("expired")      // Filter expired products (true/false)
 
 	// Query products dengan join ke umkm_profiles
 	query := database.DB.Model(&models.Product{}).

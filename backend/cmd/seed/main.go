@@ -4,10 +4,10 @@ import (
 	"log"
 	"time"
 
-	"golang.org/x/crypto/bcrypt"
 	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -109,7 +109,7 @@ func main() {
 		Address:            "Jl. Pahlawan No. 10, Jakarta Timur",
 		Description:        "Yayasan sosial yang berfokus pada penyaluran makanan surplus kepada masyarakat yang membutuhkan",
 		DocumentURL:        "https://drive.google.com/file/d/example-doc-mitra",
-		Category:           "donasi", // Kategori mitra donasi
+		Category:           "donasi",   // Kategori mitra donasi
 		VerificationStatus: "APPROVED", // APPROVED agar bisa akses dashboard
 		VerifiedAt:         &mitraNow,
 	}

@@ -64,23 +64,23 @@ func TransitionOrderStatus(db *gorm.DB, orderID uint, newStatus string) error {
 
 // CreateOrderRequest adalah payload request checkout
 type CreateOrderRequest struct {
-	ProductID uint   `json:"product_id" binding:"required"`
-	Quantity  int    `json:"quantity" binding:"required,min=1"`
-	BillingName    string `json:"billing_name" binding:"required"`
-	BillingEmail   string `json:"billing_email" binding:"required,email"`
-	BillingPhone   string `json:"billing_phone" binding:"required"`
-	CustomerNote   string `json:"customer_note"`
+	ProductID    uint   `json:"product_id" binding:"required"`
+	Quantity     int    `json:"quantity" binding:"required,min=1"`
+	BillingName  string `json:"billing_name" binding:"required"`
+	BillingEmail string `json:"billing_email" binding:"required,email"`
+	BillingPhone string `json:"billing_phone" binding:"required"`
+	CustomerNote string `json:"customer_note"`
 }
 
 // CreateOrderResponse adalah response setelah order dibuat
 type CreateOrderResponse struct {
-	OrderID        uint      `json:"order_id"`
-	Status         string    `json:"status"`
-	Subtotal       float64   `json:"subtotal"`
-	ServiceFee     float64   `json:"service_fee"`
-	TotalPrice     float64   `json:"total_price"`
-	InvoiceURL     string    `json:"invoice_url"`
-	ReservedUntil  time.Time `json:"reserved_until"`
+	OrderID       uint      `json:"order_id"`
+	Status        string    `json:"status"`
+	Subtotal      float64   `json:"subtotal"`
+	ServiceFee    float64   `json:"service_fee"`
+	TotalPrice    float64   `json:"total_price"`
+	InvoiceURL    string    `json:"invoice_url"`
+	ReservedUntil time.Time `json:"reserved_until"`
 }
 
 // CreateOrder membuat order baru dengan reservasi stok dan integrasi payment
@@ -170,13 +170,13 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 
 		// Set response
 		response = CreateOrderResponse{
-			OrderID:        order.ID,
-			Status:         order.Status,
-			Subtotal:       order.Subtotal,
-			ServiceFee:     order.ServiceFee,
-			TotalPrice:     order.TotalPrice,
-			InvoiceURL:     payment.PaymentURL,
-			ReservedUntil:  order.ReservedUntil,
+			OrderID:       order.ID,
+			Status:        order.Status,
+			Subtotal:      order.Subtotal,
+			ServiceFee:    order.ServiceFee,
+			TotalPrice:    order.TotalPrice,
+			InvoiceURL:    payment.PaymentURL,
+			ReservedUntil: order.ReservedUntil,
 		}
 
 		return nil

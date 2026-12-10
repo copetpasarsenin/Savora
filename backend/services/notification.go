@@ -10,11 +10,11 @@ import (
 func CreateNotification(userID uint, userRole, title, message string) error {
 	db := GetDB()
 	notif := models.Notification{
-		UserID:    userID,
-		UserRole:  userRole,
-		Title:     title,
-		Message:   message,
-		IsRead:    false,
+		UserID:   userID,
+		UserRole: userRole,
+		Title:    title,
+		Message:  message,
+		IsRead:   false,
 	}
 	return db.Create(&notif).Error
 }
@@ -22,7 +22,7 @@ func CreateNotification(userID uint, userRole, title, message string) error {
 // NotifyNewOrder - notifikasi ke UMKM saat ada order baru
 func NotifyNewOrder(order models.Order, customerName string) error {
 	db := GetDB()
-	
+
 	// Get product untuk UMKM info
 	var product models.Product
 	if err := db.First(&product, order.ProductID).Error; err != nil {

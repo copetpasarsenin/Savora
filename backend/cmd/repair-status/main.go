@@ -25,16 +25,16 @@ func main() {
 
 	// Normalisasi dari Bahasa Inggris ke Bahasa Indonesia
 	repairs := map[string]string{
-		"Active":    models.ProductStatusAktif,
-		"ACTIVE":    models.ProductStatusAktif,
-		"Sold Out":  models.ProductStatusHabis,
-		"SOLD OUT":  models.ProductStatusHabis,
-		"Expired":   models.ProductStatusKedaluwarsa,
-		"EXPIRED":   models.ProductStatusKedaluwarsa,
+		"Active":   models.ProductStatusAktif,
+		"ACTIVE":   models.ProductStatusAktif,
+		"Sold Out": models.ProductStatusHabis,
+		"SOLD OUT": models.ProductStatusHabis,
+		"Expired":  models.ProductStatusKedaluwarsa,
+		"EXPIRED":  models.ProductStatusKedaluwarsa,
 		// Tambahan case-insensitive variants
-		"active":    models.ProductStatusAktif,
-		"sold out":  models.ProductStatusHabis,
-		"expired":   models.ProductStatusKedaluwarsa,
+		"active":   models.ProductStatusAktif,
+		"sold out": models.ProductStatusHabis,
+		"expired":  models.ProductStatusKedaluwarsa,
 	}
 
 	totalFixed := 0

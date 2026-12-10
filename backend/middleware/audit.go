@@ -11,11 +11,11 @@ import (
 // AuditLog model (minimal untuk Task 1, lengkap di Task 2)
 type AuditLog struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`
-	ActorID    uint      `json:"actor_id"` // User yang melakukan action
-	Action     string    `json:"action"`   // Nama action (e.g., "VERIFY_UMKM", "SUSPEND_USER")
+	ActorID    uint      `json:"actor_id"`    // User yang melakukan action
+	Action     string    `json:"action"`      // Nama action (e.g., "VERIFY_UMKM", "SUSPEND_USER")
 	TargetType string    `json:"target_type"` // Tipe entity yang dimodifikasi (e.g., "USER", "PRODUCT")
-	TargetID   uint      `json:"target_id"` // ID entity yang dimodifikasi
-	Note       string    `json:"note"` // Catatan tambahan
+	TargetID   uint      `json:"target_id"`   // ID entity yang dimodifikasi
+	Note       string    `json:"note"`        // Catatan tambahan
 	CreatedAt  time.Time `json:"created_at"`
 }
 

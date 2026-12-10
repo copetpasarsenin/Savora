@@ -4,8 +4,8 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/saveplate/backend/services"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 // GetNotificationsByUser - GET /api/notifications/user/:user_id?role=customer

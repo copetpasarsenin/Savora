@@ -340,9 +340,9 @@ func TestBuildRedistributionReport_MetricsAndEdgeCases(t *testing.T) {
 	completedTime := tp(now)
 	orders := []models.Order{
 		{ID: 1, ProductID: 10, CustomerID: 20, WeightPerPortionSnapshot: 300, Quantity: 2, Status: models.OrderCompleted, PaymentStatus: models.PaymentPaid, CompletedAt: completedTime, Product: models.Product{Name: "Nasi Kotak", UmkmID: 5}}, // 600g eligible
-		{ID: 2, ProductID: 11, CustomerID: 21, WeightPerPortionSnapshot: 400, Quantity: 1, Status: models.OrderPaid, PaymentStatus: models.PaymentPaid, CompletedAt: nil, Product: models.Product{Name: "Roti", UmkmID: 5}},                  // 400g phantom
-		{ID: 3, ProductID: 12, CustomerID: 22, WeightPerPortionSnapshot: 200, Quantity: 1, Status: models.OrderNoShow, PaymentStatus: models.PaymentPaid, CompletedAt: nil, Product: models.Product{Name: "Kue", UmkmID: 5}},                 // 200g phantom
-		{ID: 4, ProductID: 13, CustomerID: 23, WeightPerPortionSnapshot: 500, Quantity: 1, Status: models.OrderCancelled, PaymentStatus: models.PaymentUnpaid, CompletedAt: nil},                                                              // excluded from C & E
+		{ID: 2, ProductID: 11, CustomerID: 21, WeightPerPortionSnapshot: 400, Quantity: 1, Status: models.OrderPaid, PaymentStatus: models.PaymentPaid, CompletedAt: nil, Product: models.Product{Name: "Roti", UmkmID: 5}},                      // 400g phantom
+		{ID: 3, ProductID: 12, CustomerID: 22, WeightPerPortionSnapshot: 200, Quantity: 1, Status: models.OrderNoShow, PaymentStatus: models.PaymentPaid, CompletedAt: nil, Product: models.Product{Name: "Kue", UmkmID: 5}},                     // 200g phantom
+		{ID: 4, ProductID: 13, CustomerID: 23, WeightPerPortionSnapshot: 500, Quantity: 1, Status: models.OrderCancelled, PaymentStatus: models.PaymentUnpaid, CompletedAt: nil},                                                                 // excluded from C & E
 	}
 
 	rep := BuildRedistributionReport(orders)

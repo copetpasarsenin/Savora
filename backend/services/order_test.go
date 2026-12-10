@@ -39,11 +39,11 @@ func TestServiceFeeCalculation(t *testing.T) {
 		wantFee   float64
 		wantTotal float64
 	}{
-		{100000, 5000, 105000},     // 100k × 5% = 5k
-		{100001, 5000, 105001},     // 100k.01 × 5% = 5000.05 → round to 5000
-		{200000, 10000, 210000},    // 200k × 5% = 10k
-		{75000, 3750, 78750},       // 75k × 5% = 3750
-		{50000, 2500, 52500}, // 50k × 5% = 2500
+		{100000, 5000, 105000},  // 100k × 5% = 5k
+		{100001, 5000, 105001},  // 100k.01 × 5% = 5000.05 → round to 5000
+		{200000, 10000, 210000}, // 200k × 5% = 10k
+		{75000, 3750, 78750},    // 75k × 5% = 3750
+		{50000, 2500, 52500},    // 50k × 5% = 2500
 	}
 
 	for _, tt := range tests {
@@ -108,7 +108,7 @@ func TestPickupCodeGeneration(t *testing.T) {
 func TestModelConstraints(t *testing.T) {
 	// Mock minimal SQLite for schema inspection (without actual DB)
 	// This just verifies structs are well-formed
-	
+
 	order := models.Order{
 		ProductID:  1,
 		CustomerID: 1,

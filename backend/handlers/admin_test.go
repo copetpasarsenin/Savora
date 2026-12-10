@@ -193,11 +193,11 @@ func TestUserStatusTransitions(t *testing.T) {
 // Test verification status transitions (UMKM)
 func TestVerificationStatusTransitions(t *testing.T) {
 	tests := []struct {
-		name                    string
-		initialVerification     string
-		action                  string
-		expectedVerification    string
-		expectedUserStatus      string
+		name                 string
+		initialVerification  string
+		action               string
+		expectedVerification string
+		expectedUserStatus   string
 	}{
 		{
 			name:                 "PENDING to APPROVED",

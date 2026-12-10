@@ -26,6 +26,7 @@ func TopSellingProducts(orders []models.Order, limit int) []ProductSales {
 
 // Stub types untuk handler compatibility
 type TrendPeriod string
+
 const (
 	TrendDaily   TrendPeriod = "daily"
 	TrendWeekly  TrendPeriod = "weekly"
@@ -40,12 +41,12 @@ type TrendPoint struct {
 }
 
 type UmkmInsight struct {
-	UmkmID       uint              `json:"umkm_id"`
-	AvgRating    float64           `json:"avg_rating"`
-	ReviewCount  int               `json:"review_count"`
-	TotalRevenue float64           `json:"total_revenue"`
-	TotalUnits   int               `json:"total_units"`
-	TopProducts  []ProductSales    `json:"top_products"`
+	UmkmID       uint           `json:"umkm_id"`
+	AvgRating    float64        `json:"avg_rating"`
+	ReviewCount  int            `json:"review_count"`
+	TotalRevenue float64        `json:"total_revenue"`
+	TotalUnits   int            `json:"total_units"`
+	TopProducts  []ProductSales `json:"top_products"`
 }
 
 type ListingMetrics struct {

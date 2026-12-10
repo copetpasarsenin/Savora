@@ -60,11 +60,11 @@ func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.
 	// Prepare Xendit Invoice payload
 	externalID := fmt.Sprintf("saveplate-order-%d", order.ID)
 	payload := map[string]interface{}{
-		"external_id":      externalID,
-		"amount":           order.TotalPrice,
-		"description":      fmt.Sprintf("SavePlate Order #%d", order.ID),
-		"invoice_duration": expirySeconds,
-		"currency":         "IDR",
+		"external_id":          externalID,
+		"amount":               order.TotalPrice,
+		"description":          fmt.Sprintf("SavePlate Order #%d", order.ID),
+		"invoice_duration":     expirySeconds,
+		"currency":             "IDR",
 		"success_redirect_url": fmt.Sprintf("%s/orders/%d/pay?status=success", frontendURL, order.ID),
 		"failure_redirect_url": fmt.Sprintf("%s/orders/%d/pay?status=failed", frontendURL, order.ID),
 	}

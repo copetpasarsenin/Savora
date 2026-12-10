@@ -83,12 +83,12 @@ func (s *SchedulerService) ExpireStalePayments() {
 // ProcessNoShow menandai order Paid/Ready yang melewati pickup_deadline
 func (s *SchedulerService) ProcessNoShow() {
 	now := time.Now()
-	
+
 	var orders []models.Order
-	err := s.db.Where("status IN (?, ?) AND pickup_deadline < ?", 
+	err := s.db.Where("status IN (?, ?) AND pickup_deadline < ?",
 		models.OrderPaid, models.OrderReadyForPickup, now).
 		Find(&orders).Error
-	
+
 	if err != nil {
 		log.Printf("❌ Scheduler: failed to fetch no-show orders: %v", err)
 		return

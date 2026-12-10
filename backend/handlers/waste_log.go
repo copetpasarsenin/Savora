@@ -2,21 +2,21 @@ package handlers
 
 import (
 	"github.com/gofiber/fiber/v2"
-	"github.com/saveplate/backend/services"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 // GetWasteLogsByUMKM mengambil semua waste log untuk suatu UMKM.
 func GetWasteLogsByUMKM(c *fiber.Ctx) error {
 	umkmID := c.Params("umkm_id")
-	
+
 	var wasteLogs []models.WasteLog
 	if err := services.GetDB().Where("umkm_id = ?", umkmID).Order("created_at desc").Find(&wasteLogs).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to retrieve waste logs",
 		})
 	}
-	
+
 	return c.JSON(wasteLogs)
 }
 

@@ -26,28 +26,28 @@ var (
 // Sesuai PRD 12.7: case-insensitive, substring match
 func ClassifyKeyword(keyword string) string {
 	keywordLower := strings.ToLower(strings.TrimSpace(keyword))
-	
+
 	// Check Gawat first (highest priority)
 	for _, gawat := range keywordGawat {
 		if strings.Contains(keywordLower, gawat) {
 			return "Gawat"
 		}
 	}
-	
+
 	// Check Warning
 	for _, warning := range keywordWarning {
 		if strings.Contains(keywordLower, warning) {
 			return "Warning"
 		}
 	}
-	
+
 	// Check Aman
 	for _, aman := range keywordAman {
 		if strings.Contains(keywordLower, aman) {
 			return "Aman"
 		}
 	}
-	
+
 	// Keyword tidak dikenali - dikategorikan Unknown (tidak mempengaruhi badge)
 	return "Unknown"
 }
@@ -55,7 +55,7 @@ func ClassifyKeyword(keyword string) string {
 // ClassifyKeywords mengklasifikasikan array keyword dari free-text review
 func ClassifyKeywords(keywords []string) []models.ReviewKeyword {
 	var result []models.ReviewKeyword
-	
+
 	for _, kw := range keywords {
 		level := ClassifyKeyword(kw)
 		if level != "Unknown" { // Only save recognized keywords
@@ -65,6 +65,6 @@ func ClassifyKeywords(keywords []string) []models.ReviewKeyword {
 			})
 		}
 	}
-	
+
 	return result
 }

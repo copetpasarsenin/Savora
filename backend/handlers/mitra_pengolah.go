@@ -18,9 +18,9 @@ type ApplyMitraPengolahRequest struct {
 	NamaPenanggungJawab string `json:"nama_penanggung_jawab"`
 	KontakTelepon       string `json:"kontak_telepon"`
 	KontakEmail         string `json:"kontak_email"`
-	JadwalPickup        string `json:"jadwal_pickup"`              // e.g. "Senin-Jumat 08:00-16:00"
-	DokumenLegalitasURL string `json:"dokumen_legalitas_url"`     // nullable
-	FotoFasilitasURL    string `json:"foto_fasilitas_url"`        // nullable
+	JadwalPickup        string `json:"jadwal_pickup"`         // e.g. "Senin-Jumat 08:00-16:00"
+	DokumenLegalitasURL string `json:"dokumen_legalitas_url"` // nullable
+	FotoFasilitasURL    string `json:"foto_fasilitas_url"`    // nullable
 	DeskripsiSingkat    string `json:"deskripsi_singkat"`
 }
 
@@ -183,7 +183,7 @@ func ApplyMitraPengolahHandler(c *fiber.Ctx) error {
 // GetMitraPengolahListHandler - GET /api/admin/mitra-pengolah (admin only)
 func GetMitraPengolahListHandler(c *fiber.Ctx) error {
 	// Parse query params
-	statusFilter := c.Query("status")   // Filter by verification_status (PENDING, APPROVED, REJECTED)
+	statusFilter := c.Query("status")     // Filter by verification_status (PENDING, APPROVED, REJECTED)
 	kategoriFilter := c.Query("kategori") // Filter by kategori
 
 	// Query mitra_pengolah_applications dengan join ke users

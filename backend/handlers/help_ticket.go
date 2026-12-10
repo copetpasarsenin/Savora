@@ -114,7 +114,7 @@ func CreateTicketHandler(c *fiber.Ctx) error {
 // GetTicketsHandler - GET /api/help-tickets (admin only)
 func GetTicketsHandler(c *fiber.Ctx) error {
 	// Query params
-	statusFilter := c.Query("status")   // Filter by status
+	statusFilter := c.Query("status")     // Filter by status
 	categoryFilter := c.Query("category") // Filter by category
 
 	// Query tickets dengan join ke users (reporter)
@@ -334,7 +334,7 @@ func (h *HelpTicketHandler) UpdateTicketStatus(c *fiber.Ctx) error {
 func (h *HelpTicketHandler) GetPaymentLogs(c *fiber.Ctx) error {
 	db := services.GetDB()
 	paymentID := c.Params("payment_id")
-	
+
 	var logs []models.PaymentLog
 	if err := db.Where("payment_id = ?", paymentID).Order("created_at desc").Find(&logs).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{
