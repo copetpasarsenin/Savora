@@ -10,28 +10,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 )
 
 // setupTestDB initializes test database connection
 func setupTestDB(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping DB integration test in -short mode")
-	}
-	// Connect to database if not already connected
-	if database.DB == nil {
-		// Load .env file untuk DATABASE_URL
-		godotenv.Load("../.env") // .env ada di backend/.env (parent dari handlers/)
-
-		// Connect to database
-		database.ConnectDB()
-
-		if database.DB == nil {
-			t.Skip("Database not connected, skipping integration test")
-		}
-	}
+	requireTestDB(t)
 
 	// Auto migrate tables jika belum ada
 	database.DB.AutoMigrate(
@@ -53,13 +38,10 @@ func setupTestDB(t *testing.T) {
 	`)
 }
 
-// cleanupTestData removes test data after test
-func cleanupTestData(_ *testing.T, userID, mitraID uint) {
-	if database.DB != nil {
-		database.DB.Delete(&models.MitraDonasiProfile{}, mitraID)
-		database.DB.Delete(&models.User{}, userID)
-		database.DB.Exec("DELETE FROM audit_logs WHERE target_id = ? AND target_type = 'MITRA_DONASI'", mitraID)
-	}
+// cleanupMitraProfile removes the profile and its audit logs after the test
+func cleanupMitraProfile(t *testing.T, id uint) {
+	cleanupSQL(t, "DELETE FROM mitra_donasi_profiles WHERE id = ?", id)
+	cleanupSQL(t, "DELETE FROM audit_logs WHERE target_type = 'MITRA_DONASI' AND target_id = ?", id)
 }
 
 // TestVerifyMitraDonasiHandler_Approve tests approve flow
@@ -77,7 +59,7 @@ func TestVerifyMitraDonasiHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupTestData(t, adminUser.ID, 0)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test mitra donasi user
 	mitraUser := models.User{
@@ -90,7 +72,7 @@ func TestVerifyMitraDonasiHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&mitraUser).Error; err != nil {
 		t.Fatalf("Failed to create mitra user: %v", err)
 	}
-	defer cleanupTestData(t, mitraUser.ID, 0)
+	cleanupUser(t, mitraUser.ID)
 
 	// Create test mitra profile
 	mitraProfile := models.MitraDonasiProfile{
@@ -105,7 +87,7 @@ func TestVerifyMitraDonasiHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&mitraProfile).Error; err != nil {
 		t.Fatalf("Failed to create mitra profile: %v", err)
 	}
-	defer cleanupTestData(t, 0, mitraProfile.ID)
+	cleanupMitraProfile(t, mitraProfile.ID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -198,7 +180,7 @@ func TestVerifyMitraDonasiHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupTestData(t, adminUser.ID, 0)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test mitra donasi user
 	mitraUser := models.User{
@@ -211,7 +193,7 @@ func TestVerifyMitraDonasiHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&mitraUser).Error; err != nil {
 		t.Fatalf("Failed to create mitra user: %v", err)
 	}
-	defer cleanupTestData(t, mitraUser.ID, 0)
+	cleanupUser(t, mitraUser.ID)
 
 	// Create test mitra profile
 	mitraProfile := models.MitraDonasiProfile{
@@ -226,7 +208,7 @@ func TestVerifyMitraDonasiHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&mitraProfile).Error; err != nil {
 		t.Fatalf("Failed to create mitra profile: %v", err)
 	}
-	defer cleanupTestData(t, 0, mitraProfile.ID)
+	cleanupMitraProfile(t, mitraProfile.ID)
 
 	// Setup Fiber app
 	app := fiber.New()

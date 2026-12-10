@@ -10,24 +10,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 )
 
 // setupAdvertisementTestDB initializes test database connection
 func setupAdvertisementTestDB(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping DB integration test in -short mode")
-	}
-	if database.DB == nil {
-		godotenv.Load("../.env")
-		database.ConnectDB()
-
-		if database.DB == nil {
-			t.Skip("Database not connected, skipping integration test")
-		}
-	}
+	requireTestDB(t)
 
 	// Auto migrate tables
 	database.DB.AutoMigrate(
@@ -50,22 +39,12 @@ func setupAdvertisementTestDB(t *testing.T) {
 	`)
 }
 
-// cleanupAdvertisementTestData removes test data after test
-func cleanupAdvertisementTestData(_ *testing.T, adID uint, revenueID uint, userIDs ...uint) {
-	if database.DB != nil {
-		if adID > 0 {
-			database.DB.Delete(&models.Advertisement{}, adID)
-			database.DB.Exec("DELETE FROM audit_logs WHERE target_id = ? AND target_type = 'ADVERTISEMENT'", adID)
-		}
-		if revenueID > 0 {
-			database.DB.Delete(&models.PlatformRevenue{}, revenueID)
-		}
-		for _, userID := range userIDs {
-			if userID > 0 {
-				database.DB.Delete(&models.User{}, userID)
-			}
-		}
-	}
+// cleanupAdvertisement removes the ad plus rows the handler derives from it (revenue, audit logs)
+func cleanupAdvertisement(t *testing.T, id uint) {
+	cleanupSQL(t, "DELETE FROM advertisements WHERE id = ?", id)
+	cleanupSQL(t, "DELETE FROM ad_metrics WHERE ad_id = ?", id)
+	cleanupSQL(t, "DELETE FROM platform_revenue WHERE source_type = 'ADVERTISEMENT' AND source_id = ?", id)
+	cleanupSQL(t, "DELETE FROM audit_logs WHERE target_type = 'ADVERTISEMENT' AND target_id = ?", id)
 }
 
 // TestApproveAdvertisement_CreatesPlatformRevenue tests that approving ad creates platform_revenue record
@@ -83,7 +62,7 @@ func TestApproveAdvertisement_CreatesPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, 0, 0, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test UMKM user (advertiser)
 	umkmUser := models.User{
@@ -96,7 +75,7 @@ func TestApproveAdvertisement_CreatesPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&umkmUser).Error; err != nil {
 		t.Fatalf("Failed to create UMKM user: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, 0, 0, umkmUser.ID)
+	cleanupUser(t, umkmUser.ID)
 
 	// Create test advertisement with PENDING status
 	ad := models.Advertisement{
@@ -113,7 +92,7 @@ func TestApproveAdvertisement_CreatesPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&ad).Error; err != nil {
 		t.Fatalf("Failed to create test advertisement: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, ad.ID, 0)
+	cleanupAdvertisement(t, ad.ID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -188,7 +167,6 @@ func TestApproveAdvertisement_CreatesPlatformRevenue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Expected platform_revenue record to be created: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, 0, revenue.ID)
 
 	// Verify revenue amounts
 	if revenue.Amount != ad.Price {
@@ -227,7 +205,7 @@ func TestRejectAdvertisement_NoPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, 0, 0, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test UMKM user (advertiser)
 	umkmUser := models.User{
@@ -240,7 +218,7 @@ func TestRejectAdvertisement_NoPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&umkmUser).Error; err != nil {
 		t.Fatalf("Failed to create UMKM user: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, 0, 0, umkmUser.ID)
+	cleanupUser(t, umkmUser.ID)
 
 	// Create test advertisement with PENDING status
 	ad := models.Advertisement{
@@ -257,7 +235,7 @@ func TestRejectAdvertisement_NoPlatformRevenue(t *testing.T) {
 	if err := database.DB.Create(&ad).Error; err != nil {
 		t.Fatalf("Failed to create test advertisement: %v", err)
 	}
-	defer cleanupAdvertisementTestData(t, ad.ID, 0)
+	cleanupAdvertisement(t, ad.ID)
 
 	// Setup Fiber app
 	app := fiber.New()

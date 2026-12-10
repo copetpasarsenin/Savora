@@ -10,24 +10,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 )
 
 // setupTestDB initializes test database connection for UMKM tests
 func setupUMKMTestDB(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping DB integration test in -short mode")
-	}
-	if database.DB == nil {
-		godotenv.Load("../.env")
-		database.ConnectDB()
-
-		if database.DB == nil {
-			t.Skip("Database not connected, skipping integration test")
-		}
-	}
+	requireTestDB(t)
 
 	// Auto migrate tables
 	database.DB.AutoMigrate(
@@ -49,19 +38,10 @@ func setupUMKMTestDB(t *testing.T) {
 	`)
 }
 
-// cleanupUMKMTestData removes test data after test
-func cleanupUMKMTestData(_ *testing.T, userID, umkmID uint) {
-	if database.DB != nil {
-		if umkmID > 0 {
-			database.DB.Delete(&models.UMKMProfile{}, umkmID)
-		}
-		if userID > 0 {
-			database.DB.Delete(&models.User{}, userID)
-		}
-		if umkmID > 0 {
-			database.DB.Exec("DELETE FROM audit_logs WHERE target_id = ? AND target_type = 'UMKM'", umkmID)
-		}
-	}
+// cleanupUMKMProfile removes the profile and its audit logs after the test
+func cleanupUMKMProfile(t *testing.T, id uint) {
+	cleanupSQL(t, "DELETE FROM umkm_profiles WHERE id = ?", id)
+	cleanupSQL(t, "DELETE FROM audit_logs WHERE target_type = 'UMKM' AND target_id = ?", id)
 }
 
 // TestVerifyUMKMHandler_Approve tests approve flow
@@ -79,7 +59,7 @@ func TestVerifyUMKMHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupUMKMTestData(t, adminUser.ID, 0)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test UMKM user
 	umkmUser := models.User{
@@ -92,7 +72,7 @@ func TestVerifyUMKMHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&umkmUser).Error; err != nil {
 		t.Fatalf("Failed to create UMKM user: %v", err)
 	}
-	defer cleanupUMKMTestData(t, umkmUser.ID, 0)
+	cleanupUser(t, umkmUser.ID)
 
 	// Create test UMKM profile
 	umkmProfile := models.UMKMProfile{
@@ -108,7 +88,7 @@ func TestVerifyUMKMHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&umkmProfile).Error; err != nil {
 		t.Fatalf("Failed to create UMKM profile: %v", err)
 	}
-	defer cleanupUMKMTestData(t, 0, umkmProfile.ID)
+	cleanupUMKMProfile(t, umkmProfile.ID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -196,7 +176,7 @@ func TestVerifyUMKMHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupUMKMTestData(t, adminUser.ID, 0)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test UMKM user
 	umkmUser := models.User{
@@ -209,7 +189,7 @@ func TestVerifyUMKMHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&umkmUser).Error; err != nil {
 		t.Fatalf("Failed to create UMKM user: %v", err)
 	}
-	defer cleanupUMKMTestData(t, umkmUser.ID, 0)
+	cleanupUser(t, umkmUser.ID)
 
 	// Create test UMKM profile
 	umkmProfile := models.UMKMProfile{
@@ -225,7 +205,7 @@ func TestVerifyUMKMHandler_Reject(t *testing.T) {
 	if err := database.DB.Create(&umkmProfile).Error; err != nil {
 		t.Fatalf("Failed to create UMKM profile: %v", err)
 	}
-	defer cleanupUMKMTestData(t, 0, umkmProfile.ID)
+	cleanupUMKMProfile(t, umkmProfile.ID)
 
 	// Setup Fiber app
 	app := fiber.New()

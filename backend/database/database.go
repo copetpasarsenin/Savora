@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"testing"
 
 	"github.com/saveplate/backend/models"
 	"gorm.io/driver/postgres"
@@ -13,6 +14,11 @@ import (
 var DB *gorm.DB
 
 func ConnectDB() {
+	// Env DATABASE_URL/DB_* bisa mengarah ke produksi; tes wajib lewat TEST_DATABASE_URL (handlers/testdb_test.go).
+	if testing.Testing() {
+		log.Fatal("database.ConnectDB dipanggil dari go test: ditolak, pakai TEST_DATABASE_URL lewat helper tes")
+	}
+
 	var db *gorm.DB
 	var err error
 
