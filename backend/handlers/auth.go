@@ -38,6 +38,7 @@ type RegisterRequest struct {
 	Role     string `json:"role"` // CUSTOMER, UMKM, MITRA_DONASI (bukan ADMIN)
 	Phone    string `json:"phone,omitempty"`
 	Address  string `json:"address,omitempty"`
+	City     string `json:"city,omitempty"` // opsional, SupportedCities
 }
 
 // LoginRequest body
@@ -52,6 +53,10 @@ type UpdateProfileRequest struct {
 	Phone   string `json:"phone,omitempty"`
 	Address string `json:"address,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`
+	// City: CUSTOMER opsional; UMKM wajib lengkap bersama latitude & longitude bila salah satunya dikirim.
+	City      string   `json:"city,omitempty"`
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
 }
 
 // RegisterHandler - POST /api/auth/register
@@ -71,6 +76,15 @@ func RegisterHandler(c *fiber.Ctx) error {
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "VALIDATION_ERROR", Message: "Nama, email, dan password wajib diisi"},
+		})
+	}
+
+	city, err := normalizeOptionalCity(req.City)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "VALIDATION_ERROR", Message: err.Error()},
 		})
 	}
 
@@ -121,6 +135,7 @@ func RegisterHandler(c *fiber.Ctx) error {
 			UserID:  user.ID,
 			Phone:   req.Phone,
 			Address: req.Address,
+			City:    city,
 		}
 		database.DB.Create(&profile)
 	}
@@ -346,9 +361,51 @@ func UpdateProfileHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	// Validasi lokasi sebelum menulis apa pun.
+	var customerCity, umkmCity string
+	var err error
+	umkmLocationSent := false
+	switch user.Role {
+	case models.RoleCustomer:
+		customerCity, err = normalizeOptionalCity(req.City)
+	case models.RoleUmkm:
+		if umkmLocationSent = sellerLocationSent(req.City, req.Latitude, req.Longitude); umkmLocationSent {
+			umkmCity, err = normalizeSellerLocation(req.City, req.Latitude, req.Longitude)
+		}
+	}
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "VALIDATION_ERROR", Message: err.Error()},
+		})
+	}
+	var umkmProfile models.UMKMProfile
+	if umkmLocationSent {
+		if err := database.DB.Where("user_id = ?", user.ID).First(&umkmProfile).Error; err != nil {
+			return c.Status(fiber.StatusNotFound).JSON(APIResponse{
+				Success: false,
+				Data:    nil,
+				Error:   &ErrorInfo{Code: "UMKM_PROFILE_NOT_FOUND", Message: "Profil UMKM belum ada. Daftar lewat /api/umkm/register"},
+			})
+		}
+	}
+
 	if req.Name != "" {
 		user.Name = req.Name
 		database.DB.Save(&user)
+	}
+
+	if umkmLocationSent {
+		if err := database.DB.Model(&umkmProfile).Updates(map[string]interface{}{
+			"city": umkmCity, "latitude": *req.Latitude, "longitude": *req.Longitude,
+		}).Error; err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
+				Success: false,
+				Data:    nil,
+				Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal menyimpan lokasi UMKM"},
+			})
+		}
 	}
 
 	// Update customer profile jika role CUSTOMER
@@ -369,6 +426,9 @@ func UpdateProfileHandler(c *fiber.Ctx) error {
 		}
 		if req.Avatar != "" {
 			profile.Avatar = req.Avatar
+		}
+		if customerCity != "" {
+			profile.City = customerCity
 		}
 
 		database.DB.Save(&profile)

@@ -8,13 +8,16 @@ import (
 
 // ApplyUMKMRequest body
 type ApplyUMKMRequest struct {
-	NamaBisnis           string `json:"nama_bisnis"`
-	JenisBisnis          string `json:"jenis_bisnis"` // restoran, cafe, bakery, hotel, katering, lainnya
-	AlamatOperasional    string `json:"alamat_operasional"`
-	KontakTelepon        string `json:"kontak_telepon"`
-	EstimasiVolumeSampah string `json:"estimasi_volume_sampah"` // e.g. "50 kg/hari"
-	JamOperasional       string `json:"jam_operasional"`        // e.g. "08:00-22:00"
-	DokumenURL           string `json:"dokumen_url"`            // nullable
+	NamaBisnis           string   `json:"nama_bisnis"`
+	JenisBisnis          string   `json:"jenis_bisnis"` // restoran, cafe, bakery, hotel, katering, lainnya
+	AlamatOperasional    string   `json:"alamat_operasional"`
+	KontakTelepon        string   `json:"kontak_telepon"`
+	EstimasiVolumeSampah string   `json:"estimasi_volume_sampah"` // e.g. "50 kg/hari"
+	JamOperasional       string   `json:"jam_operasional"`        // e.g. "08:00-22:00"
+	DokumenURL           string   `json:"dokumen_url"`            // nullable
+	City                 string   `json:"city"`                   // wajib, SupportedCities
+	Latitude             *float64 `json:"latitude"`               // wajib, pin peta
+	Longitude            *float64 `json:"longitude"`              // wajib, pin peta
 }
 
 // ApplyUMKMHandler - POST /api/umkm/register (protected - wajib login)
@@ -97,6 +100,15 @@ func ApplyUMKMHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	city, err := normalizeSellerLocation(req.City, req.Latitude, req.Longitude)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "VALIDATION_ERROR", Message: err.Error()},
+		})
+	}
+
 	// Cek apakah user sudah pernah apply (prevent duplicate application)
 	var existingProfile models.UMKMProfile
 	if err := database.DB.Where("user_id = ?", claims.UserID).First(&existingProfile).Error; err == nil {
@@ -118,6 +130,9 @@ func ApplyUMKMHandler(c *fiber.Ctx) error {
 		JamOperasional:       req.JamOperasional,
 		DokumenURL:           req.DokumenURL,
 		VerificationStatus:   models.VerificationPending,
+		City:                 city,
+		Latitude:             req.Latitude,
+		Longitude:            req.Longitude,
 	}
 
 	if err := database.DB.Create(&profile).Error; err != nil {

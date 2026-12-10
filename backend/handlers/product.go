@@ -45,6 +45,72 @@ func categoryForUpdate(sent, stored string) (string, bool) {
 	return "", false
 }
 
+// resolveCreatePickupDeadline: kosong -> = expiresAt; diisi -> wajib > now dan <= expiresAt.
+func resolveCreatePickupDeadline(pickup, expires *time.Time, now time.Time) (*time.Time, error) {
+	if pickup == nil {
+		return expires, nil
+	}
+	return pickup, checkPickupDeadline(*pickup, expires, now)
+}
+
+// pickupDeadlineForUpdate mengembalikan nilai baru pickup_deadline, atau nil = kolom tidak diubah.
+// Tidak dikirim tapi expires_at berubah: ikut expires_at baru bila sebelumnya default
+// (kosong / sama dengan expires_at lama) atau kini melewati expires_at baru.
+func pickupDeadlineForUpdate(sentPickup, sentExpires, storedPickup, storedExpires *time.Time, now time.Time) (*time.Time, error) {
+	expires := storedExpires
+	if sentExpires != nil {
+		expires = sentExpires
+	}
+	if sentPickup != nil {
+		return sentPickup, checkPickupDeadline(*sentPickup, expires, now)
+	}
+	if sentExpires == nil {
+		return nil, nil
+	}
+	if storedPickup == nil || storedPickup.After(*sentExpires) || (storedExpires != nil && storedPickup.Equal(*storedExpires)) {
+		return sentExpires, nil
+	}
+	return nil, nil
+}
+
+func checkPickupDeadline(pickup time.Time, expires *time.Time, now time.Time) error {
+	if expires == nil {
+		return errors.New("Tenggat ambil butuh waktu kedaluwarsa (expires_at)")
+	}
+	if !pickup.After(now) {
+		return errors.New("Tenggat ambil harus setelah waktu sekarang")
+	}
+	if pickup.After(*expires) {
+		return errors.New("Tenggat ambil tidak boleh melewati waktu kedaluwarsa")
+	}
+	return nil
+}
+
+// initialStockAfterUpdate: InitialStock tidak bisa di-set dari payload; naik hanya saat restock
+// (stok naik dan melebihi InitialStock). Edit lain tidak menyentuh q_0, jadi produk lama
+// (InitialStock 0) tetap memakai fallback ESTIMATED_STOCK_RATIO sampai benar-benar di-restock.
+func initialStockAfterUpdate(storedInitial, storedStock, newStock int) int {
+	if newStock > storedStock && newStock > storedInitial {
+		return newStock
+	}
+	return storedInitial
+}
+
+// adminTargetUMKMError: admin wajib menunjuk user ber-role UMKM dengan profil APPROVED.
+func adminTargetUMKMError(umkmID uint, user *models.User, profile *models.UMKMProfile) error {
+	switch {
+	case umkmID == 0:
+		return errors.New("Admin wajib mengirim umkm_id pemilik produk")
+	case user == nil || user.ID != umkmID:
+		return errors.New("umkm_id tidak ditemukan")
+	case strings.ToUpper(user.Role) != models.RoleUmkm:
+		return errors.New("umkm_id harus milik user ber-role UMKM")
+	case profile == nil || profile.UserID != umkmID || profile.VerificationStatus != models.VerificationApproved:
+		return errors.New("umkm_id harus milik UMKM dengan profil APPROVED")
+	}
+	return nil
+}
+
 func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 	if claims == nil {
 		return false
@@ -185,7 +251,35 @@ func CreateProduct(c *fiber.Ctx) error {
 	// Paksa umkm_id dari JWT untuk role UMKM agar tidak bisa spoof milik UMKM lain
 	if roleUpper == models.RoleUmkm {
 		product.UmkmID = claims.UserID
+	} else {
+		var owner *models.User
+		var profile *models.UMKMProfile
+		if product.UmkmID != 0 {
+			var u models.User
+			if services.GetDB().First(&u, product.UmkmID).Error == nil {
+				owner = &u
+			}
+			var p models.UMKMProfile
+			if services.GetDB().Where("user_id = ?", product.UmkmID).First(&p).Error == nil {
+				profile = &p
+			}
+		}
+		if err := adminTargetUMKMError(product.UmkmID, owner, profile); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
+
+	product.InitialStock = product.Stock
+	pickup, err := resolveCreatePickupDeadline(product.PickupDeadline, product.ExpiresAt, time.Now())
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	product.PickupDeadline = pickup
+	tags, err := models.NormalizeTags(product.Tags)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	product.Tags = tags
 
 	if strings.TrimSpace(product.Status) == "" {
 		product.Status = models.ProductStatusAktif
@@ -268,6 +362,26 @@ func UpdateProduct(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
 	}
 	updateData.Category = category
+
+	// Updates(struct) melewati zero value: nil/0 di bawah = kolom tidak diubah.
+	updateData.InitialStock = 0
+	if newInitial := initialStockAfterUpdate(product.InitialStock, product.Stock, updateData.Stock); newInitial != product.InitialStock {
+		updateData.InitialStock = newInitial
+	}
+	pickup, err := pickupDeadlineForUpdate(updateData.PickupDeadline, updateData.ExpiresAt, product.PickupDeadline, product.ExpiresAt, time.Now())
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	updateData.PickupDeadline = pickup
+	if _, sent := rawBody["tags"]; sent {
+		tags, err := models.NormalizeTags(updateData.Tags)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		updateData.Tags = tags // non-nil: [] tetap ditulis (hapus semua tag)
+	} else {
+		updateData.Tags = nil
+	}
 
 	// Jaga kepemilikan UMKM tidak bisa diubah lewat payload
 	updateData.UmkmID = product.UmkmID

@@ -18,8 +18,8 @@ type User struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	Name      string    `gorm:"size:255;not null" json:"name"`
 	Email     string    `gorm:"size:255;uniqueIndex;not null" json:"email"`
-	Password  string    `gorm:"size:255;not null" json:"-"` // hash - TODO(team): usul rename ke PasswordHash, perlu koordinasi
-	Role      string    `gorm:"size:50;not null" json:"role"` // CUSTOMER, UMKM, ADMIN, MITRA_DONASI
+	Password  string    `gorm:"size:255;not null" json:"-"`           // hash - TODO(team): usul rename ke PasswordHash, perlu koordinasi
+	Role      string    `gorm:"size:50;not null" json:"role"`         // CUSTOMER, UMKM, ADMIN, MITRA_DONASI
 	Status    string    `gorm:"size:50;default:ACTIVE" json:"status"` // ACTIVE, SUSPENDED, PENDING
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -36,6 +36,7 @@ type CustomerProfile struct {
 	Phone     string    `gorm:"size:20" json:"phone"`
 	Address   string    `gorm:"type:text" json:"address"`
 	Avatar    string    `gorm:"size:255" json:"avatar,omitempty"`
+	City      string    `gorm:"size:100;not null;default:''" json:"city"` // opsional; kanonik SupportedCities
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
