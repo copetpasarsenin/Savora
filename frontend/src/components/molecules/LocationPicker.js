@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
-import { INDONESIA_BBOX as BBOX, isInIndonesia, parseCoordPair } from "@/lib/constants";
+import { INDONESIA_BBOX as BBOX, coordErrors, isInIndonesia, parseCoordPair } from "@/lib/constants";
 
 // Leaflet butuh window: render hanya di browser.
 const LocationPickerMap = dynamic(() => import("./LocationPickerMap"), {
@@ -23,8 +23,9 @@ const GEO_ERRORS = {
 /**
  * Pemilih titik lokasi: klik peta / geser pin / ketik koordinat / "Gunakan lokasi saya".
  * value: { lat, lon } | null. onChange menerima { lat, lon } (dibulatkan 6 desimal, di dalam bbox Indonesia).
+ * onValidityChange(false) selama isi kolom tidak valid atau beda dari pin: induk harus menonaktifkan simpan.
  */
-export default function LocationPicker({ value, onChange, height }) {
+export default function LocationPicker({ value, onChange, onValidityChange, height }) {
   const [error, setError] = useState("");
   const [locating, setLocating] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
@@ -39,6 +40,12 @@ export default function LocationPicker({ value, onChange, height }) {
     if (!value || round6(Number(text[0])) !== value.lat || round6(Number(text[1])) !== value.lon) setText(toText(value));
   }
 
+  const fieldErrors = coordErrors(text, value);
+  const valid = !fieldErrors.some(Boolean);
+  useEffect(() => {
+    onValidityChange?.(valid);
+  }, [valid, onValidityChange]);
+
   // Pin ikut pindah begitu kedua angka valid; pesan error baru muncul saat selesai mengetik.
   function type(next) {
     setText(next);
@@ -49,7 +56,10 @@ export default function LocationPicker({ value, onChange, height }) {
   function commit(next) {
     if (!next[0].trim() || !next[1].trim()) return;
     const [lat, lon] = next.map(Number);
-    if (pick(lat, lon)) setFocusKey((k) => k + 1);
+    if (!pick(lat, lon)) return;
+    // Tampilkan angka yang benar-benar disimpan (dibulatkan 6 desimal).
+    setText(toText({ lat: round6(lat), lon: round6(lon) }));
+    setFocusKey((k) => k + 1);
   }
 
   function paste(e) {
@@ -115,10 +125,15 @@ export default function LocationPicker({ value, onChange, height }) {
                 }
               }}
               onPaste={i === 0 ? paste : undefined}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? `${id}-error` : undefined}
+              aria-invalid={Boolean(fieldErrors[i])}
+              aria-describedby={fieldErrors[i] ? `${id}-${i}-error` : undefined}
               style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: 8, fontSize: 14 }}
             />
+            {fieldErrors[i] && (
+              <p id={`${id}-${i}-error`} role="alert" style={{ color: "#B91C1C", fontSize: 13, margin: "4px 0 0" }}>
+                {fieldErrors[i]}
+              </p>
+            )}
           </div>
         ))}
       </div>
@@ -136,7 +151,7 @@ export default function LocationPicker({ value, onChange, height }) {
         </button>
       </div>
       {error && (
-        <p id={`${id}-error`} role="alert" style={{ color: "#B91C1C", fontSize: 13, margin: "6px 0 0" }}>
+        <p role="alert" style={{ color: "#B91C1C", fontSize: 13, margin: "6px 0 0" }}>
           {error}
         </p>
       )}

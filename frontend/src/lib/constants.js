@@ -23,3 +23,17 @@ export function parseCoordPair(text) {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
   return m ? [m[1], m[2]] : null;
 }
+
+// Pesan error per kolom [lat, lon]; "" = kolom valid dan sama dengan pin.
+export function coordErrors(text, value) {
+  if (!value && !text[0].trim() && !text[1].trim()) return ["", ""];
+  const b = INDONESIA_BBOX;
+  const nums = text.map((t) => (t.trim() ? Number(t) : NaN));
+  const invalid = [
+    ["Latitude", b.latMin, b.latMax],
+    ["Longitude", b.lonMin, b.lonMax],
+  ].map(([label, min, max], i) => (nums[i] >= min && nums[i] <= max ? "" : `${label} harus angka antara ${min} dan ${max}.`));
+  if (invalid.some(Boolean)) return invalid;
+  const pin = [value?.lat, value?.lon];
+  return nums.map((n, i) => (n === pin[i] ? "" : "Belum sinkron dengan pin. Tekan Enter atau pindah kolom."));
+}

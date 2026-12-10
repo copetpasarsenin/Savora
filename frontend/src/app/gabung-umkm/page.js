@@ -31,6 +31,7 @@ export default function GabungUMKMPage() {
     city: "",
   });
   const [location, setLocation] = useState(null); // { lat, lon } dari pemilih peta
+  const [coordsValid, setCoordsValid] = useState(true);
 
   // Check user role to prevent UMKM from re-registering
   useEffect(() => {
@@ -243,7 +244,7 @@ export default function GabungUMKMPage() {
               <label style={{ display: "block", fontWeight: "600", color: "var(--text-main)", marginBottom: "0.5rem" }}>
                 Titik Lokasi Toko <span style={{ color: "var(--danger-color)" }}>*</span>
               </label>
-              <LocationPicker value={location} onChange={setLocation} />
+              <LocationPicker value={location} onChange={setLocation} onValidityChange={setCoordsValid} />
               <small style={{ color: "var(--text-muted)", fontSize: "14px" }}>Klik peta atau geser pin ke lokasi pickup toko.</small>
             </div>
 
@@ -336,17 +337,17 @@ export default function GabungUMKMPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading || !agreedToTerms}
+              disabled={loading || !agreedToTerms || !coordsValid}
               style={{
                 width: "100%",
                 padding: "1rem",
-                background: (loading || !agreedToTerms) ? "var(--text-muted)" : "var(--primary-color)",
+                background: (loading || !agreedToTerms || !coordsValid) ? "var(--text-muted)" : "var(--primary-color)",
                 color: "white",
                 border: "none",
                 borderRadius: "8px",
                 fontSize: "16px",
                 fontWeight: "600",
-                cursor: (loading || !agreedToTerms) ? "not-allowed" : "pointer",
+                cursor: (loading || !agreedToTerms || !coordsValid) ? "not-allowed" : "pointer",
               }}
             >
               {loading ? "Mengirim..." : "Kirim Pendaftaran"}

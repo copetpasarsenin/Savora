@@ -19,6 +19,7 @@ import LocationPicker from '@/components/molecules/LocationPicker';
 function UmkmLocationEditor() {
   const [city, setCity] = useState('');
   const [location, setLocation] = useState(null);
+  const [coordsValid, setCoordsValid] = useState(true);
   const [status, setStatus] = useState({ loading: true, saving: false, error: '', saved: false });
   const [savedKey, setSavedKey] = useState(JSON.stringify(['', null]));
   const unsaved = JSON.stringify([city, location]) !== savedKey;
@@ -63,14 +64,14 @@ function UmkmLocationEditor() {
         {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
       </select>
       <div style={{ fontSize: '14px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>Titik Lokasi Toko *</div>
-      <LocationPicker value={location} onChange={(v) => { setLocation(v); setStatus((s) => ({ ...s, saved: false })); }} />
+      <LocationPicker value={location} onChange={(v) => { setLocation(v); setStatus((s) => ({ ...s, saved: false })); }} onValidityChange={setCoordsValid} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', gap: '12px' }}>
         <div style={{ fontSize: '13px' }} aria-live="polite">
           {status.error && <span style={{ color: '#B91C1C' }}>{status.error}</span>}
-          {status.saved && !unsaved && <span style={{ color: '#047857' }}>Lokasi toko tersimpan.</span>}
+          {status.saved && !unsaved && coordsValid && <span style={{ color: '#047857' }}>Lokasi toko tersimpan.</span>}
           {unsaved && <span style={{ color: '#B45309', display: 'block', fontWeight: 600 }}>Lokasi belum disimpan</span>}
         </div>
-        <button type="button" onClick={save} disabled={status.saving} style={{ padding: '8px 16px', border: 'none', borderRadius: '8px', fontSize: '13px', fontWeight: 600, backgroundColor: '#10B981', color: 'white', cursor: status.saving ? 'wait' : 'pointer' }}>
+        <button type="button" onClick={save} disabled={status.saving || !coordsValid} style={{ padding: '8px 16px', border: 'none', borderRadius: '8px', fontSize: '13px', fontWeight: 600, backgroundColor: '#10B981', color: 'white', cursor: status.saving ? 'wait' : coordsValid ? 'pointer' : 'not-allowed', opacity: coordsValid ? 1 : 0.5 }}>
           {status.saving ? 'Menyimpan...' : 'Simpan Lokasi'}
         </button>
       </div>
