@@ -26,6 +26,7 @@ const (
 
 	ExcludedNoDeadline     = "NO_DEADLINE"     // tanpa pickup_deadline maupun expires_at
 	ExcludedCategoryFilter = "CATEGORY_FILTER" // pre-filter kategori K6
+	ExcludedQueryFilter    = "QUERY_FILTER"    // pre-filter q K6
 )
 
 // acmfrClusters: urutan tetap = CLUSTERS di experiments/src/config.py (indeks one-hot x_i).
@@ -53,6 +54,7 @@ type ACMFRQuery struct {
 	Lat, Lon   *float64
 	CustomerID *uint
 	Category   string // pre-filter K6, "" = semua
+	Query      string // pre-filter K6: setiap token (huruf kecil, >=2 karakter) harus ada di name+category+description
 }
 
 // ACMFRMeta mencatat koreksi/penyaringan adapter (bukan bagian algoritma).
@@ -92,6 +94,8 @@ func BuildACMFRInput(db *gorm.DB, q ACMFRQuery, now time.Time) (ACMFRInput, erro
 type acmfrProductRow struct {
 	ID             uint
 	UmkmID         uint
+	Name           string
+	Description    string
 	Category       string
 	Status         string
 	Stock          int
@@ -139,7 +143,7 @@ func loadACMFRData(db *gorm.DB, safetySince time.Time) (acmfrData, error) {
 	// shortcut: seluruh tabel products dibaca tiap query (status non-Aktif ikut, jadi is_active=0);
 	// batasi ke status Aktif bila katalog sudah ribuan baris.
 	if err := db.Raw(`
-		SELECT p.id, p.umkm_id, p.category, p.status, p.stock, p.initial_stock,
+		SELECT p.id, p.umkm_id, p.name, p.description, p.category, p.status, p.stock, p.initial_stock,
 		       p.pickup_deadline, p.expires_at, p.original_price, p.min_price, p.tags,
 		       COALESCE(up.verification_status, '') AS profile_status,
 		       COALESCE(u.status, '') AS user_status,
@@ -360,6 +364,16 @@ func acmfrQBarCat(stockByCat map[string][2]int) map[string]float64 {
 	return out
 }
 
+// containsAllTokens: AND substring; tanpa token = lolos.
+func containsAllTokens(text string, tokens []string) bool {
+	for _, t := range tokens {
+		if !strings.Contains(text, t) {
+			return false
+		}
+	}
+	return true
+}
+
 func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.Time) (ACMFRInput, error) {
 	if (q.Lat == nil) != (q.Lon == nil) {
 		return ACMFRInput{}, errors.New("lat dan lon harus diisi keduanya atau tidak sama sekali")
@@ -373,9 +387,14 @@ func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.T
 		Meta:    ACMFRMeta{Excluded: map[string]int{}},
 	}
 	catFilter := strings.TrimSpace(q.Category)
+	qTokens := tokenizeProductText(q.Query) // tokenizer = ranker lama: [a-z0-9]{2,}
 	for _, r := range d.Products {
 		if catFilter != "" && !sameCategory(r.Category, catFilter) { // K6, perbandingan = ranker lama
 			in.Meta.Excluded[ExcludedCategoryFilter]++
+			continue
+		}
+		if !containsAllTokens(strings.ToLower(r.Name+" "+r.Category+" "+r.Description), qTokens) {
+			in.Meta.Excluded[ExcludedQueryFilter]++
 			continue
 		}
 		p, fixed, ok := acmfrProduct(r, d.ProductRating[r.ID], now)

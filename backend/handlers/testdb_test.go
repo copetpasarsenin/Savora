@@ -44,7 +44,7 @@ func localTestDSN(dsn string) error {
 
 // requireTestDB menghubungkan database.DB & services.DB ke TEST_DATABASE_URL, atau t.Skip
 // tanpa mencoba konek kalau variabel kosong / host bukan lokal.
-func requireTestDB(t *testing.T) {
+func requireTestDB(t testing.TB) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping DB integration test in -short mode")
@@ -66,7 +66,7 @@ func requireTestDB(t *testing.T) {
 
 // cleanupSQL menjadwalkan query hapus saat tes selesai (LIFO seperti defer, tetap jalan
 // setelah t.Fatal). Error tidak ditelan: cleanup gagal = tes gagal.
-func cleanupSQL(t *testing.T, query string, args ...interface{}) {
+func cleanupSQL(t testing.TB, query string, args ...interface{}) {
 	t.Helper()
 	t.Cleanup(func() {
 		if err := database.DB.Exec(query, args...).Error; err != nil {
@@ -77,7 +77,7 @@ func cleanupSQL(t *testing.T, query string, args ...interface{}) {
 
 // cleanupUser menghapus user beserta audit_logs yang menunjuknya (FK actor_id, atau target USER).
 // Panggil tepat setelah user dibuat, sebelum baris turunan lain.
-func cleanupUser(t *testing.T, id uint) {
+func cleanupUser(t testing.TB, id uint) {
 	t.Helper()
 	cleanupSQL(t, "DELETE FROM users WHERE id = ?", id)
 	// didaftarkan belakangan → jalan lebih dulu

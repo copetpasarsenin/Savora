@@ -12,8 +12,13 @@ import (
 const legacyHistoryWindow = 10
 
 // GetRecommendedProducts - GET /api/products/recommended
-// Mengembalikan produk surplus terurut oleh ML #2 (content-based TF-IDF + FoodScore + keamanan UMKM).
+// Mengembalikan produk surplus terurut oleh ML #2 (content-based TF-IDF + FoodScore + keamanan UMKM),
+// atau oleh AC-MFR sesuai flag RANKER (lihat recommendation_acmfr.go).
 func GetRecommendedProducts(c *fiber.Ctx) error {
+	ranker := selectRanker(c)
+	if ranker == rankerACMFR {
+		return recommendACMFR(c)
+	}
 	db := services.GetDB()
 
 	query := strings.TrimSpace(c.Query("q"))
@@ -70,6 +75,9 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 	})
 	for i := range recs {
 		recs[i].UmkmName = umkmNameByID[recs[i].UmkmID]
+	}
+	if ranker == rankerShadow {
+		shadowACMFR(c, recs)
 	}
 
 	return c.JSON(fiber.Map{

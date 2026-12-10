@@ -311,3 +311,44 @@ func TestBuildACMFRInput(t *testing.T) {
 		t.Errorf("history: %+v", in.Ctx)
 	}
 }
+
+func TestBuildACMFRInputQueryFilter(t *testing.T) {
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	exp := now.Add(6 * time.Hour)
+	row := func(id uint, name, cat, desc string) acmfrProductRow {
+		r := okRow()
+		r.ID, r.Name, r.Category, r.Description, r.ExpiresAt = id, name, cat, desc, &exp
+		return r
+	}
+	d := pureData(now)
+	d.Products = []acmfrProductRow{
+		row(1, "Roti Coklat Keju", "Bakery", ""),
+		row(2, "Nasi Goreng", "Nasi", "pakai KEJU parut"),
+		row(3, "Brownies", "Kue & Pastri", "coklat pekat"),
+	}
+	cases := []struct {
+		q    string
+		want []string
+	}{
+		{"", []string{"0000000001", "0000000002", "0000000003"}},
+		{"  KEJU ", []string{"0000000001", "0000000002"}},         // huruf kecil, description ikut
+		{"coklat keju", []string{"0000000001"}},                   // AND
+		{"bakery", []string{"0000000001"}},                        // category ikut
+		{"cok", []string{"0000000001", "0000000003"}},             // substring
+		{"a", []string{"0000000001", "0000000002", "0000000003"}}, // token < 2 karakter diabaikan
+		{"pizza", nil},
+	}
+	for _, c := range cases {
+		in, err := buildACMFRInput(d, ACMFRQuery{City: "Bandung", Query: c.q}, nil, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range in.Products {
+			got = append(got, p.ProductID)
+		}
+		if !slices.Equal(got, c.want) || in.Meta.Excluded[ExcludedQueryFilter] != 3-len(c.want) {
+			t.Errorf("q=%q: got %v excluded=%v, want %v", c.q, got, in.Meta.Excluded, c.want)
+		}
+	}
+}

@@ -29,6 +29,7 @@ func main() {
 	// Share connection: auth/admin handlers use database.DB, avoid duplicate connection
 	// AutoMigrate dikelola terpusat di services.InitDB() (hanya jalan jika AUTO_MIGRATE=true)
 	database.DB = services.GetDB()
+	handlers.InitRanker()
 
 	// Start cron jobs (auto-expire products)
 	services.StartCronJobs()
