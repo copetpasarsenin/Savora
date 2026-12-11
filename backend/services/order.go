@@ -83,6 +83,9 @@ type CreateOrderResponse struct {
 	ReservedUntil time.Time `json:"reserved_until"`
 }
 
+// ErrPickupDeadlinePassed: batas ambil produk sudah lewat (handler memetakan ke 409).
+var ErrPickupDeadlinePassed = errors.New("batas waktu pengambilan produk sudah lewat, produk tidak bisa dipesan lagi")
+
 // CreateOrder membuat order baru dengan reservasi stok dan integrasi payment
 func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentService PaymentService) (*CreateOrderResponse, error) {
 	var response CreateOrderResponse
@@ -102,6 +105,10 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 
 		if product.ExpiresAt != nil && product.ExpiresAt.Before(time.Now()) {
 			return errors.New("produk sudah kedaluwarsa")
+		}
+
+		if product.PickupDeadline != nil && !product.PickupDeadline.After(time.Now()) {
+			return ErrPickupDeadlinePassed
 		}
 
 		if product.Stock < req.Quantity {

@@ -111,6 +111,12 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	}
 
 	response, err := services.CreateOrder(db, customerID, req, h.xenditService)
+	if errors.Is(err, services.ErrPickupDeadlinePassed) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": err.Error(),
+			"code":  "PICKUP_DEADLINE_PASSED",
+		})
+	}
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{
 			"error": err.Error(),

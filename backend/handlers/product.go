@@ -201,7 +201,8 @@ func buildUMKMSafetyMap(scores []models.KeywordScore) (map[uint]string, int) {
 func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 	var products []models.Product
 
-	if err := services.GetDB().Where("status = ?", models.ProductStatusAktif).Order("created_at desc").Find(&products).Error; err != nil {
+	// pickup_deadline lewat = tidak bisa diambil; tanpa pickup_deadline tetap ikut aturan status/expires_at.
+	if err := services.GetDB().Where("status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", models.ProductStatusAktif, time.Now()).Order("created_at desc").Find(&products).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 

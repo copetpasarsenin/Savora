@@ -179,6 +179,26 @@ func TestRankRecommendedProducts_Scenarios(t *testing.T) {
 	})
 }
 
+func TestRankRecommendedProducts_ExcludesPassedPickupDeadline(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	prod, exp := now.Add(-2*time.Hour), now.Add(6*time.Hour)
+	passed, open := now.Add(-time.Minute), now.Add(time.Hour)
+	mk := func(id uint, pickup *time.Time) models.Product {
+		return models.Product{ID: id, UmkmID: 10, Name: "Nasi Campur", Category: "Nasi", Stock: 3,
+			FoodTrustStatus: "Fresh", Status: models.ProductStatusAktif,
+			ProductionTime: &prod, ExpiresAt: &exp, PickupDeadline: pickup}
+	}
+	res := RankRecommendedProducts([]models.Product{mk(1, &passed), mk(2, &open), mk(3, nil)}, RecommendationOptions{Now: now})
+	if len(res) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(res))
+	}
+	for _, r := range res {
+		if r.ID == 1 {
+			t.Fatal("produk dengan pickup_deadline lewat masih direkomendasikan")
+		}
+	}
+}
+
 func TestRankRecommendedProducts_CategoryFilterCanonical(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	mk := func(id uint, cat string) models.Product {

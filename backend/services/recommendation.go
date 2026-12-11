@@ -274,6 +274,10 @@ func RankRecommendedProducts(candidates []models.Product, opts RecommendationOpt
 		if catFilter != "" && !sameCategory(p.Category, catFilter) {
 			continue
 		}
+		// Disaring di sini (bukan di query) agar produk referensi yang sudah lewat tetap memberi teks referensi.
+		if p.PickupDeadline != nil && !p.PickupDeadline.After(now) {
+			continue
+		}
 		score, f, ok := ComputeFoodScore(p, now)
 		if !ok {
 			continue
