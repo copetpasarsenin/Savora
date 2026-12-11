@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useCart } from "@/lib/CartContext";
+import { nextCheckoutItem } from "@/lib/cart";
 import { fetchMarketplaceProducts } from "@/lib/marketplace";
 import { unitPrice } from "@/lib/pricing";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
@@ -44,7 +45,7 @@ export default function CartPage() {
     // syncPrices berubah tiap render; cukup sekali setelah hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated]);
-  const checkoutItem = items.find((item) => !item.unavailable);
+  const checkoutItem = nextCheckoutItem(items);
 
   function handleUpdateQty(productId, newQty, stock) {
     const clampedQty = Math.max(1, Math.min(newQty, stock));
@@ -62,12 +63,8 @@ export default function CartPage() {
 
     setIsProcessing(true);
 
-    // Ambil item pertama yang masih tersedia untuk checkout (PRD: 1 order = 1 produk)
-    const firstItem = checkoutItem;
-
-    // Redirect ke halaman checkout dengan product_id dan qty
-    // TODO: Item akan dihapus dari keranjang setelah order berhasil dibuat di halaman checkout
-    router.push(`/marketplace/checkout?product_id=${firstItem.id}&qty=${firstItem.qty}`);
+    // PRD: 1 order = 1 produk. Item dihapus oleh halaman checkout setelah order berhasil dibuat.
+    router.push(`/marketplace/checkout?product_id=${checkoutItem.id}&qty=${checkoutItem.qty}`);
   }
 
   return (
@@ -353,7 +350,9 @@ export default function CartPage() {
                   disabled={isProcessing || !checkoutItem}
                   style={{
                     width: "100%",
-                    height: "48px",
+                    minHeight: "48px",
+                    padding: "10px 16px",
+                    overflowWrap: "anywhere",
                     background: isProcessing || !checkoutItem ? "#e8e8e8" : "#0b7a3b",
                     color: isProcessing || !checkoutItem ? "#999999" : "white",
                     border: "none",
@@ -364,7 +363,7 @@ export default function CartPage() {
                     transition: "all 0.2s",
                   }}
                 >
-                  {isProcessing ? "Memproses..." : "Checkout Sekarang"}
+                  {isProcessing ? "Memproses..." : checkoutItem ? `Checkout: ${checkoutItem.name}` : "Checkout Sekarang"}
                 </button>
 
                 {items.length > 1 && (
@@ -381,8 +380,8 @@ export default function CartPage() {
                     }}
                   >
                     <strong style={{ display: "block", marginBottom: "4px" }}>Info Checkout</strong>
-                    Checkout diproses per item (1 order = 1 produk). Item pertama yang masih tersedia akan diproses saat Anda klik
-                    &quot;Checkout Sekarang&quot;, item lainnya tetap ada di keranjang untuk checkout berikutnya.
+                    Checkout diproses per item (1 order = 1 produk). Tombol di atas memproses item yang disebut namanya,
+                    item lainnya tetap ada di keranjang untuk checkout berikutnya.
                   </div>
                 )}
 

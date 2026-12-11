@@ -468,7 +468,7 @@ function CheckoutPageContent() {
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState(null);
   const [orderResult, setOrderResult] = useState(null); // order 201 dengan harga turun: tampilkan dulu sebelum bayar
-  const { items: cartItems } = useCart();
+  const { items: cartItems, removeItem } = useCart();
 
   const productId = searchParams?.get("product_id");
   const initialQty = parseInt(searchParams?.get("qty")) || 1;
@@ -549,7 +549,7 @@ function CheckoutPageContent() {
 
   const goToPayment = (order) => {
     if (order.paymentUrl) {
-      window.location.href = order.paymentUrl; // invoice Xendit
+      window.location.assign(order.paymentUrl); // invoice Xendit
     } else {
       router.push(`/orders/${order.id}/pay`); // fallback halaman payment lokal
     }
@@ -561,6 +561,8 @@ function CheckoutPageContent() {
       const orderResponse = await createOrder({ ...orderData, expectedUnitPrice: expected });
       const normalized = normalizeOrder(orderResponse);
       if (!normalized.id) throw new Error("Invalid order response");
+      // Order sudah terbentuk (stok di-reserve), walau pembayaran belum tentu selesai.
+      if (cartItem) removeItem(cartItem.id);
       const charged = Number(orderResponse.unit_price);
       if (Number.isFinite(charged) && charged < expected) {
         // Harga turun saat bayar: angka respons jadi sumber kebenaran, pembeli lanjut bayar sendiri.

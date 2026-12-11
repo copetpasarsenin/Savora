@@ -11,6 +11,7 @@ import {
   syncCartPrices,
   loadCart,
   saveCart,
+  removeSavedItem,
 } from "./cart";
 
 const CartContext = createContext(null);
@@ -44,6 +45,7 @@ export function CartProvider({ children }) {
   };
 
   const removeItem = (productId) => {
+    removeSavedItem(productId);
     setItems((current) => removeItemPure(current, productId));
   };
 

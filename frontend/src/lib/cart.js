@@ -52,6 +52,21 @@ export function removeItem(items, productId) {
 }
 
 /**
+ * Item yang akan di-checkout berikutnya (1 order = 1 produk): yang tersedia pertama, atau null.
+ */
+export function nextCheckoutItem(items) {
+  return items.find((item) => !item.unavailable) || null;
+}
+
+/**
+ * Hapus item dari keranjang TERSIMPAN sekarang juga: redirect penuh ke halaman bayar
+ * bisa mendahului useEffect penyimpan di CartContext. Key akun sama (loadCart/saveCart).
+ */
+export function removeSavedItem(productId) {
+  saveCart(removeItem(loadCart(), productId));
+}
+
+/**
  * Update quantity item, dengan clamp ke [1, stock].
  */
 export function updateQty(items, productId, qty) {

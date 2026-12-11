@@ -18,6 +18,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { getOrderDetail, normalizeOrder } from "@/lib/orders";
+import { useCart } from "@/lib/CartContext";
+import { nextCheckoutItem } from "@/lib/cart";
 
 // Format currency
 function formatRupiah(value) {
@@ -174,6 +176,8 @@ function PaymentPendingState({ order, onRefresh }) {
 
 // Payment success (paid) state
 function PaymentSuccessState({ order }) {
+  const { items } = useCart();
+
   return (
     <div className="saveplate-payment-state success">
       <div className="saveplate-payment-icon">
@@ -224,6 +228,12 @@ function PaymentSuccessState({ order }) {
           <Clock size={16} aria-hidden="true" />
           <span>Ambil sebelum: {formatDateTime(order.pickupDeadline)}</span>
         </div>
+      )}
+
+      {nextCheckoutItem(items) && (
+        <Link href="/cart" className="saveplate-payment-button primary">
+          Lanjut checkout item berikutnya
+        </Link>
       )}
 
       <Link href="/marketplace" className="saveplate-payment-button secondary">

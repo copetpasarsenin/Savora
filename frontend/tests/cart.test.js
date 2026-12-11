@@ -466,3 +466,44 @@ test("syncCartPrices menandai produk yang hilang dari marketplace atau stok habi
   assert.equal(computeSubtotal(result), 20000, "item unavailable tidak ikut subtotal");
   assert.equal(computeCartServiceFee(result), 1000);
 });
+
+// ---------------------------------------------------------------------------
+// Checkout per item: item berikutnya + hapus yang langsung tersimpan
+// ---------------------------------------------------------------------------
+import { nextCheckoutItem, removeSavedItem } from "../src/lib/cart.js";
+
+test("nextCheckoutItem memilih item tersedia pertama, null bila tidak ada", () => {
+  assert.equal(nextCheckoutItem([]), null);
+  assert.equal(nextCheckoutItem([{ id: 1, unavailable: true }]), null);
+  assert.equal(nextCheckoutItem([{ id: 1, unavailable: true }, { id: 2 }, { id: 3 }]).id, 2);
+});
+
+test("nextCheckoutItem berpindah ke item 2 setelah item 1 dihapus, lalu null", () => {
+  let items = [{ id: 1 }, { id: 2 }];
+  items = removeItem(items, nextCheckoutItem(items).id);
+  assert.equal(nextCheckoutItem(items).id, 2);
+  items = removeItem(items, 2);
+  assert.equal(nextCheckoutItem(items), null);
+});
+
+for (const [label, user, key, otherKey] of [
+  ["guest", null, "saveplate_cart_guest", "saveplate_cart_user_7"],
+  ["user login", { id: 7 }, "saveplate_cart_user_7", "saveplate_cart_guest"],
+]) {
+  test(`removeSavedItem langsung menulis localStorage (${label}) tanpa menyentuh keranjang lain`, () => {
+    const storage = createMockLocalStorage();
+    if (user) storage.setItem("saveplate_user", JSON.stringify(user));
+    storage.setItem(key, JSON.stringify([{ id: "1", qty: 2 }, { id: "2", qty: 1 }]));
+    const other = JSON.stringify([{ id: "1", qty: 9 }]);
+    storage.setItem(otherKey, other);
+    global.window = { localStorage: storage };
+
+    removeSavedItem("1");
+
+    assert.deepEqual(JSON.parse(storage.getItem(key)), [{ id: "2", qty: 1 }]);
+    assert.equal(storage.getItem(otherKey), other);
+    assert.equal(storage.getItem("saveplate_cart"), null);
+
+    delete global.window;
+  });
+}
