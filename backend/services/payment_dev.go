@@ -22,7 +22,7 @@ func NewDevPaymentService() *DevPaymentService {
 }
 
 func (d *DevPaymentService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.Payment, error) {
-	expiredAt := time.Now().Add(time.Duration(paymentExpirySeconds()) * time.Second)
+	expiredAt := invoiceExpiry(order, time.Now())
 	payment := models.Payment{
 		OrderID:          order.ID,
 		Provider:         "dev",

@@ -67,7 +67,9 @@ func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.
 	if x == nil || strings.TrimSpace(x.secretKey) == "" {
 		return nil, errors.New("xendit_secret_key_empty")
 	}
-	expirySeconds := paymentExpirySeconds()
+	now := time.Now()
+	expiredAt := invoiceExpiry(order, now)
+	expirySeconds := int(expiredAt.Sub(now) / time.Second)
 	frontendURL := frontendBaseURL()
 
 	// Prepare Xendit Invoice payload
@@ -98,7 +100,6 @@ func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.
 	}
 
 	// Parse expiry date
-	expiredAt := time.Now().Add(time.Duration(expirySeconds) * time.Second)
 	if expiryDateStr != "" {
 		if parsed, err := time.Parse(time.RFC3339, expiryDateStr); err == nil {
 			expiredAt = parsed
@@ -242,7 +243,12 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 
 			// Generate pickup code sebagai pointer
 			code := generatePickupCode()
-			deadline := now.Add(24 * time.Hour)
+			// Batas ambil order mengikuti batas ambil produk (OrderPickupDeadline). Produk hilang -> +24 jam.
+			var product models.Product
+			if err := tx.Select("pickup_deadline", "expires_at").Where("id = ?", order.ProductID).Limit(1).Find(&product).Error; err != nil {
+				return err
+			}
+			deadline := OrderPickupDeadline(now, product)
 
 			// Update order dengan guard state machine (hanya jika masih PAYMENT_PENDING)
 			res = tx.Model(&models.Order{}).

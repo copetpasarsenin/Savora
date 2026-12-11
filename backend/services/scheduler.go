@@ -81,9 +81,10 @@ func (s *SchedulerService) ExpireStalePayments() {
 }
 
 // ProcessNoShow menandai order Paid/Ready yang melewati pickup_deadline
-func (s *SchedulerService) ProcessNoShow() {
-	now := time.Now()
+func (s *SchedulerService) ProcessNoShow() { s.ProcessNoShowAt(time.Now()) }
 
+// ProcessNoShowAt = ProcessNoShow dengan jam yang disuntik (seam tes).
+func (s *SchedulerService) ProcessNoShowAt(now time.Time) {
 	var orders []models.Order
 	err := s.db.Where("status IN (?, ?) AND pickup_deadline < ?",
 		models.OrderPaid, models.OrderReadyForPickup, now).

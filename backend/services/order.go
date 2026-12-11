@@ -174,7 +174,8 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 		// 4. Buat order dengan status Created
 		// Snapshot berat per porsi saat order dibuat (wi = wP(i)(t_order)).
 		// Field ini tidak berubah meski UMKM mengubah weight_per_portion produk setelahnya.
-		reservedUntil := time.Now().Add(15 * time.Minute)
+		// Batas bayar dipotong batas ambil produk, dengan lantai minPayWindow.
+		reservedUntil := now.Add(payWindow(reserveWindow, productDeadline(product.PickupDeadline, product.ExpiresAt), now))
 		order := models.Order{
 			ProductID:                req.ProductID,
 			CustomerID:               customerID,
@@ -197,7 +198,10 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 		}
 
 		// 5. Panggil payment service untuk buat invoice Xendit
-		payment, err := paymentService.CreateInvoice(tx, order)
+		// Salinan dengan Product terisi (untuk invoiceExpiry); order sendiri tidak membawa asosiasi ke Updates.
+		invoiceOrder := order
+		invoiceOrder.Product = product
+		payment, err := paymentService.CreateInvoice(tx, invoiceOrder)
 		if err != nil {
 			// Rollback akan otomatis handle pengembalian stok
 			return fmt.Errorf("%w: %v", ErrPaymentInitFailed, err)

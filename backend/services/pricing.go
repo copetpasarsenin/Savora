@@ -64,10 +64,7 @@ type pricingFields struct {
 // Jurnal: P_orig = harga listing sebelum diskon dinamis; di Savora itu rescue_price. Jangan diganti ke original_price.
 // Tanpa tenggat: T_deadline = +Inf (S_urg = 0, tanpa NaN); off = NO_DEADLINE membuat P_min = P_orig.
 func acmfrPricing(f pricingFields, now time.Time) (acmfr.Product, string) {
-	dl := f.PickupDeadline
-	if dl == nil {
-		dl = f.Expires
-	}
+	dl := productDeadline(f.PickupDeadline, f.Expires)
 	tDeadline := math.Inf(1)
 	if dl != nil {
 		tDeadline = dl.Sub(now).Hours()
