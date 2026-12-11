@@ -148,6 +148,16 @@ export function normalizeUMKMOrder(raw) {
     dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
+  // Batas ambil order (orders.pickup_deadline, terisi saat PAID). Kosong = belum dibayar: jangan jatuh ke created_at.
+  let pickupLabel = null;
+  if (base.pickup_deadline) {
+    const p = new Date(base.pickup_deadline);
+    pickupLabel = {
+      time: p.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      date: p.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+    };
+  }
+
   // Jika relasi Product tidak di-load, fallback nama item
   const productName = base.product ? base.product.name : "Produk Makanan";
   // Harga dibayar (unit_price F7) bila ada; order lama jatuh ke harga produk.
@@ -172,6 +182,7 @@ export function normalizeUMKMOrder(raw) {
     quantity: Number(base.quantity ?? 1),
     completed_at: base.completed_at || null,
     pickup_deadline: base.pickup_deadline || null,
+    pickupLabel,
     customer: customerObj?.name || "Pelanggan Guest",
     phone: customerObj?.phone || "0812-XXXX-XXXX",
     items: [{ name: productName, qty: base.quantity || 1, price: productPrice }],

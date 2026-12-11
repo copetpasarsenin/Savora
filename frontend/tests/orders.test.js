@@ -180,3 +180,17 @@ test('order price uses unit_price (paid) with rescue_price fallback for old orde
   assert.strictEqual(normalizeUMKMOrder({ ...mockBackendOrder, unit_price: 21000 }).items[0].price, 21000);
   assert.strictEqual(normalizeUMKMOrder(mockBackendOrder).items[0].price, 25000);
 });
+
+test("normalizeUMKMOrder: pickupLabel dari pickup_deadline, tanpa fallback ke created_at", () => {
+  const paid = normalizeUMKMOrder({ id: 1, created_at: "2026-07-01T01:00:00Z", pickup_deadline: "2026-07-02T08:30:00Z" });
+  assert.ok(paid.pickupLabel);
+  assert.strictEqual(paid.pickupLabel.date, new Date("2026-07-02T08:30:00Z").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }));
+  assert.strictEqual(normalizeUMKMOrder({ id: 2, created_at: "2026-07-01T01:00:00Z" }).pickupLabel, null);
+});
+
+test("PICKUP_MIN_MINUTES sama dengan t_buf backend", async () => {
+  const { PICKUP_MIN_MINUTES } = await import("../src/lib/constants.js");
+  const { readFileSync } = await import("node:fs");
+  const go = readFileSync(new URL("../../backend/services/acmfr/config.go", import.meta.url), "utf8");
+  assert.strictEqual(PICKUP_MIN_MINUTES, Number(go.match(/TBuf:\s*([\d.]+)/)[1]) * 60);
+});

@@ -266,8 +266,12 @@ export default function PesananPage() {
                   </td>
                   <td><Badge status={order.status} /></td>
                   <td>
-                    <div style={{ fontWeight: 500 }}>{order.time}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#9CA3AF' }}>{order.date}</div>
+                    {order.pickupLabel ? (
+                      <>
+                        <div style={{ fontWeight: 500 }}>{order.pickupLabel.time}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#9CA3AF' }}>{order.pickupLabel.date}</div>
+                      </>
+                    ) : "-"}
                   </td>
                   <td style={{ fontWeight: 600 }}>{formatRupiah(order.total)}</td>
                   <td>
