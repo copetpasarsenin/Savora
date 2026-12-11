@@ -53,3 +53,56 @@ test("computeCheckoutPricing handles large quantities", () => {
   assert.equal(result.serviceFee, 4000);
   assert.equal(result.total, 84000);
 });
+
+import { unitPrice, isAutoDiscounted, minPriceError, isMinPriceServerError } from "../src/lib/pricing.js";
+
+test("unitPrice prefers pricing.unit_price, then stored unit_price, then rescue_price", () => {
+  assert.equal(unitPrice({ rescue_price: 20000, pricing: { unit_price: 17500 } }), 17500);
+  assert.equal(unitPrice({ rescue_price: 20000, unit_price: 18000 }), 18000);
+  assert.equal(unitPrice({ rescue_price: 20000 }), 20000);
+  assert.equal(unitPrice(null), 0);
+});
+
+test("isAutoDiscounted only when dynamic pricing active and price below p_orig", () => {
+  assert.equal(isAutoDiscounted({ pricing: { dynamic_active: true, unit_price: 9000, p_orig: 10000 } }), true);
+  assert.equal(isAutoDiscounted({ pricing: { dynamic_active: true, unit_price: 10000, p_orig: 10000 } }), false);
+  assert.equal(isAutoDiscounted({ pricing: { dynamic_active: false, unit_price: 9000, p_orig: 10000 } }), false);
+  assert.equal(isAutoDiscounted({ rescue_price: 10000 }), false);
+});
+
+test("minPriceError enforces 0 < min_price <= rescue_price", () => {
+  assert.equal(minPriceError(5000, 10000), null);
+  assert.equal(minPriceError(10000, 10000), null);
+  assert.match(minPriceError(0, 10000), /lebih dari 0/);
+  assert.match(minPriceError("", 10000), /lebih dari 0/);
+  assert.match(minPriceError(12000, 10000), /melebihi harga rescue/);
+});
+
+test("isMinPriceServerError: 422 + dynamic_pricing_enabled true -> field min_price, else general error", () => {
+  const e422 = Object.assign(new Error("x"), { status: 422 });
+  assert.equal(isMinPriceServerError(e422, { dynamic_pricing_enabled: true }), true);
+  assert.equal(isMinPriceServerError(e422, { dynamic_pricing_enabled: false }), false);
+  assert.equal(isMinPriceServerError(e422, {}), false);
+  assert.equal(isMinPriceServerError(Object.assign(new Error("x"), { status: 400 }), { dynamic_pricing_enabled: true }), false);
+});
+
+import { dynamicPricingFields } from "../src/lib/pricing.js";
+
+test("dynamicPricingFields: form tambah selalu kirim flag sesuai toggle", () => {
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: true, min_price: "8000", rescue_price: "10000" }, null), { dynamic_pricing_enabled: true, min_price: 8000 });
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: false, min_price: "", rescue_price: "10000" }, null), { dynamic_pricing_enabled: false, min_price: 0 });
+});
+
+test("dynamicPricingFields: edit produk lama tanpa ubah harga/toggle tidak mengirim flag", () => {
+  const original = { dynamic_pricing_enabled: true, min_price: 0, rescue_price: 10000 };
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: true, min_price: "", rescue_price: "10000" }, original), {});
+});
+
+test("dynamicPricingFields: edit memicu flag saat toggle, min_price, atau rescue_price (toggle aktif) diubah", () => {
+  const original = { dynamic_pricing_enabled: true, min_price: 5000, rescue_price: 10000 };
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: false, min_price: 5000, rescue_price: 10000 }, original), { dynamic_pricing_enabled: false });
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: true, min_price: "6000", rescue_price: 10000 }, original), { min_price: 6000, dynamic_pricing_enabled: true });
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: true, min_price: 5000, rescue_price: "9000" }, original), { dynamic_pricing_enabled: true });
+  const off = { dynamic_pricing_enabled: false, min_price: 5000, rescue_price: 10000 };
+  assert.deepEqual(dynamicPricingFields({ dynamic_pricing_enabled: false, min_price: 5000, rescue_price: "9000" }, off), {}, "toggle mati + rescue diubah: tanpa flag");
+});

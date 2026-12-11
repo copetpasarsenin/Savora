@@ -22,3 +22,47 @@ export function computeCheckoutPricing(unitPrice, quantity) {
   const total = subtotal + serviceFee;
   return { subtotal, serviceFee, total };
 }
+
+/**
+ * Harga satuan yang ditampilkan & ditagih: harga dinamis F7 (pricing.unit_price) bila ada,
+ * lalu unit_price tersimpan (item keranjang / order), terakhir rescue_price.
+ */
+export function unitPrice(p) {
+  return Number(p?.pricing?.unit_price ?? p?.unit_price ?? p?.rescue_price) || 0;
+}
+
+/** Harga sedang diturunkan otomatis oleh harga dinamis. */
+export function isAutoDiscounted(p) {
+  return Boolean(p?.pricing?.dynamic_active) && Number(p.pricing.unit_price) < Number(p.pricing.p_orig);
+}
+
+/** Validasi klien min_price saat harga dinamis aktif (sama dengan ValidMinPrice backend). null = sah. */
+export function minPriceError(minPrice, rescuePrice) {
+  const min = Number(minPrice);
+  if (!Number.isFinite(min) || min <= 0) return "Harga minimum wajib diisi dan lebih dari 0.";
+  if (min > Number(rescuePrice)) return "Harga minimum tidak boleh melebihi harga rescue.";
+  return null;
+}
+
+/** 422 milik field min_price hanya bila payload mengirim dynamic_pricing_enabled: true (backend tanpa code). */
+export function isMinPriceServerError(err, payload) {
+  return err?.status === 422 && payload?.dynamic_pricing_enabled === true;
+}
+
+/**
+ * Field harga dinamis untuk payload produk. original = null -> form tambah: flag selalu dikirim.
+ * Edit: flag dikirim bila toggle diubah, atau toggle aktif dan min_price/rescue_price diubah;
+ * produk lama yang harganya tidak diubah tidak mengirim flag sehingga tidak bisa kena 422.
+ */
+export function dynamicPricingFields(current, original) {
+  const enabled = Boolean(current.dynamic_pricing_enabled);
+  const min = Number(current.min_price) || 0;
+  if (!original) return { dynamic_pricing_enabled: enabled, min_price: min };
+  const toggled = enabled !== Boolean(original.dynamic_pricing_enabled);
+  const minChanged = min !== (Number(original.min_price) || 0);
+  const rescueChanged = (Number(current.rescue_price) || 0) !== (Number(original.rescue_price) || 0);
+  const out = {};
+  if (minChanged) out.min_price = min;
+  if (toggled || (enabled && (minChanged || rescueChanged))) out.dynamic_pricing_enabled = enabled;
+  return out;
+}
