@@ -401,3 +401,68 @@ test("saveCart tidak crash di environment SSR (window undefined)", () => {
 
   assert.doesNotThrow(() => saveCart(items));
 });
+
+// ---------------------------------------------------------------------------
+// Harga dinamis F7: snapshot tidak dipercaya
+// ---------------------------------------------------------------------------
+import { syncCartPrices, computeCartServiceFee } from "../src/lib/cart.js";
+
+test("addItem menyimpan unit_price dari pricing.unit_price", () => {
+  const result = addItem([], { id: "1", name: "A", rescue_price: 20000, pricing: { unit_price: 17000 }, stock: 5 }, 1);
+  assert.equal(result[0].unit_price, 17000);
+  assert.equal(result[0].rescue_price, 20000);
+});
+
+test("computeSubtotal memakai unit_price, item lama tanpa unit_price jatuh ke rescue_price", () => {
+  const items = [
+    { id: 1, rescue_price: 20000, unit_price: 17000, qty: 2 },
+    { id: 2, rescue_price: 10000, qty: 1 },
+  ];
+  assert.equal(computeSubtotal(items), 44000);
+});
+
+test("computeCartServiceFee membulatkan per item seperti backend (1 order per produk)", () => {
+  // 10010 * 5% = 500.5 -> 501 per item; gabungan 20020 * 5% = 1001 (beda 1 rupiah)
+  const items = [
+    { id: 1, unit_price: 10010, qty: 1 },
+    { id: 2, unit_price: 10010, qty: 1 },
+  ];
+  assert.equal(computeCartServiceFee(items), 1002);
+  assert.equal(computeTotal(items), 20020 + 1002);
+});
+
+test("syncCartPrices memakai harga terbaru dan mencatat harga lama bila berbeda", () => {
+  const items = [
+    { id: "1", rescue_price: 20000, unit_price: 20000, stock: 5, qty: 2 },
+    { id: "2", rescue_price: 10000, unit_price: 10000, stock: 5, qty: 1 },
+  ];
+  const products = [
+    { id: "1", rescue_price: 20000, pricing: { unit_price: 15000 }, stock: 5 },
+    { id: "2", rescue_price: 10000, pricing: { unit_price: 10000 }, stock: 5 },
+  ];
+  const result = syncCartPrices(items, products);
+  assert.equal(result[0].unit_price, 15000);
+  assert.equal(result[0].prev_unit_price, 20000);
+  assert.equal(result[1].unit_price, 10000);
+  assert.equal(result[1].prev_unit_price, undefined);
+  assert.equal(computeSubtotal(result), 40000);
+});
+
+test("syncCartPrices menandai produk yang hilang dari marketplace atau stok habis sebagai unavailable", () => {
+  const items = [
+    { id: "1", rescue_price: 20000, stock: 5, qty: 2 },
+    { id: "2", rescue_price: 10000, stock: 5, qty: 3 },
+    { id: "3", rescue_price: 10000, stock: 5, qty: 4 },
+  ];
+  const products = [
+    { id: "2", rescue_price: 10000, stock: 0 },
+    { id: "3", rescue_price: 10000, stock: 2 },
+  ];
+  const result = syncCartPrices(items, products);
+  assert.equal(result[0].unavailable, true);
+  assert.equal(result[1].unavailable, true);
+  assert.equal(result[2].unavailable, false);
+  assert.equal(result[2].qty, 2, "qty di-clamp ke stok terbaru");
+  assert.equal(computeSubtotal(result), 20000, "item unavailable tidak ikut subtotal");
+  assert.equal(computeCartServiceFee(result), 1000);
+});

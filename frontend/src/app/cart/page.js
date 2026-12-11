@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Minus,
@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import { useCart } from "@/lib/CartContext";
+import { fetchMarketplaceProducts } from "@/lib/marketplace";
+import { unitPrice } from "@/lib/pricing";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
 function formatRupiah(value) {
@@ -24,9 +26,25 @@ function formatRupiah(value) {
 
 export default function CartPage() {
   const router = useRouter();
-  const { items, count, removeItem, updateQty, clearCart, subtotal, serviceFee, total } = useCart();
+  const { items, count, removeItem, updateQty, clearCart, syncPrices, isHydrated, subtotal, serviceFee, total } = useCart();
   const [notice, setNotice] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [priceSyncFailed, setPriceSyncFailed] = useState(false);
+
+  // Harga di keranjang adalah snapshot (harga dinamis bisa berubah): perbarui dari marketplace saat dibuka.
+  useEffect(() => {
+    if (!isHydrated) return;
+    let active = true;
+    fetchMarketplaceProducts().then((result) => {
+      if (!active) return;
+      if (result.source === "api") syncPrices(result.products);
+      else setPriceSyncFailed(true);
+    });
+    return () => { active = false; };
+    // syncPrices berubah tiap render; cukup sekali setelah hydration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated]);
+  const checkoutItem = items.find((item) => !item.unavailable);
 
   function handleUpdateQty(productId, newQty, stock) {
     const clampedQty = Math.max(1, Math.min(newQty, stock));
@@ -40,12 +58,12 @@ export default function CartPage() {
   }
 
   function handleCheckout() {
-    if (items.length === 0) return;
+    if (!checkoutItem) return;
 
     setIsProcessing(true);
 
-    // Ambil item pertama untuk checkout (PRD: 1 order = 1 produk)
-    const firstItem = items[0];
+    // Ambil item pertama yang masih tersedia untuk checkout (PRD: 1 order = 1 produk)
+    const firstItem = checkoutItem;
 
     // Redirect ke halaman checkout dengan product_id dan qty
     // TODO: Item akan dihapus dari keranjang setelah order berhasil dibuat di halaman checkout
@@ -113,7 +131,7 @@ export default function CartPage() {
             {/* Cart items - left column */}
             <div style={{ flex: "1", display: "flex", flexDirection: "column", gap: "16px" }}>
               {items.map((item) => {
-                const itemSubtotal = item.rescue_price * item.qty;
+                const itemSubtotal = unitPrice(item) * item.qty;
                 const itemServiceFee = Math.round(itemSubtotal * 0.05);
                 const itemTotal = itemSubtotal + itemServiceFee;
 
@@ -127,6 +145,7 @@ export default function CartPage() {
                       padding: "20px",
                       display: "flex",
                       gap: "20px",
+                      opacity: item.unavailable ? 0.6 : 1,
                     }}
                   >
                     {/* Product image */}
@@ -154,9 +173,15 @@ export default function CartPage() {
                           <h3 style={{ fontSize: "16px", fontWeight: "600", color: "#1d1d1d", margin: "0 0 4px 0" }}>
                             {item.name}
                           </h3>
-                          <p style={{ fontSize: "13px", color: "#999999", margin: 0 }}>
-                            Stok tersedia: {item.stock} porsi
-                          </p>
+                          {item.unavailable ? (
+                            <p style={{ fontSize: "13px", color: "#b91c1c", margin: 0, fontWeight: 600 }}>
+                              Produk ini sudah tidak tersedia (batas ambil lewat atau stok habis). Hapus dari keranjang.
+                            </p>
+                          ) : (
+                            <p style={{ fontSize: "13px", color: "#999999", margin: 0 }}>
+                              Stok tersedia: {item.stock} porsi
+                            </p>
+                          )}
                         </div>
                         <button
                           onClick={() => handleRemove(item.id)}
@@ -190,9 +215,14 @@ export default function CartPage() {
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <div>
                           <div style={{ fontSize: "20px", fontWeight: "700", color: "#0b7a3b" }}>
-                            {formatRupiah(item.rescue_price)}
+                            {formatRupiah(unitPrice(item))}
                           </div>
                           <div style={{ fontSize: "11px", color: "#999999", marginTop: "2px" }}>per porsi</div>
+                          {item.prev_unit_price != null && !item.unavailable && (
+                            <div style={{ fontSize: "11px", color: "#b45309", marginTop: "2px", fontWeight: 600 }}>
+                              Harga berubah dari {formatRupiah(item.prev_unit_price)}
+                            </div>
+                          )}
                         </div>
 
                         {/* Quantity stepper */}
@@ -257,7 +287,7 @@ export default function CartPage() {
                       >
                         <span style={{ fontSize: "13px", color: "#666666" }}>Subtotal item ini:</span>
                         <span style={{ fontSize: "15px", fontWeight: "600", color: "#1d1d1d" }}>
-                          {formatRupiah(itemTotal)}
+                          {item.unavailable ? "—" : formatRupiah(itemTotal)}
                         </span>
                       </div>
                     </div>
@@ -309,23 +339,28 @@ export default function CartPage() {
                     marginBottom: "24px",
                   }}
                 >
-                  <span style={{ fontSize: "16px", fontWeight: "600", color: "#1d1d1d" }}>Total</span>
+                  <span style={{ fontSize: "16px", fontWeight: "600", color: "#1d1d1d" }}>Estimasi Total</span>
                   <span style={{ fontSize: "22px", fontWeight: "700", color: "#0b7a3b" }}>{formatRupiah(total)}</span>
                 </div>
 
+                <p style={{ fontSize: "12px", color: priceSyncFailed ? "#b45309" : "#999999", margin: "-12px 0 16px 0" }}>
+                  {priceSyncFailed
+                    ? "Harga terbaru belum bisa dimuat. Harga final dicek ulang saat checkout."
+                    : "Harga bisa turun otomatis mendekati batas ambil. Harga final dicek ulang saat checkout."}
+                </p>
                 <button
                   onClick={handleCheckout}
-                  disabled={isProcessing || items.length === 0}
+                  disabled={isProcessing || !checkoutItem}
                   style={{
                     width: "100%",
                     height: "48px",
-                    background: isProcessing || items.length === 0 ? "#e8e8e8" : "#0b7a3b",
-                    color: isProcessing || items.length === 0 ? "#999999" : "white",
+                    background: isProcessing || !checkoutItem ? "#e8e8e8" : "#0b7a3b",
+                    color: isProcessing || !checkoutItem ? "#999999" : "white",
                     border: "none",
                     borderRadius: "16px",
                     fontSize: "14px",
                     fontWeight: "600",
-                    cursor: isProcessing || items.length === 0 ? "not-allowed" : "pointer",
+                    cursor: isProcessing || !checkoutItem ? "not-allowed" : "pointer",
                     transition: "all 0.2s",
                   }}
                 >
@@ -346,7 +381,7 @@ export default function CartPage() {
                     }}
                   >
                     <strong style={{ display: "block", marginBottom: "4px" }}>Info Checkout</strong>
-                    Checkout diproses per item (1 order = 1 produk). Item pertama akan diproses saat Anda klik
+                    Checkout diproses per item (1 order = 1 produk). Item pertama yang masih tersedia akan diproses saat Anda klik
                     &quot;Checkout Sekarang&quot;, item lainnya tetap ada di keranjang untuk checkout berikutnya.
                   </div>
                 )}

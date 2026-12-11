@@ -2,13 +2,16 @@
  * Modul keranjang belanja murni (tanpa React).
  * Semua fungsi pure, tidak ada side effect kecuali persist ke localStorage.
  *
- * Item minimal: { id, name, photo_url, rescue_price, stock, qty }
+ * Item minimal: { id, name, photo_url, rescue_price, unit_price, stock, qty }
+ * unit_price = snapshot harga tampil saat ditambahkan (bisa basi); syncCartPrices memperbaruinya.
+ * Item lama tanpa unit_price tetap terbaca lewat unitPrice() -> rescue_price.
  *
  * NOTE: Data keranjang disimpan per-akun menggunakan namespace otomatis dari userStorage.
  * Setiap user punya keranjang sendiri; guest punya keranjang terpisah.
  */
 
 import { readUserData, writeUserData, migrateOldData } from "./userStorage.js";
+import { unitPrice } from "./pricing.js";
 
 const STORAGE_KEY = "saveplate_cart";
 
@@ -33,6 +36,7 @@ export function addItem(items, product, qty) {
     name: product.name,
     photo_url: product.photo_url,
     rescue_price: product.rescue_price,
+    unit_price: unitPrice(product),
     stock: product.stock,
     qty: clampedQty,
   };
@@ -59,10 +63,41 @@ export function updateQty(items, productId, qty) {
 }
 
 /**
- * Hitung subtotal (rescue_price × qty untuk semua item).
+ * Hitung subtotal (harga satuan × qty; item unavailable tidak dihitung).
  */
 export function computeSubtotal(items) {
-  return items.reduce((sum, item) => sum + item.rescue_price * item.qty, 0);
+  return items.reduce((sum, item) => sum + (item.unavailable ? 0 : unitPrice(item) * item.qty), 0);
+}
+
+/**
+ * Estimasi service fee keranjang: backend membuat 1 order per produk dan membulatkan fee per order
+ * (CalculateServiceFee), jadi fee = jumlah fee per item, bukan 5% dari subtotal gabungan.
+ */
+export function computeCartServiceFee(items) {
+  return items.reduce((sum, item) => sum + (item.unavailable ? 0 : computeServiceFee(unitPrice(item) * item.qty)), 0);
+}
+
+/**
+ * Perbarui harga & stok item dari daftar marketplace terbaru (daftar LENGKAP).
+ * Produk yang tidak ada lagi atau stok habis -> unavailable: true.
+ * Harga berbeda dari snapshot -> prev_unit_price berisi harga lama.
+ */
+export function syncCartPrices(items, products) {
+  const byId = new Map((products || []).map((p) => [String(p.id), p]));
+  return items.map((item) => {
+    const product = byId.get(String(item.id));
+    if (!product || !(Number(product.stock) > 0)) return { ...item, unavailable: true, prev_unit_price: undefined };
+    const oldPrice = unitPrice(item);
+    const newPrice = unitPrice(product);
+    return {
+      ...item,
+      unit_price: newPrice,
+      stock: Number(product.stock),
+      qty: Math.max(1, Math.min(item.qty, Number(product.stock))),
+      unavailable: false,
+      prev_unit_price: oldPrice !== newPrice ? oldPrice : undefined,
+    };
+  });
 }
 
 /**
@@ -76,9 +111,7 @@ export function computeServiceFee(subtotal) {
  * Hitung total (subtotal + service fee).
  */
 export function computeTotal(items) {
-  const subtotal = computeSubtotal(items);
-  const serviceFee = computeServiceFee(subtotal);
-  return subtotal + serviceFee;
+  return computeSubtotal(items) + computeCartServiceFee(items);
 }
 
 /**

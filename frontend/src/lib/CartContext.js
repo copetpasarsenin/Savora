@@ -7,8 +7,8 @@ import {
   updateQty as updateQtyPure,
   clearCart as clearCartPure,
   computeSubtotal,
-  computeServiceFee,
-  computeTotal,
+  computeCartServiceFee,
+  syncCartPrices,
   loadCart,
   saveCart,
 } from "./cart";
@@ -51,13 +51,18 @@ export function CartProvider({ children }) {
     setItems((current) => updateQtyPure(current, productId, qty));
   };
 
+  // Harga snapshot bisa basi (harga dinamis F7): perbarui dari daftar marketplace lengkap.
+  const syncPrices = (products) => {
+    setItems((current) => syncCartPrices(current, products));
+  };
+
   const clearCart = () => {
     setItems(clearCartPure());
   };
 
   const count = items.reduce((sum, item) => sum + item.qty, 0);
   const subtotal = computeSubtotal(items);
-  const serviceFee = computeServiceFee(subtotal);
+  const serviceFee = computeCartServiceFee(items);
   const total = subtotal + serviceFee;
 
   return (
@@ -69,6 +74,8 @@ export function CartProvider({ children }) {
         removeItem,
         updateQty,
         clearCart,
+        syncPrices,
+        isHydrated,
         subtotal,
         serviceFee,
         total,
