@@ -111,19 +111,43 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	}
 
 	response, err := services.CreateOrder(db, customerID, req, h.xenditService)
-	if errors.Is(err, services.ErrPickupDeadlinePassed) {
-		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
-			"error": err.Error(),
-			"code":  "PICKUP_DEADLINE_PASSED",
-		})
-	}
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return createOrderError(c, err)
 	}
 
 	return c.Status(201).JSON(response)
+}
+
+// createOrderErrors: error CreateOrder yang diketahui -> status HTTP + code. Selain ini 500.
+var createOrderErrors = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{services.ErrProductNotFound, fiber.StatusNotFound, "PRODUCT_NOT_FOUND"},
+	{services.ErrProductInactive, fiber.StatusConflict, "PRODUCT_INACTIVE"},
+	{services.ErrProductExpired, fiber.StatusConflict, "PRODUCT_EXPIRED"},
+	{services.ErrPickupDeadlinePassed, fiber.StatusConflict, "PICKUP_DEADLINE_PASSED"},
+	{services.ErrInsufficientStock, fiber.StatusConflict, "INSUFFICIENT_STOCK"},
+	{services.ErrProductWeightInvalid, fiber.StatusConflict, "PRODUCT_WEIGHT_INVALID"},
+	{services.ErrProductUnsafe, fiber.StatusConflict, "PRODUCT_UNSAFE"},
+	{services.ErrPaymentInitFailed, fiber.StatusBadGateway, "PAYMENT_INIT_FAILED"},
+}
+
+func createOrderError(c *fiber.Ctx, err error) error {
+	var pc *services.PriceChangedError
+	if errors.As(err, &pc) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": err.Error(), "code": "PRICE_CHANGED",
+			"unit_price": pc.UnitPrice, "expected_unit_price": pc.ExpectedUnitPrice,
+		})
+	}
+	for _, e := range createOrderErrors {
+		if errors.Is(err, e.err) {
+			return c.Status(e.status).JSON(fiber.Map{"error": err.Error(), "code": e.code})
+		}
+	}
+	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 }
 
 // GetOrders - GET /orders (list order by role)
