@@ -174,27 +174,15 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 		eppHat := (float64(s.OPosS) + float64(cfg.ME*priors.MuEPP)) / (float64(s.OS) + cfg.ME)
 		sRep := float64(cfg.Rho*sRat) + float64((1.0-cfg.Rho)*eppHat)
 
-		// Module 3: stock-and-time-aware urgency & discount (Eqs. 7-8)
-		hC, ok := priors.HCat[p.Category]
-		if !ok {
-			return nil, audit, "", fmt.Errorf("acmfr: no H_cat for category %q", p.Category)
+		// Module 3: stock-and-time-aware urgency & discount (Eqs. 7-8), satu sumber dengan harga checkout
+		price, err := PriceFor(*p, ctx.TNow, priors, cfg, mode, "")
+		if err != nil {
+			return nil, audit, "", err
 		}
-		deltaT := p.TDeadline - ctx.TNow
-		uTime := 1.0 - math.Pow(math.Min(1.0, deltaT/hC), cfg.GammaT)
-		var uStock float64
-		if p.Q0 > 0 {
-			uStock = math.Min(1.0, float64(p.Q)/float64(p.Q0))
-		} else {
-			qBar, ok := priors.QBarCat[p.Category]
-			if !ok {
-				return nil, audit, "", fmt.Errorf("acmfr: no q_bar_cat for category %q", p.Category)
-			}
-			uStock = 1.0 - math.Exp(-float64(p.Q)/qBar)
+		if p.Q0 <= 0 {
 			flags = append(flags, "ESTIMATED_STOCK_RATIO")
 		}
-		sUrg := uTime * (cfg.Eta + float64((1.0-cfg.Eta)*uStock))
-		disc := discountSchedule(sUrg, mode, cfg)
-		pCurr := math.Max(p.PMin, p.POrig-float64((p.POrig-p.PMin)*disc))
+		sUrg := price.SUrg
 
 		// Layer 2 fusion: weighted harmonic mean (Eq. 9) or linear (B-WSUM ablation)
 		var sBase float64
@@ -221,8 +209,8 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 		scored = append(scored, RankedItem{
 			ProductID: p.ProductID, SellerID: p.SellerID,
 			SFinal: sFinal, SBase: sBase, SRep: sRep, SUrg: sUrg, SProx: c.sProx, SPref: sPref,
-			RHatI: rHatI, EPPHatS: eppHat, PCurr: pCurr,
-			UrgencyLevel: classifyUrgency(sUrg, cfg),
+			RHatI: rHatI, EPPHatS: eppHat, PCurr: price.PCurrRaw, UnitPrice: price.UnitPrice,
+			UrgencyLevel: price.Tier,
 			ReviewFlag:   reviewFlag(p.VI, s.VS, cfg.ThetaP),
 			DUs:          c.dUs,
 			StatusFlags:  flags,

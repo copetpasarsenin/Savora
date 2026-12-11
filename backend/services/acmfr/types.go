@@ -71,6 +71,7 @@ type RankedItem struct {
 	RHatI        float64  `json:"R_hat_i"`
 	EPPHatS      float64  `json:"EPP_hat_s"`
 	PCurr        float64  `json:"P_curr"`
+	UnitPrice    float64  `json:"unit_price"` // harga tagih Savora dari P_curr (bukan bagian rank_query)
 	UrgencyLevel string   `json:"urgency_level"`
 	ReviewFlag   string   `json:"review_flag"`
 	DUs          float64  `json:"d_us"`
