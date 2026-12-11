@@ -7,6 +7,15 @@
 # Kompatibel bash 3.2 (bawaan macOS).
 set -euo pipefail
 
+# Job `&` dari shell non-interaktif mewarisi SIGINT yang di-ignore dan bash tidak bisa men-trap-nya: pulihkan lalu exec ulang.
+if [ -z "${SAVORA_INT_RESET:-}" ]; then
+  if command -v perl >/dev/null 2>&1; then
+    SAVORA_INT_RESET=1 exec perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$BASH" "$0" "$@"
+  fi
+  echo "⚠️ perl tidak ada: SIGINT dari job background mungkin diabaikan; pakai kill -TERM." >&2
+fi
+unset SAVORA_INT_RESET  # jangan diwariskan ke backend/frontend
+
 DB_CONTAINER=savora-local-db
 DB_HOSTPORT=127.0.0.1:5433
 DB_NAME=savora
@@ -134,7 +143,10 @@ echo
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/savora-run.XXXXXX")"
 BACK_PID="" FRONT_PID="" TAIL_PID=""
 cleanup() {
-  trap - INT TERM EXIT
+  trap - EXIT
+  # Terminal bisa sudah tertutup: echo yang gagal (atau sinyal susulan) tidak boleh memotong cleanup.
+  trap '' HUP INT TERM PIPE
+  set +e
   exec 2>/dev/null  # sembunyikan pesan "Terminated" dari job control
   echo; echo "▶ Menghentikan backend & frontend…"
   # Tiap job punya process group sendiri (set -m), jadi anak-cucu (next dev, worker) ikut berhenti.
@@ -148,7 +160,7 @@ cleanup() {
   echo "✅ Berhenti."
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM  # exit memicu cleanup lewat trap EXIT
 
 echo "▶ Build backend…"
 (cd "$SAVORA/backend" && go build -o "$TMP/savora-backend" .)
