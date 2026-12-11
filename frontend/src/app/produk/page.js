@@ -199,8 +199,8 @@ export default function ProdukPage() {
       setValidationErrors([]);
       setExpiryExtensionWarning(null);
     } catch (error) {
-      if (isMinPriceServerError(error, productData)) {
-        // 422 dengan dynamic_pricing_enabled: true -> pesan server di bawah field min_price.
+      if (isMinPriceServerError(error)) {
+        // 422 INVALID_MIN_PRICE -> pesan server di bawah field min_price.
         setMinPriceFieldError(error.message);
         return;
       }

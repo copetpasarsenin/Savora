@@ -78,12 +78,13 @@ test("minPriceError enforces 0 < min_price <= rescue_price", () => {
   assert.match(minPriceError(12000, 10000), /melebihi harga rescue/);
 });
 
-test("isMinPriceServerError: 422 + dynamic_pricing_enabled true -> field min_price, else general error", () => {
-  const e422 = Object.assign(new Error("x"), { status: 422 });
-  assert.equal(isMinPriceServerError(e422, { dynamic_pricing_enabled: true }), true);
-  assert.equal(isMinPriceServerError(e422, { dynamic_pricing_enabled: false }), false);
-  assert.equal(isMinPriceServerError(e422, {}), false);
-  assert.equal(isMinPriceServerError(Object.assign(new Error("x"), { status: 400 }), { dynamic_pricing_enabled: true }), false);
+test("isMinPriceServerError: hanya code INVALID_MIN_PRICE -> field min_price, 422 lain error umum", () => {
+  const err = (status, code) => Object.assign(new Error("x"), { status, code });
+  assert.equal(isMinPriceServerError(err(422, "INVALID_MIN_PRICE")), true);
+  assert.equal(isMinPriceServerError(err(422, "PRODUCT_WEIGHT_INVALID")), false);
+  assert.equal(isMinPriceServerError(err(422, "PRODUCT_STOCK_NEGATIVE")), false);
+  assert.equal(isMinPriceServerError(err(422, undefined)), false);
+  assert.equal(isMinPriceServerError(null), false);
 });
 
 import { dynamicPricingFields } from "../src/lib/pricing.js";

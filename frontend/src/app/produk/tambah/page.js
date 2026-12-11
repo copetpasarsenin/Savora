@@ -2286,8 +2286,8 @@ export default function App() {
       setPublished(true);
     } catch (error) {
       console.error("❌ Error saat publish produk:", error);
-      if (isMinPriceServerError(error, payload)) {
-        // 422 dengan dynamic_pricing_enabled: true -> pesan server di bawah field min_price (langkah 1).
+      if (isMinPriceServerError(error)) {
+        // 422 INVALID_MIN_PRICE -> pesan server di bawah field min_price (langkah 1).
         setForm((prev) => ({ ...prev, minPriceServerError: error.message }));
         setStep(1);
         return;

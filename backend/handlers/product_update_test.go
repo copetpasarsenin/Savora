@@ -141,3 +141,51 @@ func TestUpdateProductZeroValuesDB(t *testing.T) {
 		}
 	})
 }
+
+func assert422Code(t *testing.T, code int, resp map[string]any, want error, wantCode string) {
+	t.Helper()
+	if code != 422 || resp["code"] != wantCode || resp["error"] != want.Error() {
+		t.Errorf("got %d %v, want 422 code=%s error=%q", code, resp, wantCode, want)
+	}
+}
+
+// Setiap 422 create punya code stabil; pesan tidak berubah. Validasi jalan sebelum akses DB.
+func TestCreateProduct422Codes(t *testing.T) {
+	app := productApp(1)
+	for _, c := range []struct {
+		body string
+		err  error
+		code string
+	}{
+		{`{"name":" ","stock":1,"weight_per_portion":100}`, errProductNameRequired, "PRODUCT_NAME_REQUIRED"},
+		{`{"name":"x","stock":-1,"weight_per_portion":100}`, errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
+		{`{"name":"x","stock":1,"weight_per_portion":0}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
+		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "INVALID_MIN_PRICE"},
+	} {
+		code, resp := sendJSON(t, app, "POST", "/products", c.body)
+		assert422Code(t, code, resp, c.err, c.code)
+	}
+}
+
+func TestUpdateProduct422CodesDB(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mod  func(*models.Product)
+		body string
+		err  error
+		code string
+	}{
+		{"berat dikirim 0", nil, `{"weight_per_portion":0}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
+		{"berat tersimpan 0", func(p *models.Product) { p.WeightPerPortion = 0 }, `{"stock":5}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
+		{"stok negatif", nil, `{"stock":-1}`, errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
+		{"min_price 0 + flag true", nil, `{"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "INVALID_MIN_PRICE"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before, code, resp, got := putFixture(t, c.mod, c.body)
+			assert422Code(t, code, resp, c.err, c.code)
+			if got.Stock != before.Stock || got.MinPrice != before.MinPrice || got.WeightPerPortion != before.WeightPerPortion {
+				t.Errorf("422 tapi produk berubah: %+v", got)
+			}
+		})
+	}
+}

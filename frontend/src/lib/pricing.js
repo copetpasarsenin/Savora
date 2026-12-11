@@ -44,9 +44,9 @@ export function minPriceError(minPrice, rescuePrice) {
   return null;
 }
 
-/** 422 milik field min_price hanya bila payload mengirim dynamic_pricing_enabled: true (backend tanpa code). */
-export function isMinPriceServerError(err, payload) {
-  return err?.status === 422 && payload?.dynamic_pricing_enabled === true;
+/** Error server milik field min_price: code INVALID_MIN_PRICE (422 lain, mis. berat/stok, = error umum). */
+export function isMinPriceServerError(err) {
+  return err?.code === "INVALID_MIN_PRICE";
 }
 
 /**
