@@ -39,6 +39,10 @@ Buka <http://localhost:3000/marketplace>. **Ctrl-C** menghentikan backend dan fr
 | `--seed` | pasang data demo AC-MFR (`seed-local.sh`) sebelum start |
 | `--restore <file.dump>` | minta konfirmasi y/N, lalu drop+create DB `savora` lokal, `pg_restore`, kedua migrasi F3a, cek kolom `products.initial_stock`, lalu start seperti biasa |
 
+Setiap start, `run-local.sh` juga menjalankan `f7_dynamic_pricing_up.sql` (idempoten, sesudah F3a): kolom
+`products.dynamic_pricing_enabled` dan snapshot harga di `orders`. Harga dinamis aktif secara default; matikan
+dengan `DYNAMIC_PRICING=off scripts/dev/run-local.sh` (variabel ini diteruskan ke backend).
+
 Karena override diizinkan, satu request bisa memaksa ranker dengan `?ranker=legacy` atau `?ranker=acmfr`.
 Contoh:
 
@@ -95,6 +99,10 @@ docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f 
 
 ```bash
 docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/f3a_move_admin_products_up.sql
+```
+
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/f7_dynamic_pricing_up.sql
 ```
 
 Cek hasilnya (harus mencetak `initial_stock`):

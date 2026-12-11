@@ -5,18 +5,22 @@ import (
 )
 
 type Order struct {
-	ID                       uint       `gorm:"primaryKey" json:"id"`
-	ProductID                uint       `json:"product_id" gorm:"index:idx_orders_product_status"`
-	CustomerID               uint       `json:"customer_id" gorm:"index:idx_orders_customer_status"`
-	Quantity                 int        `json:"quantity"`       // jumlah item
-	Subtotal                 float64    `json:"subtotal"`       // rescue_price × quantity
-	ServiceFee               float64    `json:"service_fee"`    // 5% × subtotal
-	TotalPrice               float64    `json:"total_price"`    // subtotal + service_fee
-	PaymentMethod            string     `json:"payment_method"` // XENDIT_SANDBOX
-	PaymentStatus            string     `json:"payment_status"` // UNPAID, PENDING, PAID, FAILED, EXPIRED
-	PickupCode               *string    `json:"pickup_code,omitempty" gorm:"uniqueIndex;size:10"`
-	ReservedUntil            time.Time  `json:"reserved_until"`                                                                 // batas waktu bayar
-	PickupDeadline           *time.Time `json:"pickup_deadline,omitempty"`                                                      // batas ambil setelah Paid
+	ID             uint       `gorm:"primaryKey" json:"id"`
+	ProductID      uint       `json:"product_id" gorm:"index:idx_orders_product_status"`
+	CustomerID     uint       `json:"customer_id" gorm:"index:idx_orders_customer_status"`
+	Quantity       int        `json:"quantity"`       // jumlah item
+	Subtotal       float64    `json:"subtotal"`       // unit_price × quantity (sebelum F7: rescue_price × quantity)
+	ServiceFee     float64    `json:"service_fee"`    // 5% × subtotal
+	TotalPrice     float64    `json:"total_price"`    // subtotal + service_fee
+	PaymentMethod  string     `json:"payment_method"` // XENDIT_SANDBOX
+	PaymentStatus  string     `json:"payment_status"` // UNPAID, PENDING, PAID, FAILED, EXPIRED
+	PickupCode     *string    `json:"pickup_code,omitempty" gorm:"uniqueIndex;size:10"`
+	ReservedUntil  time.Time  `json:"reserved_until"`            // batas waktu bayar
+	PickupDeadline *time.Time `json:"pickup_deadline,omitempty"` // batas ambil setelah Paid
+	// Snapshot harga F7 saat order dibuat; NULL = order sebelum F7.
+	UnitPrice                *float64   `gorm:"type:numeric" json:"unit_price,omitempty"`
+	PriceTier                *string    `gorm:"type:text" json:"price_tier,omitempty"` // Normal | Moderate | High Urgency
+	SUrg                     *float64   `gorm:"column:s_urg;type:double precision" json:"s_urg,omitempty"`
 	WeightPerPortionSnapshot float64    `json:"weight_per_portion_snapshot"`                                                    // wi = wP(i)(t_order) — snapshot berat saat order dibuat
 	Status                   string     `json:"status" gorm:"index:idx_orders_customer_status;index:idx_orders_product_status"` // CREATED, PAYMENT_PENDING, PAID, PAYMENT_FAILED, READY_FOR_PICKUP, COMPLETED, NO_SHOW, CANCELLED, EXPIRED, HELP_REQUESTED
 	CancelReason             string     `json:"cancel_reason,omitempty"`

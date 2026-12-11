@@ -7,19 +7,41 @@ set -euo pipefail
 CONTAINER="${CONTAINER:-savora-local-db}"
 PORT="${PORT:-5433}"
 SCRATCH=savora_gotest
+MIGDB=savora_gotest_mig
 cd "$(dirname "$0")/.."
 
-psql_c() { docker exec -i "$CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
+psql_c() { docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
+migrate() { psql_c -d "$1" -f - <"migrations/$2"; }
+copy_schema() {
+  psql_c -d "$1" -c "DROP SCHEMA public CASCADE"
+  docker exec "$CONTAINER" pg_dump -U postgres -d savora --schema-only -n public --no-owner --no-acl \
+    | psql_c -d "$1" >/dev/null
+}
+f7_cols() {
+  psql_c -d "$1" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND (
+    (table_name='products' AND column_name='dynamic_pricing_enabled' AND is_nullable='NO' AND column_default='true') OR
+    (table_name='orders' AND column_name IN ('unit_price','price_tier','s_urg') AND is_nullable='YES'))"
+}
 
 psql_c -c "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" -c "CREATE DATABASE $SCRATCH"
-trap 'psql_c -c "DROP DATABASE IF EXISTS '"$SCRATCH"' WITH (FORCE)" && echo "DB $SCRATCH di-drop."' EXIT
+trap 'psql_c -c "DROP DATABASE IF EXISTS '"$SCRATCH"' WITH (FORCE)" -c "DROP DATABASE IF EXISTS '"$MIGDB"' WITH (FORCE)" && echo "DB $SCRATCH & $MIGDB di-drop."' EXIT
 
 # Skema public (tanpa data) dari DB lokal savora, supaya FK/constraint sama seperti produksi.
 if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; then
-  psql_c -d "$SCRATCH" -c "DROP SCHEMA public CASCADE"
-  docker exec "$CONTAINER" pg_dump -U postgres -d savora --schema-only -n public --no-owner --no-acl \
-    | psql_c -d "$SCRATCH" >/dev/null
-  echo "Skema public disalin dari DB lokal savora."
+  copy_schema "$SCRATCH"
+  migrate "$SCRATCH" f7_dynamic_pricing_up.sql # sesudah F3a (sudah ada di skema savora); idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7."
+
+  # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
+  psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
+  copy_schema "$MIGDB"
+  got=""
+  for step in down up up down up; do
+    migrate "$MIGDB" "f7_dynamic_pricing_$step.sql"
+    got="$got $step=$(f7_cols "$MIGDB")"
+  done
+  [ "$got" = " down=0 up=4 up=4 down=0 up=4" ] || { echo "Migrasi F7 tidak bersih:$got"; exit 1; }
+  echo "Migrasi F7 bersih:$got"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi
@@ -30,7 +52,7 @@ export PGPASSWORD
 
 set +e
 env -u DATABASE_URL -u DB_HOST -u DB_PORT -u DB_USER -u DB_PASSWORD -u DB_NAME -u DB_SSLMODE \
-  -u RUN_LIVE_LLM_SMOKE \
+  -u RUN_LIVE_LLM_SMOKE -u DYNAMIC_PRICING \
   TEST_DATABASE_URL="postgres://postgres@127.0.0.1:${PORT}/${SCRATCH}?sslmode=disable" \
   go test ./... -count=1 "$@"
 rc=$?

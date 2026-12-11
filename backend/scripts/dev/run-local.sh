@@ -2,6 +2,7 @@
 # Jalankan Savora lokal (backend + frontend) terhadap container Postgres savora-local-db.
 #   scripts/dev/run-local.sh [--legacy|--shadow] [--seed] [--restore <file.dump>]
 # --restore: drop+create DB lokal, pg_restore, migrasi F3a, lalu start seperti biasa (minta konfirmasi).
+# Migrasi F7 (idempoten) dijalankan tiap start, sesudah F3a.
 # Backend dijalankan dari folder sementara di luar repo, jadi backend/.env (Supabase) tidak pernah termuat.
 # Kompatibel bash 3.2 (bawaan macOS).
 set -euo pipefail
@@ -92,6 +93,11 @@ if [ -n "$restore" ]; then
   echo "✅ Restore + migrasi F3a selesai (products.initial_stock ada)."
 fi
 
+# Migrasi F7 tiap start (idempoten), selalu sesudah F3a: DB lokal lama belum tentu punya kolomnya.
+echo "▶ Migrasi f7_dynamic_pricing_up.sql"
+docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
+  psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/f7_dynamic_pricing_up.sql"
+
 # 5. Seed opsional
 if [ "$seed" = 1 ]; then
   echo "▶ Memasang data demo AC-MFR…"
@@ -146,7 +152,7 @@ set -m  # tiap job background dapat process group sendiri
 (
   cd "$TMP"
   for v in $(compgen -e); do
-    case "$v" in PATH|HOME|TZ|LLM_API_KEY|LLM_BASE_URL|LLM_MODEL) ;; *) unset "$v" 2>/dev/null || true ;; esac
+    case "$v" in PATH|HOME|TZ|LLM_API_KEY|LLM_BASE_URL|LLM_MODEL|DYNAMIC_PRICING) ;; *) unset "$v" 2>/dev/null || true ;; esac
   done
   export DATABASE_URL JWT_SECRET="$(cat "$SECRET_FILE")" TZ="${TZ:-Asia/Jakarta}" \
     DB_HOST= DB_PORT= DB_USER= DB_PASSWORD= DB_NAME= DB_SSLMODE= \
