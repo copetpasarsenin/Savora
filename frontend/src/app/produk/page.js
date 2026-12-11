@@ -11,7 +11,7 @@ import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
 import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct } from "@/lib/products";
 import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
-import { PRODUCT_TAGS } from "@/lib/constants";
+import { PRODUCT_TAGS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
 import { minPriceError, isMinPriceServerError, dynamicPricingFields } from "@/lib/pricing";
 
 export default function ProdukPage() {
@@ -815,7 +815,7 @@ export default function ProdukPage() {
                           onChange={(e) => setNewProduct({...newProduct, pickup_deadline: e.target.value})}
                           style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB' }}
                         />
-                        <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 0' }}>Default sama dengan waktu kedaluwarsa.</p>
+                        <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 0' }}>Default sama dengan waktu kedaluwarsa. {PICKUP_DEADLINE_HELP}</p>
                       </div>
                       <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
                         <legend style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Tag Produk</legend>

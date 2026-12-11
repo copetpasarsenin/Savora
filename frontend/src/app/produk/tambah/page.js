@@ -4,7 +4,7 @@ import { useState, useRef } from "react";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
-import { PRODUCT_TAGS } from "@/lib/constants";
+import { PRODUCT_TAGS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
 import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
 import { minPriceError, isMinPriceServerError } from "@/lib/pricing";
 import {
@@ -1148,7 +1148,7 @@ function Step1Form({
                 placeholder="2026-07-23T18:00"
               />
             </FormField>
-            <FormField label="Batas Ambil" hint="Batas terakhir pembeli mengambil pesanan. Default sama dengan waktu kedaluwarsa, tidak boleh melewatinya.">
+            <FormField label="Batas Ambil" hint={`Batas terakhir pembeli mengambil pesanan. Default sama dengan waktu kedaluwarsa, tidak boleh melewatinya. ${PICKUP_DEADLINE_HELP}`}>
               <Input
                 value={form.pickupDeadline}
                 onChange={(v) => set("pickupDeadline", v)}
