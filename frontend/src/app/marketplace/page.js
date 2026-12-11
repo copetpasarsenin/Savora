@@ -699,6 +699,7 @@ function MarketplaceContent() {
                   </Link>
                   <button
                     className="beranda-product-cart"
+                    disabled={timer.ended}
                     onClick={(e) => {
                       e.preventDefault();
                       window.location.href = `/marketplace/${product.id}`;
@@ -891,6 +892,7 @@ function MarketplaceContent() {
                   {isWaspada && <WaspadaBadge />}
                   <button
                     className="beranda-product-cart"
+                    disabled={timer.ended}
                     onClick={(e) => {
                       e.preventDefault();
                       window.location.href = `/marketplace/${product.id}`;

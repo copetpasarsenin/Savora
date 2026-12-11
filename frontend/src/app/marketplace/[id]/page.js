@@ -296,15 +296,17 @@ export default function ProductDetailPage() {
       ? { bg: "#fef3c7", color: "#d97706" }
       : { bg: "#eaf8ec", color: "#0b7a3b" };
 
-  // Timer Rescue Cerdas menggunakan remainingSeconds dari Food Score (sumber yang sama dengan badge timer di list)
-  const time = rescueTimeParts(remainingSeconds);
+  // Timer Rescue Cerdas & "Ambil sebelum": sama dengan kartu grid (pickup_deadline, fallback expires_at).
+  // Skor FRS & status expired tetap dari expires_at (remainingSeconds).
+  const pickupTimer = cardTimer(product, now);
+  const buyClosed = expired || pickupTimer.ended;
+  const time = rescueTimeParts(pickupTimer.seconds);
   const countdownHours = String(time.hours).padStart(2, '0');
   const countdownMinutes = String(time.minutes).padStart(2, '0');
   const countdownSeconds = String(time.seconds).padStart(2, '0');
   // Progress bar menunjukkan proporsi waktu tersisa (asumsi window 4 jam untuk produk fresh)
-  const progressPercent = Math.min(100, Math.max(0, (remainingSeconds / 14400) * 100));
-  // Deadline dinamis berdasarkan remainingSeconds
-  const deadlineTime = new Date(now + remainingSeconds * 1000);
+  const progressPercent = Math.min(100, Math.max(0, (pickupTimer.seconds / 14400) * 100));
+  const deadlineTime = new Date(now + pickupTimer.seconds * 1000);
   const deadlineHour = String(deadlineTime.getHours()).padStart(2, '0');
   const deadlineMinute = String(deadlineTime.getMinutes()).padStart(2, '0');
   const totalPrice = computeCheckoutPricing(product.rescue_price, quantity).total;
@@ -490,18 +492,18 @@ export default function ProductDetailPage() {
               </div>
             </div>
 
-            {/* Primary CTA - disabled jika expired */}
-            <button onClick={reserveProduct} disabled={expired} style={{ width: '100%', height: '48px', background: expired ? '#e8e8e8' : '#0b7a3b', color: expired ? '#999999' : 'white', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: expired ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-              {expired ? 'Rescue Berakhir' : `Selamatkan Sekarang · ${formatRupiah(totalPrice)}`}
+            {/* Primary CTA - nonaktif jika expired atau batas ambil lewat */}
+            <button onClick={reserveProduct} disabled={buyClosed} style={{ width: '100%', height: '48px', background: buyClosed ? '#e8e8e8' : '#0b7a3b', color: buyClosed ? '#999999' : 'white', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: buyClosed ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+              {buyClosed ? 'Rescue Berakhir' : `Selamatkan Sekarang · ${formatRupiah(totalPrice)}`}
             </button>
 
             {/* Secondary CTA */}
             <button
               onClick={handleAddToCart}
-              disabled={!canAddMore || expired}
-              style={{ width: '100%', height: '48px', background: (!canAddMore || expired) ? '#e8e8e8' : '#eaf8ec', color: (!canAddMore || expired) ? '#999999' : '#0b7a3b', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: (!canAddMore || expired) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              disabled={!canAddMore || buyClosed}
+              style={{ width: '100%', height: '48px', background: (!canAddMore || buyClosed) ? '#e8e8e8' : '#eaf8ec', color: (!canAddMore || buyClosed) ? '#999999' : '#0b7a3b', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: (!canAddMore || buyClosed) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
             >
-              <ShoppingCart size={16} color={(!canAddMore || expired) ? '#999999' : '#0b7a3b'} />
+              <ShoppingCart size={16} color={(!canAddMore || buyClosed) ? '#999999' : '#0b7a3b'} />
               {!canAddMore ? `Stok di Keranjang (${qtyInCart}/${product.stock})` : 'Tambah ke Keranjang'}
             </button>
           </div>

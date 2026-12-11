@@ -95,6 +95,8 @@ export function cardTimer(product, now) {
   return {
     seconds: Number.isFinite(targetMs) ? Math.max(0, Math.floor((targetMs - now) / 1000)) : 0,
     label: isPickup ? "Batas ambil" : "Kedaluwarsa",
+    // Timer habis -> tombol beli nonaktif. Produk tanpa timestamp tidak pernah dianggap habis di sini.
+    ended: Number.isFinite(targetMs) && targetMs <= now,
   };
 }
 

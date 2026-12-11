@@ -337,6 +337,7 @@ export default function BerandaPage() {
                     </Link>
                     <button
                       className="beranda-product-cart"
+                      disabled={timer.ended}
                       onClick={(e) => {
                         e.preventDefault();
                         window.location.href = `/marketplace/${product.id}`;

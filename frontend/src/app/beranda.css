@@ -1651,9 +1651,14 @@
   z-index: 10;
 }
 
-.beranda-product-cart:hover {
+.beranda-product-cart:hover:not(:disabled) {
   background: #0a6d3d;
   transform: scale(1.05);
+}
+
+.beranda-product-cart:disabled {
+  background: #d1d5db;
+  cursor: not-allowed;
 }
 
 /* Restaurants */

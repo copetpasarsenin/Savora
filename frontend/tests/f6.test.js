@@ -74,10 +74,13 @@ test("acmfrChipLabel: cold start = prioritas penyelamatan, warm/active = disesua
 test("cardTimer: hitung ke pickup_deadline, fallback expires_at", () => {
   const now = Date.parse("2026-12-11T10:00:00Z");
   const withPickup = normalizeMarketplaceProduct({ id: 1, expires_at: "2026-12-11T14:00:00Z", pickup_deadline: "2026-12-11T12:00:00Z" });
-  assert.deepEqual(cardTimer(withPickup, now), { seconds: 7200, label: "Batas ambil" });
+  assert.deepEqual(cardTimer(withPickup, now), { seconds: 7200, label: "Batas ambil", ended: false });
   const noPickup = normalizeMarketplaceProduct({ id: 2, expires_at: "2026-12-11T14:00:00Z" });
-  assert.deepEqual(cardTimer(noPickup, now), { seconds: 14400, label: "Kedaluwarsa" });
-  assert.equal(cardTimer(withPickup, Date.parse("2026-12-11T13:00:00Z")).seconds, 0);
+  assert.deepEqual(cardTimer(noPickup, now), { seconds: 14400, label: "Kedaluwarsa", ended: false });
+  const afterPickup = cardTimer(withPickup, Date.parse("2026-12-11T13:00:00Z"));
+  assert.equal(afterPickup.seconds, 0);
+  assert.equal(afterPickup.ended, true);
+  assert.equal(cardTimer(normalizeMarketplaceProduct({ id: 3 }), now).ended, false);
 });
 
 test("API produk/rekomendasi mati: hasil kosong bertanda error, tanpa produk tiruan", async () => {
