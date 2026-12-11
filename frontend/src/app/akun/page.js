@@ -113,7 +113,7 @@ async function fetchOrders() {
       quantity: order.quantity ?? "—",
       weight_per_portion_snapshot: Number(order.weight_per_portion_snapshot ?? 0),
       original_price: order.product?.original_price || 0,
-      rescue_price: order.product?.rescue_price || 0,
+      rescue_price: order.unit_price ?? order.product?.rescue_price ?? 0, // harga dibayar (F7); order lama: harga produk
       subtotal: order.subtotal || 0,
       service_fee: order.service_fee || 0,
       total_price: order.total_price || 0,

@@ -21,10 +21,14 @@ import {
   User,
   ShieldCheck,
 } from "lucide-react";
-import { createOrder, normalizeOrder } from "@/lib/orders";
+import { createOrder, normalizeOrder, orderErrorMessage, ORDER_UNAVAILABLE_CODES } from "@/lib/orders";
+import { computeCheckoutPricing, unitPrice } from "@/lib/pricing";
+import { useCart } from "@/lib/CartContext";
 import { fetchMarketplaceProduct } from "@/lib/marketplace";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 import { getToken, isAuthenticated } from "@/lib/auth";
+
+const UNAVAILABLE_TEXT = "Produk ini sudah tidak tersedia (batas ambil lewat atau stok habis)";
 
 function formatRupiah(value) {
   if (!value && value !== 0) return "Rp 0";
@@ -91,18 +95,21 @@ function CountdownTimer({ targetDate }) {
   );
 }
 
-function ProductSummary({ product, quantity }) {
+// price = harga satuan yang ditampilkan; totals = angka dari respons order (sumber kebenaran) bila ada.
+function ProductSummary({ product, quantity, price, totals, snapshotPrice }) {
   if (!product) return null;
 
-  const rescuePrice = product.rescue_price ?? product.rescuePrice ?? 0;
+  const rescuePrice = price;
   const originalPrice = product.original_price ?? product.originalPrice ?? 0;
   const photoUrl = product.photo_url ?? product.photoUrl;
   const vendorName = product.vendor ?? product.businessName ?? "UMKM SavePlate";
   const pickupAddress = product.pickup_address ?? product.pickupAddress ?? "Lokasi pickup dikonfirmasi setelah order dibuat.";
 
-  const subtotal = rescuePrice * quantity;
-  const serviceFee = subtotal * 0.05;
-  const total = subtotal + serviceFee;
+  // Estimasi klien dengan pembulatan fee yang sama dengan backend (CalculateServiceFee).
+  const estimate = computeCheckoutPricing(rescuePrice, quantity);
+  const subtotal = totals?.subtotal ?? estimate.subtotal;
+  const serviceFee = totals?.serviceFee ?? estimate.serviceFee;
+  const total = totals?.total ?? estimate.total;
 
   return (
     <div style={{ background: "#ffffff", borderRadius: "18px", border: "1px solid #e5e7eb", padding: "24px", boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)" }}>
@@ -143,6 +150,11 @@ function ProductSummary({ product, quantity }) {
               </span>
             )}
           </div>
+          {snapshotPrice != null && snapshotPrice !== rescuePrice && (
+            <p style={{ fontSize: "12px", color: "#b45309", fontWeight: 600, margin: "6px 0 0 0" }}>
+              Harga berubah dari {formatRupiah(snapshotPrice)} (di keranjang) menjadi {formatRupiah(rescuePrice)}.
+            </p>
+          )}
         </div>
       </div>
 
@@ -164,6 +176,65 @@ function ProductSummary({ product, quantity }) {
           <span style={{ color: "#16a34a", fontSize: "18px" }}>{formatRupiah(total)}</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+// 409 PRICE_CHANGED: harga lama, harga baru, total baru; kirim ulang hanya setelah dikonfirmasi.
+function PriceChangedConfirm({ change, quantity, confirming, onConfirm }) {
+  const { total } = computeCheckoutPricing(change.newPrice, quantity);
+  return (
+    <div role="alert" style={{ background: "#fffbeb", borderRadius: "18px", border: "1px solid #fde68a", padding: "24px" }}>
+      <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#92400e", margin: "0 0 12px 0" }}>Harga produk berubah</h3>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "14px", color: "#374151", marginBottom: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>Harga sebelumnya</span>
+          <span style={{ textDecoration: "line-through", color: "#9ca3af" }}>{formatRupiah(change.oldPrice)}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>Harga baru per porsi</span>
+          <strong>{formatRupiah(change.newPrice)}</strong>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px dashed #fcd34d", paddingTop: "8px" }}>
+          <span>Total baru ({quantity} porsi, termasuk service fee 5%)</span>
+          <strong style={{ color: "#16a34a" }}>{formatRupiah(total)}</strong>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onConfirm}
+        disabled={confirming}
+        style={{ width: "100%", padding: "14px", background: "#16a34a", color: "white", border: "none", borderRadius: "12px", fontSize: "15px", fontWeight: "700", cursor: confirming ? "not-allowed" : "pointer", opacity: confirming ? 0.7 : 1 }}
+      >
+        {confirming ? "Memproses..." : "Setuju & Buat Pesanan"}
+      </button>
+      <Link href="/cart" style={{ display: "block", textAlign: "center", marginTop: "12px", fontSize: "13px", color: "#6b7280" }}>
+        Batal, kembali ke keranjang
+      </Link>
+    </div>
+  );
+}
+
+// Order 201 dengan harga lebih murah dari yang ditampilkan: angka dari respons, pembeli lanjut bayar sendiri.
+function OrderPriceDropped({ order, onPay }) {
+  return (
+    <div role="status" style={{ background: "#f0fdf4", borderRadius: "18px", border: "1px solid #bbf7d0", padding: "24px" }}>
+      <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#166534", margin: "0 0 8px 0" }}>
+        Harga turun menjadi {formatRupiah(order.unitPrice)}
+      </h3>
+      <p style={{ fontSize: "13px", color: "#4b5563", margin: "0 0 16px 0" }}>Pesanan sudah dibuat dengan harga yang lebih murah.</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "14px", color: "#374151", marginBottom: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><span>{formatRupiah(order.subtotal)}</span></div>
+        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Service Fee (5%)</span><span>{formatRupiah(order.serviceFee)}</span></div>
+        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "800" }}><span>Total Pembayaran</span><span style={{ color: "#16a34a" }}>{formatRupiah(order.totalPrice)}</span></div>
+      </div>
+      <button
+        type="button"
+        onClick={onPay}
+        style={{ width: "100%", padding: "14px", background: "#16a34a", color: "white", border: "none", borderRadius: "12px", fontSize: "15px", fontWeight: "700", cursor: "pointer" }}
+      >
+        Lanjut Bayar
+      </button>
     </div>
   );
 }
@@ -391,6 +462,13 @@ function CheckoutPageContent() {
   const [error, setError] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [countdownTarget] = useState(() => new Date(Date.now() + 15 * 60 * 1000));
+  const [unavailableMessage, setUnavailableMessage] = useState(null);
+  const [confirmedPrice, setConfirmedPrice] = useState(null); // harga baru yang sudah dikonfirmasi pembeli
+  const [priceChange, setPriceChange] = useState(null); // { oldPrice, newPrice, orderData } dari 409 PRICE_CHANGED
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState(null);
+  const [orderResult, setOrderResult] = useState(null); // order 201 dengan harga turun: tampilkan dulu sebelum bayar
+  const { items: cartItems } = useCart();
 
   const productId = searchParams?.get("product_id");
   const initialQty = parseInt(searchParams?.get("qty")) || 1;
@@ -411,8 +489,13 @@ function CheckoutPageContent() {
         setLoading(true);
         const data = await fetchMarketplaceProduct(productId);
         if (!active) return;
-        if (!data || !data.product) {
-          setError(data?.source === "error" ? "Gagal memuat produk" : "Produk tidak ditemukan");
+        if (data?.source === "error") {
+          setError("Gagal memuat produk");
+          return;
+        }
+        // Daftar marketplace sudah membuang produk lewat batas ambil / nonaktif; stok 0 juga tidak bisa dipesan.
+        if (!data?.product || !(Number(data.product.stock) > 0)) {
+          setUnavailableMessage(UNAVAILABLE_TEXT);
           return;
         }
         setProduct(data.product);
@@ -460,21 +543,58 @@ function CheckoutPageContent() {
     loadUserProfile();
   }, []); // Hanya run sekali saat mount
 
-  const handleCheckoutSubmit = async (orderData) => {
+  // Harga satuan yang sedang ditampilkan = harga yang dikirim sebagai expected_unit_price.
+  const shownPrice = confirmedPrice ?? (product ? unitPrice(product) : 0);
+  const cartItem = product ? cartItems.find((item) => String(item.id) === String(product.id)) : null;
+
+  const goToPayment = (order) => {
+    if (order.paymentUrl) {
+      window.location.href = order.paymentUrl; // invoice Xendit
+    } else {
+      router.push(`/orders/${order.id}/pay`); // fallback halaman payment lokal
+    }
+  };
+
+  // Tidak ada retry otomatis: PRICE_CHANGED menunggu konfirmasi pembeli.
+  const submitOrder = async (orderData, expected) => {
     try {
-      const orderResponse = await createOrder(orderData);
+      const orderResponse = await createOrder({ ...orderData, expectedUnitPrice: expected });
       const normalized = normalizeOrder(orderResponse);
       if (!normalized.id) throw new Error("Invalid order response");
-
-      // Redirect langsung ke Xendit jika ada invoice_url
-      if (normalized.paymentUrl) {
-        window.location.href = normalized.paymentUrl;
-      } else {
-        // Fallback: ke halaman payment lokal jika invoice_url tidak tersedia
-        router.push(`/orders/${normalized.id}/pay`);
+      const charged = Number(orderResponse.unit_price);
+      if (Number.isFinite(charged) && charged < expected) {
+        // Harga turun saat bayar: angka respons jadi sumber kebenaran, pembeli lanjut bayar sendiri.
+        setOrderResult({ ...normalized, unitPrice: charged, quantity: orderData.quantity });
+        return;
       }
+      goToPayment(normalized);
     } catch (err) {
-      throw err;
+      if (err.code === "PRICE_CHANGED") {
+        setPriceChange({ oldPrice: expected, newPrice: Number(err.data?.unit_price), orderData });
+        return;
+      }
+      if (ORDER_UNAVAILABLE_CODES.includes(err.code)) {
+        setUnavailableMessage(orderErrorMessage(err));
+        return;
+      }
+      throw new Error(orderErrorMessage(err));
+    }
+  };
+
+  const handleCheckoutSubmit = (orderData) => submitOrder(orderData, shownPrice);
+
+  const handleConfirmNewPrice = async () => {
+    const { newPrice, orderData } = priceChange;
+    setConfirming(true);
+    setConfirmError(null);
+    setConfirmedPrice(newPrice);
+    setPriceChange(null);
+    try {
+      await submitOrder({ ...orderData, quantity }, newPrice);
+    } catch (err) {
+      setConfirmError(err.message);
+    } finally {
+      setConfirming(false);
     }
   };
 
@@ -483,6 +603,28 @@ function CheckoutPageContent() {
       <div style={{ background: "#ffffff", fontFamily: '"Plus Jakarta Sans", sans-serif', minHeight: "100vh" }}>
         <SavePlateNavbar />
         <CheckoutSkeleton />
+      </div>
+    );
+  }
+
+  if (unavailableMessage) {
+    return (
+      <div style={{ background: "#ffffff", fontFamily: '"Plus Jakarta Sans", sans-serif', minHeight: "100vh" }}>
+        <SavePlateNavbar />
+        <main style={{ maxWidth: "600px", margin: "0 auto", padding: "80px 32px", textAlign: "center" }}>
+          <h1 style={{ fontSize: "24px", fontWeight: "700", color: "#1d1d1d", marginBottom: "16px" }}>{unavailableMessage}</h1>
+          <p style={{ fontSize: "15px", color: "#6b7280", marginBottom: "32px", lineHeight: "1.6" }}>
+            Hapus produk ini dari keranjang, lalu pilih rescue deal lain yang masih tersedia.
+          </p>
+          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <Link href="/cart" style={{ display: "inline-flex", alignItems: "center", gap: "8px", padding: "12px 24px", border: "1px solid #16a34a", color: "#16a34a", borderRadius: "24px", fontSize: "14px", fontWeight: "600", textDecoration: "none" }}>
+              <ShoppingCart size={16} /> Kembali ke Keranjang
+            </Link>
+            <Link href="/marketplace" style={{ display: "inline-flex", alignItems: "center", gap: "8px", padding: "12px 24px", background: "#16a34a", color: "white", borderRadius: "24px", fontSize: "14px", fontWeight: "600", textDecoration: "none" }}>
+              <ArrowLeft size={16} /> Ke Marketplace
+            </Link>
+          </div>
+        </main>
       </div>
     );
   }
@@ -550,10 +692,16 @@ function CheckoutPageContent() {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 440px", gap: "32px", alignItems: "start" }}>
           {/* Left Column: Product Summary & Info */}
           <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-            <ProductSummary product={product} quantity={quantity} />
+            <ProductSummary
+              product={product}
+              quantity={orderResult ? orderResult.quantity : quantity}
+              price={orderResult ? orderResult.unitPrice : shownPrice}
+              totals={orderResult ? { subtotal: orderResult.subtotal, serviceFee: orderResult.serviceFee, total: orderResult.totalPrice } : null}
+              snapshotPrice={cartItem && !orderResult ? unitPrice(cartItem) : null}
+            />
 
-            {/* Quantity Selector */}
-            <div style={{ background: "#ffffff", borderRadius: "18px", border: "1px solid #e5e7eb", padding: "20px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)" }}>
+            {/* Quantity Selector (dikunci setelah order dibuat) */}
+            {!orderResult && <div style={{ background: "#ffffff", borderRadius: "18px", border: "1px solid #e5e7eb", padding: "20px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)" }}>
               <span style={{ fontSize: "14px", fontWeight: "600", color: "#374151" }}>Jumlah Porsi / Package:</span>
               <div style={{ display: "flex", alignItems: "center", gap: "12px", background: "#f3f4f6", borderRadius: "12px", padding: "4px 8px" }}>
                 <button
@@ -566,13 +714,13 @@ function CheckoutPageContent() {
                 <span style={{ width: "24px", textAlign: "center", fontWeight: "700", fontSize: "15px", color: "#1d1d1d" }}>{quantity}</span>
                 <button
                   type="button"
-                  onClick={() => setQuantity(quantity + 1)}
+                  onClick={() => setQuantity(Math.min(Number(product.stock) || 1, quantity + 1))}
                   style={{ width: "32px", height: "32px", borderRadius: "8px", border: "none", background: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}
                 >
                   <Plus size={14} color="#374151" />
                 </button>
               </div>
-            </div>
+            </div>}
 
             {/* Pickup Info Banner */}
             <div style={{ background: "#f9fafb", borderRadius: "18px", border: "1px solid #e5e7eb", padding: "20px 24px", display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -595,6 +743,22 @@ function CheckoutPageContent() {
 
           {/* Right Column: Form & Timer */}
           <div style={{ position: "sticky", top: "100px" }}>
+            {orderResult ? (
+              <OrderPriceDropped order={orderResult} onPay={() => goToPayment(orderResult)} />
+            ) : priceChange ? (
+              <PriceChangedConfirm
+                change={priceChange}
+                quantity={quantity}
+                confirming={confirming}
+                onConfirm={handleConfirmNewPrice}
+              />
+            ) : (
+            <>
+            {confirmError && (
+              <div style={{ marginBottom: "12px", padding: "12px", borderRadius: "8px", background: "#fef2f2", color: "#dc2626", fontSize: "13px", border: "1px solid #fecaca" }}>
+                {confirmError}
+              </div>
+            )}
             <CheckoutForm
               product={product}
               quantity={quantity}
@@ -605,6 +769,8 @@ function CheckoutPageContent() {
                 phone: userProfile?.customer_profile?.phone || "",
               }}
             />
+            </>
+            )}
             <CountdownTimer targetDate={countdownTarget} />
           </div>
         </div>

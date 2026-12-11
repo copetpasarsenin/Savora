@@ -146,3 +146,37 @@ test('normalizeUMKMOrder should map all backend statuses correctly', () => {
 });
 
 console.log('✅ All orders tests passed!');
+
+import { createOrder, normalizeOrder, orderErrorMessage, ORDER_UNAVAILABLE_CODES } from '../src/lib/orders.js';
+
+test('createOrder sends expected_unit_price when given, omits it otherwise', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, config) => {
+    bodies.push(JSON.parse(config.body));
+    return { ok: true, status: 201, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ order_id: 1 }) };
+  };
+  const base = { productId: '5', quantity: 2, billingName: 'A', billingEmail: 'a@b.c', billingPhone: '08' };
+  await createOrder({ ...base, expectedUnitPrice: 8500 });
+  await createOrder(base);
+  assert.strictEqual(bodies[0].expected_unit_price, 8500);
+  assert.strictEqual(bodies[0].product_id, 5);
+  assert.ok(!('expected_unit_price' in bodies[1]));
+});
+
+test('orderErrorMessage maps known codes to Indonesian and falls back to err.message', () => {
+  assert.match(orderErrorMessage({ code: 'PICKUP_DEADLINE_PASSED', message: 'x' }), /Batas waktu pengambilan/);
+  assert.match(orderErrorMessage({ code: 'PAYMENT_INIT_FAILED', message: 'payment_init_failed' }), /tagihan pembayaran/);
+  assert.strictEqual(orderErrorMessage({ message: 'Nama pemesan wajib diisi' }), 'Nama pemesan wajib diisi');
+  assert.strictEqual(orderErrorMessage({ code: 'UNKNOWN', message: 'boom' }), 'boom');
+  assert.ok(ORDER_UNAVAILABLE_CODES.includes('PRODUCT_NOT_FOUND'));
+  assert.ok(!ORDER_UNAVAILABLE_CODES.includes('INSUFFICIENT_STOCK'));
+});
+
+test('order price uses unit_price (paid) with rescue_price fallback for old orders', () => {
+  assert.strictEqual(normalizeOrder({ id: 1, unit_price: 9000, product: { rescue_price: 12000 } }).unitPrice, 9000);
+  assert.strictEqual(normalizeOrder({ id: 1, product: { rescue_price: 12000 } }).unitPrice, 12000);
+  assert.strictEqual(normalizeUMKMOrder({ ...mockBackendOrder, unit_price: 21000 }).items[0].price, 21000);
+  assert.strictEqual(normalizeUMKMOrder(mockBackendOrder).items[0].price, 25000);
+});
