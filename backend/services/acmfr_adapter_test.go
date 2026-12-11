@@ -76,7 +76,7 @@ func TestACMFRSafety(t *testing.T) {
 func okRow() acmfrProductRow {
 	return acmfrProductRow{
 		ID: 9, UmkmID: 3, Category: "Bakery", Status: models.ProductStatusAktif, Stock: 4, InitialStock: 10,
-		OriginalPrice: 20000, MinPrice: 8000, Tags: []string{"Halal", "Vegan"},
+		RescuePrice: 20000, MinPrice: 8000, DynamicPricing: true, Tags: []string{"Halal", "Vegan"},
 		ProfileStatus: models.VerificationApproved, UserStatus: models.StatusActive,
 		City: "Bandung", Latitude: adPtr(-6.87), Longitude: adPtr(107.57),
 	}
@@ -122,8 +122,9 @@ func TestACMFRProduct(t *testing.T) {
 		{"tanpa tenggat", func(*acmfrProductRow) {}, false, 0, 0, false},
 		{"P_min 0", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, 0 }, true, 5, 20000, true},
 		{"P_min negatif", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, -1 }, true, 5, 20000, true},
-		{"P_min > P_orig", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, 25000 }, true, 5, 20000, true},
-		{"P_min = P_orig sah", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, 20000 }, true, 5, 20000, false},
+		{"P_min > rescue_price", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, 25000 }, true, 5, 20000, true},
+		{"P_min = rescue_price sah", func(r *acmfrProductRow) { r.ExpiresAt, r.MinPrice = &exp, 20000 }, true, 5, 20000, false},
+		{"dinamis dimatikan produk", func(r *acmfrProductRow) { r.ExpiresAt, r.DynamicPricing = &exp, false }, true, 5, 20000, false},
 	}
 	for _, c := range cases {
 		r := okRow()
@@ -145,11 +146,12 @@ func TestACMFRProduct(t *testing.T) {
 	p, _, _ := acmfrProduct(r, acmfrRating{Avg: 4.5, N: 2}, now)
 	want := acmfr.Product{
 		ProductID: "0000000009", SellerID: "0000000003", Category: "Bakery & Pastry", IsActive: 1,
-		Q: 4, Q0: 10, TDeadline: 5, RBarI: 4.5, VI: 2, POrig: 20000, PMin: 8000,
+		Q: 4, Q0: 10, TDeadline: 5, RBarI: 4.5, VI: 2, POrig: 20000, PMin: 8000, // POrig = RescuePrice
 		FeatVec: []float64{0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0},
 	}
 	if p.ProductID != want.ProductID || p.SellerID != want.SellerID || p.Category != want.Category ||
-		p.IsActive != 1 || p.Q != 4 || p.Q0 != 10 || p.RBarI != 4.5 || p.VI != 2 || !slices.Equal(p.FeatVec, want.FeatVec) {
+		p.IsActive != 1 || p.Q != 4 || p.Q0 != 10 || p.RBarI != 4.5 || p.VI != 2 || !slices.Equal(p.FeatVec, want.FeatVec) ||
+		p.POrig != want.POrig || p.PMin != want.PMin || p.TDeadline != want.TDeadline {
 		t.Errorf("got %+v\nwant %+v", p, want)
 	}
 	r.Status = models.ProductStatusKedaluwarsa

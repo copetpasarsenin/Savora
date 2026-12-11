@@ -60,15 +60,15 @@ func TestACMFRAdapterIntegration(t *testing.T) {
 	}
 	pa1 := newProduct(models.Product{UmkmID: sa.ID, Name: "Roti", Category: "Bakery", Status: models.ProductStatusAktif,
 		Stock: 3, InitialStock: 10, PickupDeadline: at(5 * time.Hour), ExpiresAt: at(8 * time.Hour),
-		OriginalPrice: 20000, MinPrice: 8000, Tags: []string{"Halal"}})
+		OriginalPrice: 99999, RescuePrice: 20000, MinPrice: 8000, Tags: []string{"Halal"}})
 	pa2 := newProduct(models.Product{UmkmID: sa.ID, Name: "Nasi", Category: "Nasi", Status: models.ProductStatusAktif,
-		Stock: 5, ExpiresAt: at(3 * time.Hour), OriginalPrice: 15000, MinPrice: 0})
+		Stock: 5, ExpiresAt: at(3 * time.Hour), RescuePrice: 15000, MinPrice: 0})
 	pa3 := newProduct(models.Product{UmkmID: sa.ID, Name: "Habis", Category: "Bakery", Status: models.ProductStatusHabis,
-		Stock: 0, InitialStock: 6, ExpiresAt: at(2 * time.Hour), OriginalPrice: 10000, MinPrice: 5000})
+		Stock: 0, InitialStock: 6, ExpiresAt: at(2 * time.Hour), RescuePrice: 10000, MinPrice: 5000})
 	pb1 := newProduct(models.Product{UmkmID: sb.ID, Name: "Snack", Category: "Snack", Status: models.ProductStatusAktif,
-		Stock: 4, InitialStock: 8, ExpiresAt: at(10 * time.Hour), OriginalPrice: 12000, MinPrice: 6000})
+		Stock: 4, InitialStock: 8, ExpiresAt: at(10 * time.Hour), RescuePrice: 12000, MinPrice: 6000})
 	newProduct(models.Product{UmkmID: sb.ID, Name: "Tanpa tenggat", Category: "Snack", Status: models.ProductStatusAktif,
-		Stock: 1, OriginalPrice: 5000, MinPrice: 2000})
+		Stock: 1, RescuePrice: 5000, MinPrice: 2000})
 
 	newOrder := func(p *models.Product, cust *models.User, status string, created time.Time) *models.Order {
 		o := &models.Order{ProductID: p.ID, CustomerID: cust.ID, Status: status, PaymentStatus: models.PaymentPaid, CreatedAt: created}
@@ -133,7 +133,8 @@ func TestACMFRAdapterIntegration(t *testing.T) {
 		if !ok {
 			t.Fatalf("produk %d tidak ada di katalog", p.ID)
 		}
-		if g.IsActive != active || g.VI != vI || math.Abs(g.RBarI-rBar) > 1e-12 || g.PMin != pMin || g.Category != cat {
+		// Jurnal P_orig = rescue_price, bukan original_price (pa1 sengaja original_price 99999).
+		if g.IsActive != active || g.VI != vI || math.Abs(g.RBarI-rBar) > 1e-12 || g.PMin != pMin || g.Category != cat || g.POrig != p.RescuePrice {
 			t.Errorf("produk %s: %+v", p.Name, g)
 		}
 	}

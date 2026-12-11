@@ -62,7 +62,7 @@ type ACMFRMeta struct {
 	Excluded        map[string]int `json:"excluded"` // alasan -> jumlah produk yang tidak dikirim ke Rank
 	MuGlobalSource  string         `json:"mu_global_source"`
 	MuGlobalReviews int            `json:"mu_global_reviews"`
-	PMinFixed       int            `json:"p_min_fixed"` // P_min <= 0 atau > P_orig -> P_min = P_orig
+	PMinFixed       int            `json:"p_min_fixed"` // min_price <= 0 atau > rescue_price -> P_min = P_orig
 }
 
 // ACMFRInput = argumen acmfr.Rank (Config/Options dipilih pemanggil).
@@ -102,8 +102,9 @@ type acmfrProductRow struct {
 	InitialStock   int
 	PickupDeadline *time.Time
 	ExpiresAt      *time.Time
-	OriginalPrice  float64
+	RescuePrice    float64 // = P_orig (bukan original_price, lihat acmfrPricing)
 	MinPrice       float64
+	DynamicPricing bool     `gorm:"column:dynamic_pricing_enabled"`
 	Tags           []string `gorm:"serializer:json"`
 	ProfileStatus  string   // '' = tanpa profil UMKM
 	UserStatus     string
@@ -138,13 +139,12 @@ func loadACMFRData(db *gorm.DB, safetySince time.Time) (acmfrData, error) {
 		SellerRating:   map[uint]acmfrRating{},
 		SellerOrders:   map[uint]acmfrOrders{},
 		SellerKeywords: map[uint]acmfrKeywords{},
-		StockByCat:     map[string][2]int{},
 	}
 	// shortcut: seluruh tabel products dibaca tiap query (status non-Aktif ikut, jadi is_active=0);
 	// batasi ke status Aktif bila katalog sudah ribuan baris.
 	if err := db.Raw(`
 		SELECT p.id, p.umkm_id, p.name, p.description, p.category, p.status, p.stock, p.initial_stock,
-		       p.pickup_deadline, p.expires_at, p.original_price, p.min_price, p.tags,
+		       p.pickup_deadline, p.expires_at, p.rescue_price, p.min_price, p.dynamic_pricing_enabled, p.tags,
 		       COALESCE(up.verification_status, '') AS profile_status,
 		       COALESCE(u.status, '') AS user_status,
 		       COALESCE(up.city, '') AS city, up.latitude, up.longitude
@@ -236,17 +236,9 @@ func loadACMFRData(db *gorm.DB, safetySince time.Time) (acmfrData, error) {
 	}
 	d.ReviewCount, d.ReviewAvg = all.N, all.Avg
 
-	var stocks []struct {
-		Category string
-		Sum, N   int
-	}
-	if err := db.Raw(`
-		SELECT category, SUM(initial_stock) AS sum, COUNT(*) AS n
-		FROM products WHERE initial_stock > 0 GROUP BY category`).Scan(&stocks).Error; err != nil {
-		return d, fmt.Errorf("acmfr adapter: q_bar: %w", err)
-	}
-	for _, s := range stocks {
-		d.StockByCat[s.Category] = [2]int{s.Sum, s.N}
+	var err error
+	if d.StockByCat, err = loadStockByCat(db); err != nil {
+		return d, fmt.Errorf("acmfr adapter: %w", err)
 	}
 	return d, nil
 }
@@ -293,36 +285,23 @@ func acmfrIsActive(r acmfrProductRow) bool {
 }
 
 // acmfrProduct memetakan satu baris produk. ok=false bila produk tidak punya tenggat sama sekali.
+// Harga (P_orig = rescue_price, P_min efektif) dari acmfrPricing, sama dengan list & checkout.
 func acmfrProduct(r acmfrProductRow, rating acmfrRating, now time.Time) (p acmfr.Product, pMinFixed, ok bool) {
-	dl := r.PickupDeadline
-	if dl == nil {
-		dl = r.ExpiresAt
-	}
-	if dl == nil {
+	if r.PickupDeadline == nil && r.ExpiresAt == nil {
 		return p, false, false
 	}
-	pMin := r.MinPrice
-	if pMin <= 0 || pMin > r.OriginalPrice {
-		pMin, pMinFixed = r.OriginalPrice, true
-	}
-	active := 0
+	p, _ = acmfrPricing(pricingFields{
+		Category: r.Category, Stock: r.Stock, InitialStock: r.InitialStock,
+		PickupDeadline: r.PickupDeadline, Expires: r.ExpiresAt,
+		RescuePrice: r.RescuePrice, MinPrice: r.MinPrice, Enabled: r.DynamicPricing,
+	}, now)
 	if acmfrIsActive(r) {
-		active = 1
+		p.IsActive = 1
 	}
-	return acmfr.Product{
-		ProductID: acmfrID(r.ID),
-		SellerID:  acmfrID(r.UmkmID),
-		Category:  models.ClusterOf(r.Category),
-		IsActive:  active,
-		Q:         r.Stock,
-		Q0:        r.InitialStock,
-		TDeadline: dl.Sub(now).Hours(),
-		RBarI:     rating.Avg,
-		VI:        rating.N,
-		POrig:     r.OriginalPrice,
-		PMin:      pMin,
-		FeatVec:   acmfrFeatVec(r.Category, r.Tags),
-	}, pMinFixed, true
+	p.ProductID, p.SellerID = acmfrID(r.ID), acmfrID(r.UmkmID)
+	p.RBarI, p.VI = rating.Avg, rating.N
+	p.FeatVec = acmfrFeatVec(r.Category, r.Tags)
+	return p, !ValidMinPrice(r.MinPrice, r.RescuePrice), true
 }
 
 func acmfrSeller(r acmfrProductRow, rating acmfrRating, o acmfrOrders, k acmfrKeywords) acmfr.Seller {
@@ -413,11 +392,8 @@ func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.T
 
 	mu, src := acmfrMuGlobal(d.ReviewCount, d.ReviewAvg)
 	in.Meta.MuGlobalSource, in.Meta.MuGlobalReviews = src, d.ReviewCount
-	hCat := make(map[string]float64, len(acmfrHCat))
-	for k, v := range acmfrHCat {
-		hCat[k] = v
-	}
-	in.Priors = acmfr.Priors{MuGlobal: mu, MuEPP: acmfrMuEPP, QBarCat: acmfrQBarCat(d.StockByCat), HCat: hCat}
+	qBar, hCat := acmfrPricingPriors(d.StockByCat)
+	in.Priors = acmfr.Priors{MuGlobal: mu, MuEPP: acmfrMuEPP, QBarCat: qBar, HCat: hCat}
 
 	userID := "guest"
 	if q.CustomerID != nil {
