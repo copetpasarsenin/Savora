@@ -10,6 +10,8 @@ import {
   clearCart,
   loadCart,
   saveCart,
+  mergeCarts,
+  resolveNamespaceChange,
 } from "../src/lib/cart.js";
 
 // Mock localStorage untuk test
@@ -507,3 +509,87 @@ for (const [label, user, key, otherKey] of [
     delete global.window;
   });
 }
+
+// ---------------------------------------------------------------------------
+// mergeCarts
+// ---------------------------------------------------------------------------
+
+const it = (id, qty, stock = 10, extra = {}) => ({ id, name: `P${id}`, qty, stock, ...extra });
+
+test("mergeCarts: item beda ditambahkan (akun dulu, lalu item guest)", () => {
+  const out = mergeCarts([it(2, 1)], [it(1, 3)]);
+  assert.deepEqual(out.map((i) => [i.id, i.qty]), [[1, 3], [2, 1]]);
+});
+
+test("mergeCarts: item sama -> qty dijumlah", () => {
+  const out = mergeCarts([it(1, 2)], [it(1, 3)]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].qty, 5);
+});
+
+test("mergeCarts: item sama -> stock terkecil, qty dibatasi stock itu", () => {
+  const out = mergeCarts([it(1, 4, 5)], [it(1, 4, 8)]);
+  assert.equal(out[0].stock, 5);
+  assert.equal(out[0].qty, 5);
+});
+
+test("mergeCarts: stock tidak diketahui satu sisi -> pakai yang diketahui; keduanya tidak ada -> tanpa batas", () => {
+  assert.equal(mergeCarts([it(1, 4, undefined)], [it(1, 4, 6)])[0].qty, 6);
+  assert.equal(mergeCarts([it(1, 4, undefined)], [it(1, 4, undefined)])[0].qty, 8);
+});
+
+test("mergeCarts: id angka vs string dianggap sama", () => {
+  assert.equal(mergeCarts([it("1", 1)], [it(1, 1)]).length, 1);
+});
+
+test("mergeCarts: sisi kosong / null mengembalikan sisi lain; input tidak dimutasi", () => {
+  const g = [it(1, 1)];
+  const a = [it(2, 2)];
+  const gCopy = JSON.stringify(g);
+  const aCopy = JSON.stringify(a);
+  assert.deepEqual(mergeCarts([], a), a);
+  assert.deepEqual(mergeCarts(g, []), g);
+  assert.deepEqual(mergeCarts(null, undefined), []);
+  mergeCarts(g, a);
+  assert.equal(JSON.stringify(g), gCopy);
+  assert.equal(JSON.stringify(a), aCopy);
+});
+
+// ---------------------------------------------------------------------------
+// resolveNamespaceChange
+// ---------------------------------------------------------------------------
+
+test("resolveNamespaceChange: namespace sama -> state dipertahankan, tidak ada yang dibersihkan", () => {
+  const state = [it(1, 1)];
+  const r = resolveNamespaceChange("guest", "guest", state, { guest: [it(9, 9)] });
+  assert.equal(r.items, state);
+  assert.deepEqual(r.clearNs, []);
+});
+
+test("resolveNamespaceChange: guest -> akun digabung, key guest dibersihkan", () => {
+  const r = resolveNamespaceChange("guest", "user_1", [it(2, 1)], { user_1: [it(1, 1)] });
+  assert.deepEqual(r.items.map((i) => i.id), [1, 2]);
+  assert.deepEqual(r.clearNs, ["guest"]);
+});
+
+test("resolveNamespaceChange: guest -> akun dari tab lain (merge:false) memuat akun saja", () => {
+  const r = resolveNamespaceChange("guest", "user_1", [it(2, 1)], { user_1: [it(1, 1)] }, { merge: false });
+  assert.deepEqual(r.items.map((i) => i.id), [1]);
+  assert.deepEqual(r.clearNs, []);
+});
+
+test("resolveNamespaceChange: akun -> guest memuat guest, state akun tidak bocor, tidak ada yang dibersihkan", () => {
+  const r = resolveNamespaceChange("user_1", "guest", [it(1, 1)], { guest: [] });
+  assert.deepEqual(r.items, []);
+  assert.deepEqual(r.clearNs, []);
+});
+
+test("resolveNamespaceChange: akun -> akun lain memuat akun baru tanpa membawa state lama", () => {
+  const r = resolveNamespaceChange("user_1", "user_2", [it(1, 1)], { user_2: [it(5, 2)] });
+  assert.deepEqual(r.items.map((i) => i.id), [5]);
+  assert.deepEqual(r.clearNs, []);
+});
+
+test("resolveNamespaceChange: simpanan akun baru kosong/tak ada -> []", () => {
+  assert.deepEqual(resolveNamespaceChange("user_1", "user_2", [it(1, 1)], {}).items, []);
+});

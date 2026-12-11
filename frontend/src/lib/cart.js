@@ -10,7 +10,7 @@
  * Setiap user punya keranjang sendiri; guest punya keranjang terpisah.
  */
 
-import { readUserData, writeUserData, migrateOldData } from "./userStorage.js";
+import { readUserData, writeUserData, migrateOldData, getNamespacedKey } from "./userStorage.js";
 import { unitPrice } from "./pricing.js";
 
 const STORAGE_KEY = "saveplate_cart";
@@ -171,4 +171,71 @@ export function saveCart(items) {
   } catch (err) {
     // Silent fail untuk quota exceeded, dll.
   }
+}
+
+/**
+ * Baca keranjang tersimpan milik namespace tertentu ("guest" atau "user_<id>"), bukan akun saat ini.
+ */
+export function loadCartFor(namespace) {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(getNamespacedKey(STORAGE_KEY, namespace)) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+/**
+ * Hapus keranjang tersimpan milik namespace tertentu.
+ */
+export function clearSavedCartFor(namespace) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(getNamespacedKey(STORAGE_KEY, namespace));
+  } catch (err) {
+    // Silent fail
+  }
+}
+
+/**
+ * Gabungkan keranjang guest ke keranjang akun saat login.
+ * Item sama: qty dijumlah, stock = nilai terkecil yang diketahui, qty dibatasi stock itu
+ * (syncCartPrices memperbarui stock/harga sesudahnya). Item beda: ditambahkan setelah item akun.
+ * Pure: input tidak dimutasi.
+ */
+export function mergeCarts(guestItems, accountItems) {
+  const merged = (accountItems || []).map((item) => ({ ...item }));
+  for (const g of guestItems || []) {
+    const target = merged.find((item) => String(item.id) === String(g.id));
+    if (!target) {
+      merged.push({ ...g });
+      continue;
+    }
+    const stocks = [target.stock, g.stock].map(Number).filter((n) => Number.isFinite(n) && n > 0);
+    const total = target.qty + g.qty;
+    if (stocks.length === 0) {
+      target.qty = total;
+    } else {
+      target.stock = Math.min(...stocks);
+      target.qty = Math.min(total, target.stock);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Tentukan isi keranjang saat namespace berganti (login/logout/ganti akun).
+ * storage: { [namespace]: items[] } (isi tersimpan). Hasil: { items, clearNs } -> namespace yang key-nya harus dihapus.
+ * - guest -> akun (merge=true): gabung state guest ke keranjang akun, key guest dibersihkan.
+ * - selain itu: muat keranjang namespace baru apa adanya; state lama TIDAK dibawa (tidak bocor ke akun lain).
+ * merge=false dipakai untuk perubahan dari tab lain (tab itu yang sudah menggabungkan).
+ */
+export function resolveNamespaceChange(prevNs, nextNs, stateItems, storage, { merge = true } = {}) {
+  if (prevNs === nextNs) return { items: stateItems, clearNs: [] };
+  const stored = (storage && storage[nextNs]) || [];
+  if (merge && prevNs === "guest") {
+    return { items: mergeCarts(stateItems, stored), clearNs: ["guest"] };
+  }
+  return { items: stored, clearNs: [] };
 }

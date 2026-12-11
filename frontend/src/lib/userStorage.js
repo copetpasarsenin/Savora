@@ -14,7 +14,7 @@
  * Dapatkan namespace untuk user saat ini.
  * @returns {string} - "user_{id}" atau "guest"
  */
-function getCurrentUserNamespace() {
+export function getCurrentUserNamespace() {
   if (typeof window === 'undefined') return 'guest';
 
   try {
@@ -34,10 +34,10 @@ function getCurrentUserNamespace() {
 /**
  * Buat kunci localStorage dengan namespace akun.
  * @param {string} baseKey - Kunci dasar (mis. "saveplate_cart")
+ * @param {string} [namespace] - Default: namespace akun saat ini
  * @returns {string} - Kunci dengan namespace (mis. "saveplate_cart_user_123")
  */
-function getNamespacedKey(baseKey) {
-  const namespace = getCurrentUserNamespace();
+export function getNamespacedKey(baseKey, namespace = getCurrentUserNamespace()) {
   return `${baseKey}_${namespace}`;
 }
 

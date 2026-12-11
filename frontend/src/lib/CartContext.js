@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import {
   addItem as addItemPure,
   removeItem as removeItemPure,
@@ -12,7 +12,12 @@ import {
   loadCart,
   saveCart,
   removeSavedItem,
+  loadCartFor,
+  clearSavedCartFor,
+  resolveNamespaceChange,
 } from "./cart";
+import { getCurrentUserNamespace } from "./userStorage";
+import { USER_CHANGED_EVENT } from "./auth";
 
 const CartContext = createContext(null);
 
@@ -20,11 +25,19 @@ export function CartProvider({ children }) {
   const [items, setItems] = useState([]);
   const [isHydrated, setIsHydrated] = useState(false);
 
+  // Namespace (guest / user_<id>) yang dimiliki state `items` saat ini; null sebelum hydration.
+  const nsRef = useRef(null);
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   // Hydration-safe: baca localStorage hanya setelah mount di client
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
+      nsRef.current = getCurrentUserNamespace();
       setItems(loadCart());
       setIsHydrated(true);
     });
@@ -33,12 +46,47 @@ export function CartProvider({ children }) {
     };
   }, []);
 
-  // Persist ke localStorage setiap kali items berubah (kecuali saat hydration pertama)
+  // Akun berganti (login/logout/ganti akun): ganti isi state sesuai resolveNamespaceChange, jangan pernah
+  // menulis state milik namespace lama ke key baru. merge=false untuk perubahan dari tab lain.
+  const syncCartNamespace = useCallback((merge = true) => {
+    const prevNs = nsRef.current;
+    const nextNs = getCurrentUserNamespace();
+    if (prevNs === null || prevNs === nextNs) return;
+    const { items: nextItems, clearNs } = resolveNamespaceChange(
+      prevNs,
+      nextNs,
+      itemsRef.current,
+      { guest: loadCartFor("guest"), [nextNs]: loadCartFor(nextNs) },
+      { merge }
+    );
+    nsRef.current = nextNs;
+    clearNs.forEach(clearSavedCartFor);
+    setItems(nextItems);
+  }, []);
+
   useEffect(() => {
-    if (isHydrated) {
-      saveCart(items);
+    const onSameTab = () => syncCartNamespace(true);
+    const onOtherTab = (e) => {
+      if (e.key === null || e.key === "saveplate_user") syncCartNamespace(false);
+    };
+    window.addEventListener(USER_CHANGED_EVENT, onSameTab);
+    window.addEventListener("storage", onOtherTab);
+    return () => {
+      window.removeEventListener(USER_CHANGED_EVENT, onSameTab);
+      window.removeEventListener("storage", onOtherTab);
+    };
+  }, [syncCartNamespace]);
+
+  // Persist ke localStorage setiap kali items berubah (kecuali saat hydration pertama).
+  // Pengaman: bila namespace sudah berganti tanpa terdeteksi, sinkronkan dulu, jangan simpan state lama.
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (getCurrentUserNamespace() !== nsRef.current) {
+      syncCartNamespace();
+      return;
     }
-  }, [items, isHydrated]);
+    saveCart(items);
+  }, [items, isHydrated, syncCartNamespace]);
 
   const addItem = (product, qty = 1) => {
     setItems((current) => addItemPure(current, product, qty));
