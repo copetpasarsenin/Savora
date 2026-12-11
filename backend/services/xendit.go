@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,19 +44,31 @@ func (x *XenditService) baseURL() string {
 	return defaultXenditAPIBaseURL
 }
 
+// ErrInvalidCallbackToken: x-callback-token tidak cocok, atau XENDIT_CALLBACK_TOKEN kosong.
+var ErrInvalidCallbackToken = errors.New("invalid_callback_token")
+
+func paymentExpirySeconds() int {
+	if parsed, err := strconv.Atoi(os.Getenv("PAYMENT_EXPIRY_SECONDS")); err == nil {
+		return parsed
+	}
+	return 900
+}
+
+func frontendBaseURL() string {
+	if u := os.Getenv("FRONTEND_BASE_URL"); u != "" {
+		return u
+	}
+	return "http://localhost:3000"
+}
+
 // CreateInvoice membuat invoice Xendit via real API call
 func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.Payment, error) {
-	expirySeconds := 900
-	if envExpiry := os.Getenv("PAYMENT_EXPIRY_SECONDS"); envExpiry != "" {
-		if parsed, err := strconv.Atoi(envExpiry); err == nil {
-			expirySeconds = parsed
-		}
+	// Tanpa key, jangan kirim request sama sekali; CreateOrder me-rollback dan membalas 502.
+	if x == nil || strings.TrimSpace(x.secretKey) == "" {
+		return nil, errors.New("xendit_secret_key_empty")
 	}
-
-	frontendURL := os.Getenv("FRONTEND_BASE_URL")
-	if frontendURL == "" {
-		frontendURL = "http://localhost:3000"
-	}
+	expirySeconds := paymentExpirySeconds()
+	frontendURL := frontendBaseURL()
 
 	// Prepare Xendit Invoice payload
 	externalID := fmt.Sprintf("saveplate-order-%d", order.ID)
@@ -161,7 +174,8 @@ func (x *XenditService) callXenditCreateInvoice(payload map[string]interface{}) 
 
 // HandleWebhook memproses callback dari Xendit
 func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{}, callbackToken string) error {
-	tokenValid := subtle.ConstantTimeCompare([]byte(callbackToken), []byte(x.callbackToken)) == 1
+	// Token kosong di server = semua webhook ditolak (tanpa ini, header kosong == token kosong lolos).
+	tokenValid := x.callbackToken != "" && subtle.ConstantTimeCompare([]byte(callbackToken), []byte(x.callbackToken)) == 1
 	rawPayload, _ := json.Marshal(payload)
 	invoiceID, _ := payload["id"].(string)
 	status, _ := payload["status"].(string)
@@ -173,6 +187,9 @@ func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{
 			RawPayload: string(rawPayload),
 			TokenValid: tokenValid,
 		})
+		if !tokenValid {
+			return ErrInvalidCallbackToken
+		}
 		return nil
 	}
 
@@ -184,7 +201,7 @@ func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{
 	})
 
 	if !tokenValid {
-		return nil
+		return ErrInvalidCallbackToken
 	}
 
 	// Idempotent: skip jika sudah final

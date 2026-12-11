@@ -21,6 +21,12 @@ func main() {
 		log.Println("⚠️ .env file not found, using environment variables")
 	}
 
+	// Pilih payment service sebelum konek DB: PAYMENT_MODE=dev dengan DB non-lokal harus mati di sini.
+	paymentService, err := services.NewPaymentServiceFromEnv()
+	if err != nil {
+		log.Fatalf("❌ %v", err)
+	}
+
 	// Init database
 	if err := services.InitDB(); err != nil {
 		log.Fatalf("❌ Failed to initialize database: %v", err)
@@ -34,10 +40,6 @@ func main() {
 	// Start cron jobs (auto-expire products)
 	services.StartCronJobs()
 	log.Println("✅ Cron jobs started")
-
-	// Init Xendit service
-	xenditService := services.NewXenditService()
-	log.Println("✅ Xendit service initialized")
 
 	// Start scheduler (fallback payment expiry + no-show)
 	go func() {
@@ -56,7 +58,7 @@ func main() {
 	}))
 
 	// Setup routes (inline routes for order/payment/review/help-ticket - milik anggota lain)
-	setupRoutes(app, xenditService)
+	setupRoutes(app, paymentService)
 
 	// Setup centralized routes (auth/admin - dari routes/routes.go)
 	routes.SetupRoutes(app)
@@ -70,7 +72,7 @@ func main() {
 	log.Fatal(app.Listen(":" + port))
 }
 
-func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
+func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 	// Grup /api untuk semua route backend (konvensi final tim)
 	api := app.Group("/api")
 
@@ -83,7 +85,7 @@ func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
 	api.Delete("/products/:id", middleware.AuthMiddleware, handlers.DeleteProduct)
 
 	// Order routes (seluruh operasi order wajib JWT + cek kepemilikan di handler)
-	orderHandler := handlers.NewOrderHandler(xenditService)
+	orderHandler := handlers.NewOrderHandler(paymentService)
 	api.Post("/orders", middleware.AuthMiddleware, orderHandler.CreateOrder)
 	api.Get("/orders", middleware.AuthMiddleware, orderHandler.GetOrders)
 	api.Get("/orders/:id", middleware.AuthMiddleware, orderHandler.GetOrderDetail)
@@ -94,7 +96,7 @@ func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
 	api.Get("/redistribution/report", middleware.AuthMiddleware, handlers.GetRedistributionReport)
 
 	// Payment routes (webhook Xendit sekarang di /api/payments/xendit-webhook)
-	paymentHandler := handlers.NewPaymentHandler(xenditService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
 	api.Post("/payments/xendit-webhook", paymentHandler.XenditWebhook)
 
 	// Review routes (CreateReview wajib JWT; baca publik)

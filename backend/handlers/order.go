@@ -57,10 +57,10 @@ func validatePickupEligibility(order models.Order, inputCode string, now time.Ti
 }
 
 type OrderHandler struct {
-	xenditService *services.XenditService
+	xenditService services.PaymentService
 }
 
-func NewOrderHandler(xendit *services.XenditService) *OrderHandler {
+func NewOrderHandler(xendit services.PaymentService) *OrderHandler {
 	return &OrderHandler{
 		xenditService: xendit,
 	}
