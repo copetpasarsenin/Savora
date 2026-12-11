@@ -204,8 +204,9 @@ func TestACMFRResponseContract(t *testing.T) {
 	}
 	b, _ := json.Marshal(acmfrResponse(r, prods, map[uint]string{7: "Warung A"}, "", time.Now()))
 	body := string(b)
-	if strings.Contains(strings.ToLower(body), "p_curr") || strings.Contains(body, "4321.987") {
-		t.Fatalf("P_curr bocor ke respons (K7): %s", body)
+	// Harga respons dihitung ulang dari produk (PriceProduct), bukan disalin dari item Rank.
+	if strings.Contains(body, "4321.987") {
+		t.Fatalf("P_curr item Rank bocor ke respons: %s", body)
 	}
 	m := decodeJSON(t, body)
 	for _, k := range []string{"mode", "total", "products", "ranker", "user_status", "audit"} {
@@ -224,8 +225,15 @@ func TestACMFRResponseContract(t *testing.T) {
 		"expires_at", "tags", "smart_score", "computed_food_score", "safety_level", "recommendation_reason", "score_breakdown"}
 	acmfrKeys := []string{"s_final", "s_base", "s_rep", "s_urg", "s_prox", "s_pref", "urgency_level", "review_flag",
 		"status_flags", "distance_km", "safety"}
+	pricingKeys := []string{"unit_price", "p_curr_raw", "p_orig", "p_min", "tier", "s_urg", "dynamic_active"}
 	for _, it := range items {
 		p := it.(map[string]any)
+		pr, _ := p["pricing"].(map[string]any)
+		for _, k := range pricingKeys {
+			if _, ok := pr[k]; !ok {
+				t.Errorf("produk %v: pricing.%s hilang: %v", p["id"], k, pr)
+			}
+		}
 		for _, k := range legacyKeys {
 			if _, ok := p[k]; !ok {
 				t.Errorf("produk %v: field lama %q hilang", p["id"], k)
@@ -262,10 +270,10 @@ func TestACMFRResponseContract(t *testing.T) {
 func TestACMFRLogLine(t *testing.T) {
 	cid := uint(4242)
 	p := acmfrParams{K: 2, Query: services.ACMFRQuery{City: "Bandung", Lat: fp(-6.87), Lon: fp(107.57), CustomerID: &cid}}
-	r := acmfrResult{Ranked: []acmfr.RankedItem{{ProductID: "0000000005", PCurr: 12500}}, UserStatus: "USER_WARM_UP"}
+	r := acmfrResult{Ranked: []acmfr.RankedItem{{ProductID: "0000000005", PCurr: 12500.4, UnitPrice: 12501}}, UserStatus: "USER_WARM_UP"}
 	b, _ := json.Marshal(newACMFRLogLine("acmfr_rank", p, r, nil))
 	s := string(b)
-	if !strings.Contains(s, `"acmfr_top_k":[5]`) || !strings.Contains(s, `"p_curr":[12500]`) || !strings.Contains(s, `"guest":false`) ||
+	if !strings.Contains(s, `"acmfr_top_k":[5]`) || !strings.Contains(s, `"p_curr":[12500.4]`) || !strings.Contains(s, `"unit_price":[12501]`) || !strings.Contains(s, `"guest":false`) ||
 		strings.Contains(s, "4242") || strings.Contains(s, "107.57") {
 		t.Errorf("log: %s", s)
 	}
@@ -338,6 +346,12 @@ func TestRecommendedRankerDB(t *testing.T) {
 	code, legacyBody := getRec(t, app, "/r?"+geo)
 	if code != 200 || strings.Contains(legacyBody, `"ranker"`) || len(decodeJSON(t, legacyBody)["products"].([]any)) != 4 {
 		t.Fatalf("legacy: %d %s", code, legacyBody)
+	}
+	for _, it := range decodeJSON(t, legacyBody)["products"].([]any) {
+		p := it.(map[string]any)
+		if pr, ok := p["pricing"].(map[string]any); !ok || pr["p_orig"] != p["rescue_price"] || pr["unit_price"].(float64) > p["rescue_price"].(float64) {
+			t.Errorf("legacy pricing produk %v: %v", p["id"], p["pricing"])
+		}
 	}
 	if len(*logs) != 0 {
 		t.Errorf("legacy tidak boleh menulis log AC-MFR: %v", *logs)
@@ -424,6 +438,12 @@ func TestRecommendedRankerDB(t *testing.T) {
 			p := it.(map[string]any)
 			if uint(p["id"].(float64)) != acmfrProductID(ranked[i].ProductID) || p["acmfr"].(map[string]any)["s_final"] != ranked[i].SFinal {
 				t.Errorf("#%d: respons id=%v s=%v, Rank %s s=%v", i, p["id"], p["acmfr"].(map[string]any)["s_final"], ranked[i].ProductID, ranked[i].SFinal)
+			}
+			// Harga respons (PriceProduct) = harga di jalur Rank: satu sumber, P_orig = rescue_price.
+			pr := p["pricing"].(map[string]any)
+			if pr["p_curr_raw"] != ranked[i].PCurr || pr["unit_price"] != ranked[i].UnitPrice || pr["s_urg"] != ranked[i].SUrg ||
+				pr["tier"] != ranked[i].UrgencyLevel || pr["p_orig"] != p["rescue_price"] || pr["dynamic_active"] != true {
+				t.Errorf("#%d pricing %v, Rank P_curr=%v unit=%v", i, pr, ranked[i].PCurr, ranked[i].UnitPrice)
 			}
 		}
 		if m["ranker"] != "acmfr" || m["audit"].(map[string]any)["blocked_l1"] != float64(audit.BlockedL1) || audit.BlockedL1 != 1 {

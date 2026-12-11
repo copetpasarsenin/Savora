@@ -205,7 +205,7 @@ type acmfrSignals struct {
 	Safety       string   `json:"safety"`      // AMAN | WASPADA (GAWAT ter-veto L1)
 }
 
-// acmfrRecommendedProduct = field lama (services.RecommendedProduct) + blok "acmfr". P_curr tidak ikut (K7).
+// acmfrRecommendedProduct = field lama (services.RecommendedProduct, termasuk "pricing" F7) + blok "acmfr".
 type acmfrRecommendedProduct struct {
 	services.RecommendedProduct
 	ACMFR acmfrSignals `json:"acmfr"`
@@ -263,6 +263,7 @@ func acmfrResponse(r acmfrResult, prods map[uint]models.Product, names map[uint]
 				ScoreBreakdown: services.RecommendationBreakdown{
 					ContentSimilarity: it.SPref, UrgencyScore: it.SUrg, SafetyScore: safetyScore,
 				},
+				Pricing: services.PriceProduct(p, r.In.Priors, now), // prior & now sama dengan Rank
 			},
 			ACMFR: acmfrSignals{
 				SFinal: it.SFinal, SBase: it.SBase, SRep: it.SRep, SUrg: it.SUrg, SProx: it.SProx, SPref: it.SPref,
@@ -328,7 +329,8 @@ type acmfrLogLine struct {
 	Audit      acmfr.AuditCounts  `json:"audit"`
 	K          int                `json:"k"`
 	ACMFRTopK  []uint             `json:"acmfr_top_k"`
-	PCurr      []float64          `json:"p_curr"` // K7: sejajar acmfr_top_k, hanya di log
+	PCurr      []float64          `json:"p_curr"`     // sejajar acmfr_top_k: P_curr mentah (audit/parity)
+	UnitPrice  []float64          `json:"unit_price"` // sejajar acmfr_top_k: harga tagih Rp
 	LegacyTopK []uint             `json:"legacy_top_k,omitempty"`
 	OverlapAtK *float64           `json:"overlap_at_k,omitempty"`
 	AdapterMs  float64            `json:"adapter_ms"`
@@ -352,11 +354,11 @@ func newACMFRLogLine(event string, p acmfrParams, r acmfrResult, err error) acmf
 	line := acmfrLogLine{
 		Event: event, QueryHash: acmfrQueryHash(p.Query, p.K), Guest: p.Query.CustomerID == nil,
 		UserStatus: r.UserStatus, Audit: r.Audit, K: p.K,
-		ACMFRTopK: acmfrTopIDs(r.Ranked), PCurr: make([]float64, len(r.Ranked)),
+		ACMFRTopK: acmfrTopIDs(r.Ranked), PCurr: make([]float64, len(r.Ranked)), UnitPrice: make([]float64, len(r.Ranked)),
 		AdapterMs: r.AdapterMs, RankMs: r.RankMs, Meta: r.In.Meta,
 	}
 	for i, it := range r.Ranked {
-		line.PCurr[i] = it.PCurr
+		line.PCurr[i], line.UnitPrice[i] = it.PCurr, it.UnitPrice
 	}
 	if len(r.Ranked) == 0 && err == nil {
 		line.ReasonCode = r.Status

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
@@ -64,8 +63,15 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 		mode = "personalized"
 	}
 
+	now := acmfrNow() // seam jam yang sama dengan AC-MFR (produksi: time.Now); harga ikut jam ini
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Gagal memuat daftar produk rekomendasi",
+		})
+	}
 	recs := services.RankRecommendedProducts(products, services.RecommendationOptions{
-		Now:                time.Now(),
+		Now:                now,
 		Query:              query,
 		Category:           category,
 		ReferenceProductID: uint(refProductID),
@@ -75,6 +81,7 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 	})
 	for i := range recs {
 		recs[i].UmkmName = umkmNameByID[recs[i].UmkmID]
+		recs[i].Pricing = services.PriceProduct(recs[i].Product, priors, now)
 	}
 	if ranker == rankerShadow {
 		shadowACMFR(c, recs)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services/acmfr"
 )
 
 const (
@@ -46,6 +47,7 @@ type RecommendedProduct struct {
 	SafetyLevel          string                  `json:"safety_level"`
 	RecommendationReason string                  `json:"recommendation_reason"`
 	ScoreBreakdown       RecommendationBreakdown `json:"score_breakdown"`
+	Pricing              acmfr.Price             `json:"pricing"` // F7: diisi handler lewat PriceProduct, sama untuk semua ranker
 }
 
 // InitialFoodScore mengembalikan skor awal terkunci sesuai PRD Section 12.6.

@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"github.com/saveplate/backend/services/acmfr"
 )
 
 func validateProductInput(name string, stock int, weightPerPortion float64) error {
@@ -21,6 +22,16 @@ func validateProductInput(name string, stock int, weightPerPortion float64) erro
 	}
 	if weightPerPortion <= 0 {
 		return errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
+	}
+	return nil
+}
+
+// validateDynamicPricing (K1): 422 hanya bila body EKSPLISIT mengirim dynamic_pricing_enabled: true
+// dengan min_price tidak sah. Tidak dikirim = disimpan apa adanya; min_price tidak sah lalu ditangani
+// runtime (harga dinamis off, dijual di rescue_price).
+func validateDynamicPricing(sentEnabled *bool, rescuePrice, minPrice float64) error {
+	if sentEnabled != nil && *sentEnabled && !services.ValidMinPrice(minPrice, rescuePrice) {
+		return errors.New("Harga dinamis aktif: harga minimum wajib lebih dari 0 dan tidak melebihi harga rescue")
 	}
 	return nil
 }
@@ -138,11 +149,12 @@ func GetProductsByUMKM(c *fiber.Ctx) error {
 	return c.JSON(products)
 }
 
-// MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis & status keamanan UMKM.
+// MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis, status keamanan UMKM, dan harga dinamis F7.
 type MarketplaceProductResponse struct {
 	models.Product
-	UmkmName    string `json:"umkm_name,omitempty"`
-	SafetyLevel string `json:"safety_level,omitempty"`
+	UmkmName    string      `json:"umkm_name,omitempty"`
+	SafetyLevel string      `json:"safety_level,omitempty"`
+	Pricing     acmfr.Price `json:"pricing"`
 }
 
 // Map nama & safety di-key HANYA dengan users.id (= Product.UmkmID). umkm_profiles.id
@@ -200,9 +212,14 @@ func buildUMKMSafetyMap(scores []models.KeywordScore) (map[uint]string, int) {
 // GetActiveMarketplaceProducts
 func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 	var products []models.Product
+	db, now := services.GetDB(), time.Now()
 
 	// pickup_deadline lewat = tidak bisa diambil; tanpa pickup_deadline tetap ikut aturan status/expires_at.
-	if err := services.GetDB().Where("status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", models.ProductStatusAktif, time.Now()).Order("created_at desc").Find(&products).Error; err != nil {
+	if err := db.Where("status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", models.ProductStatusAktif, now).Order("created_at desc").Find(&products).Error; err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -215,6 +232,7 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 			Product:     p,
 			UmkmName:    umkmNameByID[p.UmkmID],
 			SafetyLevel: safetyByUMKM[p.UmkmID],
+			Pricing:     services.PriceProduct(p, priors, now),
 		})
 	}
 
@@ -240,6 +258,10 @@ func CreateProduct(c *fiber.Ctx) error {
 	}
 
 	if err := validateProductInput(product.Name, product.Stock, product.WeightPerPortion); err != nil {
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": err.Error()})
+	}
+	// nil (tidak dikirim) -> GORM melewati kolom, default DB true berlaku.
+	if err := validateDynamicPricing(product.DynamicPricingEnabled, product.RescuePrice, product.MinPrice); err != nil {
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -358,6 +380,17 @@ func UpdateProduct(c *fiber.Ctx) error {
 	if updateData.Stock < 0 {
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "Stok produk tidak boleh negatif"})
 	}
+	// Nilai harga efektif sesudah update: yang dikirim, atau yang tersimpan.
+	rescue, minPrice := product.RescuePrice, product.MinPrice
+	if _, sent := rawBody["rescue_price"]; sent {
+		rescue = updateData.RescuePrice
+	}
+	if _, sent := rawBody["min_price"]; sent {
+		minPrice = updateData.MinPrice
+	}
+	if err := validateDynamicPricing(updateData.DynamicPricingEnabled, rescue, minPrice); err != nil {
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": err.Error()})
+	}
 	category, ok := categoryForUpdate(updateData.Category, product.Category)
 	if !ok {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
@@ -393,7 +426,10 @@ func UpdateProduct(c *fiber.Ctx) error {
 	}
 
 	prevStatus := product.Status
-	services.GetDB().Model(&product).Updates(updateData)
+	services.GetDB().Model(&product).Updates(updateData) // *bool non-nil (termasuk false) ikut ditulis; nil = tetap
+	if updateData.DynamicPricingEnabled != nil {
+		product.DynamicPricingEnabled = updateData.DynamicPricingEnabled
+	}
 
 	if updateData.Status == models.ProductStatusLimbah && prevStatus != models.ProductStatusLimbah {
 		estimatedWeight := float64(product.Stock) * product.WeightPerPortion / 1000.0
