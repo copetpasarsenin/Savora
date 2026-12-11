@@ -19,9 +19,18 @@ var (
 	errProductStockNegative = errors.New("Stok produk tidak boleh negatif")
 	errProductWeightInvalid = errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
 	errMinPriceInvalid      = errors.New("Harga dinamis aktif: harga minimum wajib lebih dari 0 dan tidak melebihi harga rescue")
+
+	errPickupNeedsExpiry = errors.New("Tenggat ambil butuh waktu kedaluwarsa (expires_at)")
+	errPickupInPast      = errors.New("Tenggat ambil harus setelah waktu sekarang")
+	errPickupAfterExpiry = errors.New("Tenggat ambil tidak boleh melewati waktu kedaluwarsa")
+	errUmkmIDRequired    = errors.New("Admin wajib mengirim umkm_id pemilik produk")
+	errUmkmIDNotFound    = errors.New("umkm_id tidak ditemukan")
+	errUmkmIDNotUmkm     = errors.New("umkm_id harus milik user ber-role UMKM")
+	errUmkmIDNotApproved = errors.New("umkm_id harus milik UMKM dengan profil APPROVED")
 )
 
-// productInputErrors: error validasi create/update produk -> code stabil di respons 422.
+// productInputErrors: error validasi create/update produk -> code stabil di respons 422 dan 400.
+// Code lain di respons 400 (tanpa sentinel): PRODUCT_BODY_INVALID, PRODUCT_CATEGORY_INVALID, PRODUCT_TAG_INVALID.
 var productInputErrors = []struct {
 	err  error
 	code string
@@ -30,16 +39,37 @@ var productInputErrors = []struct {
 	{errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
 	{errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
 	{errMinPriceInvalid, services.PricingOffInvalidMin},
+	{errPickupNeedsExpiry, "PICKUP_NEEDS_EXPIRES_AT"},
+	{errPickupInPast, "PICKUP_IN_PAST"},
+	{errPickupAfterExpiry, "PICKUP_AFTER_EXPIRY"},
+	{errUmkmIDRequired, "UMKM_ID_REQUIRED"},
+	{errUmkmIDNotFound, "UMKM_ID_NOT_FOUND"},
+	{errUmkmIDNotUmkm, "UMKM_ID_NOT_UMKM"},
+	{errUmkmIDNotApproved, "UMKM_ID_NOT_APPROVED"},
 }
 
-func productInputError(c *fiber.Ctx, err error) error {
+func productErrorBody(err error) fiber.Map {
 	body := fiber.Map{"error": err.Error()}
 	for _, e := range productInputErrors {
 		if errors.Is(err, e.err) {
 			body["code"] = e.code
 		}
 	}
-	return c.Status(fiber.StatusUnprocessableEntity).JSON(body)
+	return body
+}
+
+func productInputError(c *fiber.Ctx, err error) error {
+	return c.Status(fiber.StatusUnprocessableEntity).JSON(productErrorBody(err))
+}
+
+// badRequest: 400 dengan "error" (pesan) + "code" dari productInputErrors.
+func badRequest(c *fiber.Ctx, err error) error {
+	return c.Status(fiber.StatusBadRequest).JSON(productErrorBody(err))
+}
+
+// badRequestCode: 400 untuk error tanpa sentinel (pesan dinamis / parse body).
+func badRequestCode(c *fiber.Ctx, code, msg string) error {
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg, "code": code})
 }
 
 func validateProductInput(name string, stock int, weightPerPortion float64) error {
@@ -115,13 +145,13 @@ func pickupDeadlineForUpdate(sentPickup, sentExpires, storedPickup, storedExpire
 
 func checkPickupDeadline(pickup time.Time, expires *time.Time, now time.Time) error {
 	if expires == nil {
-		return errors.New("Tenggat ambil butuh waktu kedaluwarsa (expires_at)")
+		return errPickupNeedsExpiry
 	}
 	if !pickup.After(now) {
-		return errors.New("Tenggat ambil harus setelah waktu sekarang")
+		return errPickupInPast
 	}
 	if pickup.After(*expires) {
-		return errors.New("Tenggat ambil tidak boleh melewati waktu kedaluwarsa")
+		return errPickupAfterExpiry
 	}
 	return nil
 }
@@ -140,13 +170,13 @@ func initialStockAfterUpdate(storedInitial, storedStock, newStock int) int {
 func adminTargetUMKMError(umkmID uint, user *models.User, profile *models.UMKMProfile) error {
 	switch {
 	case umkmID == 0:
-		return errors.New("Admin wajib mengirim umkm_id pemilik produk")
+		return errUmkmIDRequired
 	case user == nil || user.ID != umkmID:
-		return errors.New("umkm_id tidak ditemukan")
+		return errUmkmIDNotFound
 	case strings.ToUpper(user.Role) != models.RoleUmkm:
-		return errors.New("umkm_id harus milik user ber-role UMKM")
+		return errUmkmIDNotUmkm
 	case profile == nil || profile.UserID != umkmID || profile.VerificationStatus != models.VerificationApproved:
-		return errors.New("umkm_id harus milik UMKM dengan profil APPROVED")
+		return errUmkmIDNotApproved
 	}
 	return nil
 }
@@ -286,7 +316,7 @@ func CreateProduct(c *fiber.Ctx) error {
 	product := new(models.Product)
 
 	if err := c.BodyParser(product); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Cannot parse JSON"})
+		return badRequestCode(c, "PRODUCT_BODY_INVALID", "Cannot parse JSON")
 	}
 
 	if err := validateProductInput(product.Name, product.Stock, product.WeightPerPortion); err != nil {
@@ -299,7 +329,7 @@ func CreateProduct(c *fiber.Ctx) error {
 
 	category, ok := models.NormalizeCategory(product.Category)
 	if !ok {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
+		return badRequestCode(c, "PRODUCT_CATEGORY_INVALID", invalidCategoryMessage())
 	}
 	product.Category = category
 
@@ -320,19 +350,19 @@ func CreateProduct(c *fiber.Ctx) error {
 			}
 		}
 		if err := adminTargetUMKMError(product.UmkmID, owner, profile); err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+			return badRequest(c, err)
 		}
 	}
 
 	product.InitialStock = product.Stock
 	pickup, err := resolveCreatePickupDeadline(product.PickupDeadline, product.ExpiresAt, time.Now())
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return badRequest(c, err)
 	}
 	product.PickupDeadline = pickup
 	tags, err := models.NormalizeTags(product.Tags)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return badRequestCode(c, "PRODUCT_TAG_INVALID", err.Error())
 	}
 	product.Tags = tags
 
@@ -396,7 +426,7 @@ func UpdateProduct(c *fiber.Ctx) error {
 
 	var updateData models.Product
 	if err := c.BodyParser(&updateData); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Cannot parse JSON"})
+		return badRequestCode(c, "PRODUCT_BODY_INVALID", "Cannot parse JSON")
 	}
 
 	// Validasi berat: wajib > 0 bila dikirim, atau produk lama belum punya berat valid
@@ -425,7 +455,7 @@ func UpdateProduct(c *fiber.Ctx) error {
 	}
 	category, ok := categoryForUpdate(updateData.Category, product.Category)
 	if !ok {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": invalidCategoryMessage()})
+		return badRequestCode(c, "PRODUCT_CATEGORY_INVALID", invalidCategoryMessage())
 	}
 	updateData.Category = category
 
@@ -436,13 +466,13 @@ func UpdateProduct(c *fiber.Ctx) error {
 	}
 	pickup, err := pickupDeadlineForUpdate(updateData.PickupDeadline, updateData.ExpiresAt, product.PickupDeadline, product.ExpiresAt, time.Now())
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return badRequest(c, err)
 	}
 	updateData.PickupDeadline = pickup
 	if _, sent := rawBody["tags"]; sent {
 		tags, err := models.NormalizeTags(updateData.Tags)
 		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+			return badRequestCode(c, "PRODUCT_TAG_INVALID", err.Error())
 		}
 		updateData.Tags = tags // non-nil: [] tetap ditulis (hapus semua tag)
 	} else {
