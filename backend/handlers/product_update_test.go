@@ -1,0 +1,143 @@
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/saveplate/backend/database"
+	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
+)
+
+// productApp: POST/PUT produk dengan JWT UMKM milik umkmID.
+func productApp(umkmID uint) *fiber.App {
+	app := fiber.New()
+	auth := func(c *fiber.Ctx) error {
+		c.Locals("user", &JWTClaims{UserID: umkmID, Role: models.RoleUmkm})
+		return c.Next()
+	}
+	app.Post("/products", auth, CreateProduct)
+	app.Put("/products/:id", auth, UpdateProduct)
+	return app
+}
+
+func sendJSON(t *testing.T, app *fiber.App, method, url, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	var m map[string]any
+	json.Unmarshal(b, &m)
+	return resp.StatusCode, m
+}
+
+// putFixture: produk pricingFixture (rescue 20000, min 12000, stok 10, q_0 10, harga dinamis on) + PUT body.
+func putFixture(t *testing.T, mod func(*models.Product), body string) (models.Product, int, map[string]any, models.Product) {
+	t.Helper()
+	owner, p := pricingFixture(t, 3*time.Hour, mod)
+	code, resp := sendJSON(t, productApp(owner.ID), "PUT", fmt.Sprintf("/products/%d", p.ID), body)
+	var got models.Product
+	if err := database.DB.First(&got, p.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	return p, code, resp, got
+}
+
+// Nilai nol yang DIKIRIM eksplisit harus tersimpan (min_price, stock); field yang tidak dikirim tetap.
+func TestUpdateProductZeroValuesDB(t *testing.T) {
+	t.Run("min_price 0 tersimpan, field lain tetap, runtime off", func(t *testing.T) {
+		before, code, resp, got := putFixture(t, nil, `{"min_price":0}`)
+		if code != 200 || got.MinPrice != 0 || resp["min_price"] != 0.0 {
+			t.Fatalf("min_price: code=%d stored=%v resp=%v", code, got.MinPrice, resp["min_price"])
+		}
+		if got.Name != before.Name || got.RescuePrice != before.RescuePrice || got.OriginalPrice != before.OriginalPrice ||
+			got.Stock != before.Stock || got.InitialStock != before.InitialStock || got.WeightPerPortion != before.WeightPerPortion ||
+			got.Category != before.Category || !got.PickupDeadline.Equal(*before.PickupDeadline) || !*got.DynamicPricingEnabled {
+			t.Errorf("field tak dikirim berubah: before=%+v got=%+v", before, got)
+		}
+		// Flag tersimpan true tapi tidak dikirim: tidak divalidasi (K1), runtime harga dinamis off.
+		priors, err := services.LoadPricingPriors(database.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := services.PriceProduct(got, priors, time.Now()).Reason; r != services.PricingOffInvalidMin {
+			t.Errorf("reason=%q, want %q", r, services.PricingOffInvalidMin)
+		}
+	})
+
+	t.Run("stock 0 tersimpan, q_0 tetap", func(t *testing.T) {
+		_, code, resp, got := putFixture(t, nil, `{"stock":0}`)
+		if code != 200 || got.Stock != 0 || resp["stock"] != 0.0 || got.InitialStock != 10 {
+			t.Fatalf("stock: code=%d stored=%d resp=%v q0=%d", code, got.Stock, resp["stock"], got.InitialStock)
+		}
+		// Stok tersimpan benar-benar 0: restock ke 15 menaikkan q_0 (initialStockAfterUpdate membaca stok 0).
+		if code, _ := sendJSON(t, productApp(got.UmkmID), "PUT", fmt.Sprintf("/products/%d", got.ID), `{"stock":15}`); code != 200 {
+			t.Fatalf("restock: %d", code)
+		}
+		database.DB.First(&got, got.ID)
+		if got.Stock != 15 || got.InitialStock != 15 {
+			t.Errorf("restock: stock=%d q0=%d, want 15/15", got.Stock, got.InitialStock)
+		}
+	})
+
+	// stock 0 ikut efek turunan LIMBAH: WasteLog memakai stok baru (0), sama seperti stok lain.
+	for _, stock := range []int{0, 3} {
+		t.Run(fmt.Sprintf("stock %d + Rusak -> Limbah", stock), func(t *testing.T) {
+			body := func(p *models.Product) string {
+				return fmt.Sprintf(`{"stock":%d,"packaging_condition":"Rusak","production_time":%q,"expires_at":%q}`,
+					stock, p.ProductionTime.Format(time.RFC3339Nano), p.ExpiresAt.Format(time.RFC3339Nano))
+			}
+			owner, p := pricingFixture(t, 3*time.Hour, nil)
+			umkm := owner.ID
+			cleanupSQL(t, "DELETE FROM notifications WHERE user_id = ?", umkm)
+			cleanupSQL(t, "DELETE FROM waste_logs WHERE umkm_id = ?", umkm)
+			code, resp := sendJSON(t, productApp(umkm), "PUT", fmt.Sprintf("/products/%d", p.ID), body(&p))
+			var got models.Product
+			database.DB.First(&got, p.ID)
+			if code != 200 || got.Stock != stock || got.Status != models.ProductStatusLimbah || resp["stock"] != float64(stock) {
+				t.Fatalf("code=%d stock=%d status=%s resp=%v", code, got.Stock, got.Status, resp["stock"])
+			}
+			var w models.WasteLog
+			if err := database.DB.Where("umkm_id = ?", umkm).First(&w).Error; err != nil {
+				t.Fatal(err)
+			}
+			if want := float64(stock) * p.WeightPerPortion / 1000; w.EstimatedWeight != want {
+				t.Errorf("waste weight=%v, want %v", w.EstimatedWeight, want)
+			}
+		})
+	}
+
+	// Disengaja: rescue_price/original_price 0 tetap diabaikan (rescue 0 = gratis -> invoice Rp0 gagal).
+	for _, f := range []string{"rescue_price", "original_price"} {
+		t.Run(f+" 0 diabaikan", func(t *testing.T) {
+			before, code, _, got := putFixture(t, nil, `{"`+f+`":0}`)
+			if code != 200 || got.RescuePrice != before.RescuePrice || got.OriginalPrice != before.OriginalPrice {
+				t.Errorf("code=%d rescue=%v orig=%v", code, got.RescuePrice, got.OriginalPrice)
+			}
+		})
+	}
+
+	t.Run("dynamic_pricing_enabled false tertulis", func(t *testing.T) {
+		_, code, _, got := putFixture(t, nil, `{"dynamic_pricing_enabled":false}`)
+		if code != 200 || *got.DynamicPricingEnabled {
+			t.Errorf("code=%d enabled=%v", code, *got.DynamicPricingEnabled)
+		}
+	})
+
+	t.Run("tags [] menghapus tag", func(t *testing.T) {
+		_, code, _, got := putFixture(t, func(p *models.Product) { p.Tags = models.AllowedProductTags[:1] }, `{"tags":[]}`)
+		if code != 200 || len(got.Tags) != 0 {
+			t.Errorf("code=%d tags=%v", code, got.Tags)
+		}
+	})
+}

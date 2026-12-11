@@ -11,6 +11,7 @@ import (
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
 	"github.com/saveplate/backend/services/acmfr"
+	"gorm.io/gorm"
 )
 
 func validateProductInput(name string, stock int, weightPerPortion float64) error {
@@ -425,8 +426,27 @@ func UpdateProduct(c *fiber.Ctx) error {
 		updateData.Status = models.ProductStatusLimbah
 	}
 
+	// Updates(struct) melewati nol, jadi min_price/stock yang DIKIRIM (termasuk 0) ditulis lagi lewat map.
+	// Disengaja: rescue_price/original_price 0 tetap diabaikan (rescue 0 = gratis -> invoice Rp0 gagal di checkout).
+	sentCols := map[string]interface{}{}
+	if _, sent := rawBody["min_price"]; sent {
+		sentCols["min_price"] = updateData.MinPrice
+	}
+	if _, sent := rawBody["stock"]; sent {
+		sentCols["stock"] = updateData.Stock
+	}
+
 	prevStatus := product.Status
-	services.GetDB().Model(&product).Updates(updateData) // *bool non-nil (termasuk false) ikut ditulis; nil = tetap
+	err = services.GetDB().Transaction(func(tx *gorm.DB) error {
+		// *bool non-nil (termasuk false) ikut ditulis; nil = tetap
+		if err := tx.Model(&product).Updates(updateData).Error; err != nil || len(sentCols) == 0 {
+			return err
+		}
+		return tx.Model(&product).Updates(sentCols).Error
+	})
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
 	if updateData.DynamicPricingEnabled != nil {
 		product.DynamicPricingEnabled = updateData.DynamicPricingEnabled
 	}
