@@ -12,6 +12,7 @@ import Badge from "@/components/atoms/Badge";
 import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct } from "@/lib/products";
 import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
 import { PRODUCT_TAGS } from "@/lib/constants";
+import { minPriceError, isMinPriceServerError, dynamicPricingFields } from "@/lib/pricing";
 
 export default function ProdukPage() {
   const router = useRouter();
@@ -35,11 +36,13 @@ export default function ProdukPage() {
   const [expiryExtensionWarning, setExpiryExtensionWarning] = useState(null);
   const [isProductionTimeEditable, setIsProductionTimeEditable] = useState(false);
   const [originalProductData, setOriginalProductData] = useState(null);
+  const [minPriceFieldError, setMinPriceFieldError] = useState(null);
 
   // Product form state - MUST be declared before any early returns
   const [newProduct, setNewProduct] = useState({ 
     name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "",
-    production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai"
+    production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai",
+    dynamic_pricing_enabled: true, min_price: ""
   });
 
   useEffect(() => {
@@ -98,6 +101,17 @@ export default function ProdukPage() {
     // Reset validation state
     setValidationErrors([]);
     setExpiryExtensionWarning(null);
+    setMinPriceFieldError(null);
+
+    // Harga dinamis F7: field yang dikirim + validasi klien hanya bila flag aktif ikut terkirim.
+    const pricingFields = dynamicPricingFields(newProduct, editingProductId ? originalProductData : null);
+    if (pricingFields.dynamic_pricing_enabled === true) {
+      const minError = minPriceError(newProduct.min_price, parseInt(newProduct.rescue_price) || 0); // sama dengan payload
+      if (minError) {
+        setMinPriceFieldError(minError);
+        return;
+      }
+    }
     
     // Convert datetime-local to ISO
     const productionTimeISO = datetimeLocalToISO(newProduct.production_time);
@@ -151,6 +165,7 @@ export default function ProdukPage() {
       packaging_condition: newProduct.packaging_condition || "Standar",
       storage_method: newProduct.storage_method || "Sesuai",
       status: currentFtiStatus === "Tidak Layak Konsumsi" ? "Limbah" : "Aktif",
+      ...pricingFields,
     };
     // Edit: kirim hanya bila diubah, supaya produk lama dengan batas ambil yang sudah lewat tetap bisa diedit.
     if (pickupChanged && newProduct.pickup_deadline) {
@@ -176,7 +191,7 @@ export default function ProdukPage() {
         }
       }
 
-      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai" });
+      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai", dynamic_pricing_enabled: true, min_price: "" });
       setIsModalOpen(false);
       setAddMode(null);
       setEditingProductId(null);
@@ -184,6 +199,11 @@ export default function ProdukPage() {
       setValidationErrors([]);
       setExpiryExtensionWarning(null);
     } catch (error) {
+      if (isMinPriceServerError(error, productData)) {
+        // 422 dengan dynamic_pricing_enabled: true -> pesan server di bawah field min_price.
+        setMinPriceFieldError(error.message);
+        return;
+      }
       // Show API error as validation error
       setValidationErrors([error.message || "Gagal menyimpan produk"]);
     }
@@ -197,6 +217,9 @@ export default function ProdukPage() {
       production_time: p.production_time,
       expires_at: p.expires_at,
       pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
+      rescue_price: p.rescue_price || "",
+      min_price: p.min_price || "",
+      dynamic_pricing_enabled: p.dynamic_pricing_enabled,
     });
     
     // Populate form with existing data, converting ISO to datetime-local
@@ -212,11 +235,14 @@ export default function ProdukPage() {
       pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
       tags: p.tags || [],
       packaging_condition: p.packaging_condition || "Standar",
-      storage_method: p.storage_method || "Sesuai"
+      storage_method: p.storage_method || "Sesuai",
+      dynamic_pricing_enabled: p.dynamic_pricing_enabled,
+      min_price: p.min_price || ""
     });
     
     // Reset validation states
     setValidationErrors([]);
+    setMinPriceFieldError(null);
     setExpiryExtensionWarning(null);
     setIsProductionTimeEditable(false);
     
@@ -667,7 +693,7 @@ export default function ProdukPage() {
           <div className="card" style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h3 style={{ margin: 0 }}>{editingProductId ? "Edit Produk" : "Tambah Produk Baru"}</h3>
-              <button onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#6B7280' }}>&times;</button>
+              <button onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); setMinPriceFieldError(null); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#6B7280' }}>&times;</button>
             </div>
             
             <div>
@@ -701,6 +727,32 @@ export default function ProdukPage() {
                       <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Harga Rescue</label>
                       <input type="number" value={newProduct.rescue_price} onChange={(e) => setNewProduct({...newProduct, rescue_price: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB' }} />
                     </div>
+                  </div>
+                  <div style={{ border: '1px solid #E5E7EB', borderRadius: '8px', padding: '12px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem', fontWeight: 600, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={newProduct.dynamic_pricing_enabled}
+                        onChange={(e) => { setNewProduct({ ...newProduct, dynamic_pricing_enabled: e.target.checked }); setMinPriceFieldError(null); }}
+                      />
+                      Harga dinamis aktif
+                    </label>
+                    <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 10px 0' }}>
+                      Harga bisa turun otomatis sampai harga minimum (min_price) saat mendekati batas ambil.
+                    </p>
+                    <label htmlFor="modal-min-price" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Harga Minimum</label>
+                    <input
+                      id="modal-min-price"
+                      type="number"
+                      min="1"
+                      value={newProduct.min_price}
+                      disabled={!newProduct.dynamic_pricing_enabled}
+                      onChange={(e) => { setNewProduct({ ...newProduct, min_price: e.target.value }); setMinPriceFieldError(null); }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '8px', border: minPriceFieldError ? '1px solid #EF4444' : '1px solid #D1D5DB', backgroundColor: newProduct.dynamic_pricing_enabled ? '#fff' : '#F9FAFB' }}
+                    />
+                    {minPriceFieldError && (
+                      <p role="alert" style={{ fontSize: '0.75rem', color: '#DC2626', margin: '4px 0 0 0' }}>{minPriceFieldError}</p>
+                    )}
                   </div>
                   
                   <div style={{ marginTop: '10px', borderTop: '1px solid #E5E7EB', paddingTop: '15px' }}>
@@ -825,7 +877,7 @@ export default function ProdukPage() {
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
-                    <button className="btn-secondary" onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); }}>Batal</button>
+                    <button className="btn-secondary" onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); setMinPriceFieldError(null); }}>Batal</button>
                     <button className="btn-primary" onClick={handleAddProduct}>Simpan Produk</button>
                   </div>
                 </div>

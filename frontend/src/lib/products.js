@@ -68,6 +68,8 @@ export function normalizeProduct(raw) {
     category: base.category || "-",
     original_price: Number(base.original_price ?? 0),
     rescue_price: base.rescue_price ? Number(base.rescue_price) : null,
+    min_price: Number(base.min_price ?? 0),
+    dynamic_pricing_enabled: base.dynamic_pricing_enabled !== false, // tidak ada = default backend true
     stock: Number(base.stock ?? 0),
     weight_per_portion: Number(base.weight_per_portion ?? 0),
     score: rescueScore,

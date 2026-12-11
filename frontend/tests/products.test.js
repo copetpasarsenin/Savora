@@ -114,3 +114,15 @@ describe('Date Validation Helpers', () => {
     });
   });
 });
+
+describe('normalizeProduct dynamic pricing fields', () => {
+  it('keeps min_price and dynamic_pricing_enabled, default enabled when missing', () => {
+    const on = normalizeProduct({ id: 1, min_price: 8000, dynamic_pricing_enabled: true });
+    assert.strictEqual(on.min_price, 8000);
+    assert.strictEqual(on.dynamic_pricing_enabled, true);
+    const off = normalizeProduct({ id: 2, dynamic_pricing_enabled: false });
+    assert.strictEqual(off.dynamic_pricing_enabled, false);
+    assert.strictEqual(off.min_price, 0);
+    assert.strictEqual(normalizeProduct({ id: 3 }).dynamic_pricing_enabled, true);
+  });
+});

@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
 import { PRODUCT_TAGS } from "@/lib/constants";
 import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
+import { minPriceError, isMinPriceServerError } from "@/lib/pricing";
 import {
   LayoutDashboard,
   Package,
@@ -604,10 +605,11 @@ function FormField({
   label,
   children,
   hint,
+  htmlFor,
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-sm font-semibold text-foreground">{label}</label>
+      <label htmlFor={htmlFor} className="block text-sm font-semibold text-foreground">{label}</label>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
@@ -622,15 +624,19 @@ function Input({
   suffix,
   min,
   type = "text",
+  id,
+  disabled,
 }) {
   return (
-    <div className="flex items-center border border-border rounded-lg bg-input-background overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all">
+    <div className={`flex items-center border border-border rounded-lg bg-input-background overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all${disabled ? " opacity-50" : ""}`}>
       {prefix && (
         <span className="px-3 text-sm text-muted-foreground border-r border-border bg-muted py-2.5">{prefix}</span>
       )}
       <input
         type={type}
         min={min}
+        id={id}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -986,6 +992,39 @@ function ProductPreviewCard({
 
 // ─── Step 1 Component ─────────────────────────────────────────────────────────
 
+const rupiahValue = (v) => parseInt(String(v || "").replace(/\D/g, ""), 10) || 0;
+
+// Toggle harga dinamis F7 + harga minimum (dipakai produk reguler dan mystery box).
+function DynamicPricingFields({ form, set, error }) {
+  return (
+    <div className="mb-4 rounded-xl border border-border p-4 space-y-3">
+      <label className="flex items-center gap-2 text-sm font-semibold text-foreground cursor-pointer">
+        <input
+          type="checkbox"
+          checked={form.dynamicPricing}
+          onChange={(e) => set("dynamicPricing", e.target.checked)}
+          className="w-4 h-4 accent-primary"
+        />
+        Harga dinamis aktif
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Harga bisa turun otomatis sampai harga minimum (min_price) saat mendekati batas ambil.
+      </p>
+      <FormField label="Harga Minimum (Rp)" htmlFor="min-price" hint="Lebih dari 0 dan tidak melebihi harga rescue">
+        <Input
+          id="min-price"
+          value={form.minimumPrice}
+          onChange={(v) => set("minimumPrice", v)}
+          placeholder="15.000"
+          prefix="Rp"
+          disabled={!form.dynamicPricing}
+        />
+      </FormField>
+      {form.dynamicPricing && error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 function Step1Form({
   form,
   setForm,
@@ -994,8 +1033,13 @@ function Step1Form({
   const isMystery = form.productType === "mystery";
 
   function set(key, value) {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    // Pesan 422 server untuk min_price hilang begitu salah satu field harga diubah.
+    const clearsServerError = key === "minimumPrice" || key === "rescuePrice" || key === "dynamicPricing";
+    setForm((prev) => ({ ...prev, [key]: value, ...(clearsServerError ? { minPriceServerError: "" } : {}) }));
   }
+
+  const minPriceMessage = form.minPriceServerError
+    || (form.dynamicPricing ? minPriceError(rupiahValue(form.minimumPrice), rupiahValue(form.rescuePrice)) : null);
 
   const pickupError = form.expiresAt
     ? validatePickupDeadline(form.pickupDeadline, form.expiresAt)
@@ -1123,7 +1167,7 @@ function Step1Form({
           </h3>
           {!isMystery ? (
             <>
-              <div className="grid grid-cols-3 gap-4 mb-4">
+              <div className="grid grid-cols-2 gap-4 mb-4">
                 <FormField label="Harga Normal (Rp)">
                   <Input
                     value={form.normalPrice}
@@ -1153,15 +1197,8 @@ function Step1Form({
                     )}
                   </div>
                 </FormField>
-                <FormField label="Harga Minimum (Rp)" hint="Batas harga terendah yang bisa diterima">
-                  <Input
-                    value={form.minimumPrice}
-                    onChange={(v) => set("minimumPrice", v)}
-                    placeholder="15.000"
-                    prefix="Rp"
-                  />
-                </FormField>
               </div>
+              <DynamicPricingFields form={form} set={set} error={minPriceMessage} />
               <div className="grid grid-cols-3 gap-4">
                 <FormField label="Jumlah Produk">
                   <QuantityControl value={form.quantity} onChange={(v) => set("quantity", v)} />
@@ -1204,6 +1241,7 @@ function Step1Form({
                   </div>
                 </FormField>
               </div>
+              <DynamicPricingFields form={form} set={set} error={minPriceMessage} />
               <div className="grid grid-cols-3 gap-4 mb-4">
                 <FormField label="Jumlah Box">
                   <QuantityControl value={form.quantity} onChange={(v) => set("quantity", v)} />
@@ -1267,7 +1305,7 @@ function Step1Form({
           </button>
           <button
             onClick={onNext}
-            disabled={!form.qualityChecked || Boolean(pickupError)}
+            disabled={!form.qualityChecked || Boolean(pickupError) || Boolean(minPriceMessage)}
             className="px-6 py-2.5 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
           >
             Lanjut Penilaian
@@ -2116,6 +2154,8 @@ const DEFAULT_FORM = {
   normalPrice: "",
   rescuePrice: "",
   minimumPrice: "",
+  dynamicPricing: true, // dynamic_pricing_enabled, default aktif
+  minPriceServerError: "", // pesan 422 server untuk field min_price
   quantity: 1,
   weight: "",
   portion: "",
@@ -2165,6 +2205,7 @@ export default function App() {
   async function handlePublish() {
     setIsSubmitting(true);
     setSubmitError(null);
+    let payload = null;
 
     try {
       let uploadedPhotoUrl = "";
@@ -2207,7 +2248,7 @@ export default function App() {
       const productCategory = form.productType === "mystery" ? (form.mysteryCategory || form.category) : form.category;
 
       // Prepare payload sesuai model Product backend (umkm_id juga ditegakkan dari JWT di backend)
-      const payload = {
+      payload = {
         umkm_id: currentUser?.id || 1,
         name: productName,
         category: productCategory,
@@ -2216,6 +2257,7 @@ export default function App() {
         original_price: parseFloat(form.normalPrice.replace(/\D/g, "")) || 0,
         rescue_price: parseFloat(form.rescuePrice.replace(/\D/g, "")) || 0,
         min_price: parseFloat((form.minimumPrice || "").replace(/\D/g, "")) || 0,
+        dynamic_pricing_enabled: form.dynamicPricing, // form tambah selalu mengirim flag
         stock: form.quantity,
         weight_per_portion: weightGrams,
         pickup_address: currentUser?.address || "Alamat UMKM",
@@ -2244,6 +2286,12 @@ export default function App() {
       setPublished(true);
     } catch (error) {
       console.error("❌ Error saat publish produk:", error);
+      if (isMinPriceServerError(error, payload)) {
+        // 422 dengan dynamic_pricing_enabled: true -> pesan server di bawah field min_price (langkah 1).
+        setForm((prev) => ({ ...prev, minPriceServerError: error.message }));
+        setStep(1);
+        return;
+      }
       setSubmitError(error.message);
       alert(`Gagal menyimpan produk: ${error.message}`);
     } finally {
