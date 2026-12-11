@@ -24,7 +24,7 @@ Skrip ini:
 
 1. menyalakan `savora-local-db` kalau mati dan menunggu sampai siap;
 2. mengambil password DB dari env container (tidak dicetak);
-3. build backend ke folder sementara dan menjalankannya **dari folder itu**, jadi `backend/.env` tidak termuat (log menampilkan `.env file not found`; kalau baris itu tidak muncul, skrip batal). Env yang dipakai: `DATABASE_URL` ke `127.0.0.1:5433/savora`, semua `DB_*` kosong, `AUTO_MIGRATE=false`, `PORT=3001`, `RANKER_ALLOW_OVERRIDE=true`, `JWT_SECRET` dari `~/.savora-local/jwt_secret` (dibuat sekali, chmod 600, jadi login tetap berlaku setelah restart). Skrip menolak jalan kalau host DB bukan `127.0.0.1` atau `localhost`;
+3. build backend ke folder sementara dan menjalankannya **dari folder itu**, jadi `backend/.env` tidak termuat (log menampilkan `.env file not found`; kalau baris itu tidak muncul, skrip batal). Env yang dipakai: `DATABASE_URL` ke `127.0.0.1:5433/savora`, semua `DB_*` kosong, `AUTO_MIGRATE=false`, `PORT=3001`, `RANKER_ALLOW_OVERRIDE=true`, `JWT_SECRET` dari `~/.savora-local/jwt_secret` (dibuat sekali, chmod 600, jadi login tetap berlaku setelah restart), `PAYMENT_MODE=dev` dan `XENDIT_CALLBACK_TOKEN` dari `~/.savora-local/dev_callback_token` (lihat [Pembayaran (mode dev)](#pembayaran-mode-dev)). Skrip menolak jalan kalau host DB bukan `127.0.0.1` atau `localhost`;
 4. menjalankan frontend (`npm run dev`) dengan `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001`.
 
 Buka <http://localhost:3000/marketplace>. **Ctrl-C** menghentikan backend dan frontend sekaligus.
@@ -58,9 +58,40 @@ Seed demo dibatalkan dengan:
 backend/scripts/dev/seed-local.sh undo
 ```
 
+## Pembayaran (mode dev)
+
+`run-local.sh` menjalankan backend dengan `PAYMENT_MODE=dev`. Di mode ini backend **tidak pernah memanggil
+Xendit** dan tidak membuka koneksi keluar untuk pembayaran:
+
+- Checkout membuat order dan record `payments` dengan `provider = 'dev'`, `provider_order_id = 'dev-<order_id>'`,
+  dan `payment_url = http://localhost:3000/orders/<order_id>/pay`. Browser diarahkan ke halaman itu, yang
+  menampilkan "menunggu pembayaran" dan memeriksa status tiap 3 detik.
+- "Sudah bayar" disimulasikan lewat webhook yang sama dengan Xendit, dengan token dari
+  `~/.savora-local/dev_callback_token` (acak, dibuat sekali, chmod 600, tidak pernah dicetak):
+
+```bash
+curl -X POST localhost:3001/api/payments/xendit-webhook -H "x-callback-token: $(cat ~/.savora-local/dev_callback_token)" -H 'Content-Type: application/json' -d '{"id":"dev-123","status":"PAID"}'
+```
+
+Ganti `123` dengan ID order. Respons `200` = diterima. Order menjadi `PAID` dan mendapat pickup code, persis
+seperti webhook Xendit. Status `EXPIRED` dan `FAILED` bisa dikirim dengan cara yang sama (stok dikembalikan).
+Token salah atau kosong dibalas `401` dan status tidak berubah.
+
+Jaring pengaman opsional: `HTTPS_PROXY` diteruskan ke backend bila di-export, misalnya
+`HTTPS_PROXY=http://127.0.0.1:9 backend/scripts/dev/run-local.sh` membuat setiap request HTTPS keluar gagal.
+
+> **Peringatan:** `PAYMENT_MODE=dev` **tidak boleh ada** di environment rilis (`.env` server, dashboard
+> hosting, CI). Mode ini menandai order lunas tanpa uang masuk. Backend menolak start (`log.Fatal`) bila
+> `PAYMENT_MODE=dev` dipakai dengan database yang host-nya bukan `localhost`/`127.0.0.1`/`::1`, tetapi jangan
+> mengandalkan pengaman itu saja. Hanya nilai persis `dev` yang mengaktifkannya; tanpa variabel ini backend
+> memakai Xendit.
+
+Di luar mode dev: bila `XENDIT_SECRET_KEY` kosong, membuat order gagal dengan `502 PAYMENT_INIT_FAILED` tanpa
+request ke Xendit (ada peringatan saat startup). Bila `XENDIT_CALLBACK_TOKEN` kosong, semua webhook ditolak `401`.
+
 ## Fitur yang tidak jalan lokal
 
-- Pembayaran Xendit (kunci Xendit tidak diisi).
+- Pembayaran Xendit sungguhan (diganti mode dev di atas).
 - Upload gambar ke Supabase Storage. Gambar lama yang URL-nya di Supabase tetap tampil selama ada internet.
 - LLM, kecuali `LLM_API_KEY` (dan bila perlu `LLM_BASE_URL`, `LLM_MODEL`) di-export di shell sebelum menjalankan skrip.
 

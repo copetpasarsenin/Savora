@@ -13,6 +13,7 @@ DB_NAME=savora
 BACK_PORT=3001
 FRONT_PORT=3000
 SECRET_FILE="$HOME/.savora-local/jwt_secret"
+CALLBACK_FILE="$HOME/.savora-local/dev_callback_token"
 SAVORA="$(cd "$(dirname "$0")/../../.." && pwd)"
 
 mode=acmfr seed=0 restore=""
@@ -66,6 +67,10 @@ if [ ! -s "$SECRET_FILE" ]; then
 fi
 chmod 600 "$SECRET_FILE"
 
+# Token webhook untuk PAYMENT_MODE=dev: acak, tidak pernah dicetak (server listen di semua interface).
+[ -s "$CALLBACK_FILE" ] || (umask 077; openssl rand -hex 24 > "$CALLBACK_FILE")
+chmod 600 "$CALLBACK_FILE"
+
 # Restore opsional. Dump ~/savora_dumps diambil SEBELUM migrasi F3a, jadi migrasinya wajib dijalankan sesudahnya.
 if [ -n "$restore" ]; then
   [ -r "$restore" ] || die "File dump tidak bisa dibaca: $restore"
@@ -114,8 +119,10 @@ cat <<EOF
  Backend  : http://localhost:$BACK_PORT
  RANKER   : $mode   (override ?ranker=legacy|acmfr diizinkan)
  DB       : $DB_HOSTPORT/$DB_NAME   (container $DB_CONTAINER, AUTO_MIGRATE=false)
+ Pembayaran: PAYMENT_MODE=dev (simulasi, tanpa Xendit). Tandai order lunas:
+   curl -X POST localhost:$BACK_PORT/api/payments/xendit-webhook -H "x-callback-token: \$(cat $CALLBACK_FILE)" \\
+     -H 'Content-Type: application/json' -d '{"id":"dev-<order_id>","status":"PAID"}'
  Tidak jalan lokal:
-   - Pembayaran Xendit (XENDIT_* kosong)
    - Upload gambar ke Supabase Storage (SUPABASE_* kosong)
    - LLM: $llm
 EOF
@@ -152,12 +159,13 @@ set -m  # tiap job background dapat process group sendiri
 (
   cd "$TMP"
   for v in $(compgen -e); do
-    case "$v" in PATH|HOME|TZ|LLM_API_KEY|LLM_BASE_URL|LLM_MODEL|DYNAMIC_PRICING) ;; *) unset "$v" 2>/dev/null || true ;; esac
+    case "$v" in PATH|HOME|TZ|LLM_API_KEY|LLM_BASE_URL|LLM_MODEL|DYNAMIC_PRICING|HTTPS_PROXY) ;; *) unset "$v" 2>/dev/null || true ;; esac
   done
   export DATABASE_URL JWT_SECRET="$(cat "$SECRET_FILE")" TZ="${TZ:-Asia/Jakarta}" \
     DB_HOST= DB_PORT= DB_USER= DB_PASSWORD= DB_NAME= DB_SSLMODE= \
     AUTO_MIGRATE=false PORT=$BACK_PORT RANKER=$mode RANKER_ALLOW_OVERRIDE=true \
-    FRONTEND_BASE_URL="http://localhost:$FRONT_PORT"
+    FRONTEND_BASE_URL="http://localhost:$FRONT_PORT" \
+    PAYMENT_MODE=dev XENDIT_CALLBACK_TOKEN="$(cat "$CALLBACK_FILE")"
   exec ./savora-backend
 ) >"$TMP/backend.log" 2>&1 &
 BACK_PID=$!
@@ -171,6 +179,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 grep -q '.env file not found' "$TMP/backend.log" || { cat "$TMP/backend.log"; die "Log backend tidak menunjukkan .env dilewati. Batal."; }
+grep -q 'PAYMENT_MODE=dev: pembayaran DISIMULASIKAN' "$TMP/backend.log" || { cat "$TMP/backend.log"; die "Log backend tidak menunjukkan PAYMENT_MODE=dev. Batal."; }
 echo "✅ Backend siap di :$BACK_PORT (.env tidak termuat: \"$(grep -m1 '.env file not found' "$TMP/backend.log" | sed 's/^.*⚠️ //')\")"
 
 set -m
