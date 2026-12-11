@@ -7,6 +7,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -16,6 +17,11 @@ func main() {
 	// Load .env file
 	if err := godotenv.Load(".env"); err != nil {
 		log.Println("Warning: .env file not found, relying on environment variables")
+	}
+
+	// Seeder ini TRUNCATE semua tabel: hanya DB lokal, APP_ENV tidak berlaku.
+	if err := services.GuardLocalOnlyDBFromEnv(); err != nil {
+		log.Fatalf("❌ cmd/seed hanya boleh ke database lokal (TRUNCATE semua tabel), tanpa pengecualian: %v. Untuk kerja lokal pakai backend/scripts/dev/run-local.sh.", err)
 	}
 
 	// Connect to database

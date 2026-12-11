@@ -63,10 +63,76 @@ func CheckLocalDSN(dsn string) error {
 	return nil
 }
 
+// appEnvAtStart diambil saat inisialisasi paket, sebelum main() memuat .env: APP_ENV di .env tidak berlaku.
+var appEnvAtStart = os.Getenv("APP_ENV")
+
+const dbTargetHint = "Untuk kerja lokal pakai backend/scripts/dev/run-local.sh. Untuk produksi set APP_ENV=production."
+
+// CheckDBTarget: DB non-lokal hanya boleh bila appEnv persis "production".
+func CheckDBTarget(dsn, appEnv string) error {
+	if appEnv == "production" {
+		return nil
+	}
+	if err := CheckLocalDSN(dsn); err != nil {
+		return fmt.Errorf("database bukan lokal (%v) dan APP_ENV=production tidak diset di environment proses. %s", err, dbTargetHint)
+	}
+	return nil
+}
+
+// CheckProdSeedTarget: seeder ke DB non-lokal butuh APP_ENV=production DAN ALLOW_PROD_SEED=yes.
+func CheckProdSeedTarget(dsn, appEnv, allowProdSeed string) error {
+	if err := CheckDBTarget(dsn, appEnv); err != nil {
+		return err
+	}
+	if CheckLocalDSN(dsn) != nil && allowProdSeed != "yes" {
+		return fmt.Errorf("seed ke database non-lokal butuh APP_ENV=production DAN ALLOW_PROD_SEED=yes di environment proses (bukan .env). %s", dbTargetHint)
+	}
+	return nil
+}
+
+// dbTargetFromEnv: DSN dari env (boleh dari .env) + APP_ENV dari proses.
+func dbTargetFromEnv() (dsn, appEnv string, err error) {
+	if v := os.Getenv("APP_ENV"); v != appEnvAtStart {
+		log.Printf("⚠️ APP_ENV=%q dari .env DIABAIKAN; yang berlaku hanya APP_ENV dari environment proses (%q)", v, appEnvAtStart)
+	}
+	dsn, err = dsnFromEnv()
+	return dsn, appEnvAtStart, err
+}
+
+// GuardDBFromEnv dipanggil sebelum konek DB: tolak DB non-lokal tanpa APP_ENV=production dari proses.
+func GuardDBFromEnv() error {
+	dsn, appEnv, err := dbTargetFromEnv()
+	if err != nil {
+		return err
+	}
+	return CheckDBTarget(dsn, appEnv)
+}
+
+// GuardProdSeedFromEnv: seperti GuardDBFromEnv plus ALLOW_PROD_SEED=yes (nilai dari proses, diteruskan pemanggil).
+func GuardProdSeedFromEnv(allowProdSeedAtStart string) error {
+	dsn, appEnv, err := dbTargetFromEnv()
+	if err != nil {
+		return err
+	}
+	return CheckProdSeedTarget(dsn, appEnv, allowProdSeedAtStart)
+}
+
+// GuardLocalOnlyDBFromEnv: hanya DB lokal, APP_ENV diabaikan (untuk seeder destruktif).
+func GuardLocalOnlyDBFromEnv() error {
+	dsn, err := dsnFromEnv()
+	if err == nil {
+		err = CheckLocalDSN(dsn)
+	}
+	return err
+}
+
 func InitDB() error {
 	// Env DATABASE_URL/DB_* bisa mengarah ke produksi; tes wajib lewat TEST_DATABASE_URL (handlers/testdb_test.go).
 	if testing.Testing() {
 		return fmt.Errorf("services.InitDB dipanggil dari go test: ditolak, pakai TEST_DATABASE_URL lewat helper tes")
+	}
+	if err := GuardDBFromEnv(); err != nil {
+		return err
 	}
 
 	dsn, err := dsnFromEnv()

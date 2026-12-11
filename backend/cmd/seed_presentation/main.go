@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"log"
+	"os"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -13,6 +14,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// Diambil sebelum main() memuat .env: ALLOW_PROD_SEED di .env tidak berlaku.
+var allowProdSeedAtStart = os.Getenv("ALLOW_PROD_SEED")
+
 func main() {
 	log.Println("🌱 Memulai presentation seed (non-destruktif & idempoten)...")
 
@@ -20,6 +24,9 @@ func main() {
 		log.Println("⚠️ .env tidak ditemukan, memakai environment variables")
 	}
 
+	if err := services.GuardProdSeedFromEnv(allowProdSeedAtStart); err != nil {
+		log.Fatalf("❌ %v", err)
+	}
 	if err := services.InitDB(); err != nil {
 		log.Fatalf("❌ Gagal koneksi database: %v", err)
 	}

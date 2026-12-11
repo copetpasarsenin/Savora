@@ -6,6 +6,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 func main() {
@@ -14,6 +15,10 @@ func main() {
 	// Load .env file
 	if err := godotenv.Load("../.env"); err != nil {
 		log.Println("Warning: .env file not found, relying on environment variables")
+	}
+
+	if err := services.GuardDBFromEnv(); err != nil {
+		log.Fatalf("❌ %v", err)
 	}
 
 	// Connect to database

@@ -21,6 +21,11 @@ func main() {
 		log.Println("⚠️ .env file not found, using environment variables")
 	}
 
+	// Sebelum apa pun menyentuh DB/scheduler: DB non-lokal hanya dengan APP_ENV=production dari proses.
+	if err := services.GuardDBFromEnv(); err != nil {
+		log.Fatalf("❌ %v", err)
+	}
+
 	// Pilih payment service sebelum konek DB: PAYMENT_MODE=dev dengan DB non-lokal harus mati di sini.
 	paymentService, err := services.NewPaymentServiceFromEnv()
 	if err != nil {

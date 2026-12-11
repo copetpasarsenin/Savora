@@ -4,7 +4,29 @@ Demo berjalan di laptop terhadap container Postgres `savora-local-db` (`127.0.0.
 Belum ada deploy.
 
 > **Peringatan:** jangan jalankan backend dengan `backend/.env` biasa (`go run .` dari folder `backend/`).
-> `.env` itu mengarah ke Supabase, yang belum dimigrasi untuk AC-MFR. Selalu pakai `run-local.sh`.
+> `.env` itu mengarah ke Supabase **produksi** (scheduler NO_SHOW/pembayaran kedaluwarsa ikut jalan di sana).
+> Selalu pakai `run-local.sh`. Sejak 2026-12-12 backend menolak start bila DB-nya bukan lokal, lihat
+> [APP_ENV](#app_env-pengaman-db-produksi).
+
+## APP_ENV (pengaman DB produksi)
+
+Backend (`main.go`, juga `services.InitDB`) memeriksa host DB **sebelum** konek dan sebelum cron/scheduler
+jalan. Host selain `localhost`/`127.0.0.1`/`::1` (termasuk host fallback dan `?host=`) membuat backend berhenti
+dengan `log.Fatal`, kecuali `APP_ENV=production` (persis, huruf kecil) diset.
+
+- `APP_ENV` hanya dibaca dari **environment proses**, diambil sebelum `.env` dimuat. `APP_ENV` di file `.env`
+  diabaikan (muncul peringatan `APP_ENV=... dari .env DIABAIKAN`). Jadi `go run .` dengan `.env` produksi selalu
+  ditolak, walau `.env` itu berisi `APP_ENV=production`.
+- Produksi (Railway): set `APP_ENV=production` sebagai variabel environment layanan, bukan lewat file `.env`.
+- `run-local.sh` dan `test-local.sh` tidak perlu `APP_ENV` (DB lokal; `run-local.sh` juga membuang `APP_ENV`
+  dari shell).
+- `PAYMENT_MODE=dev` + DB non-lokal tetap fatal walau `APP_ENV=production`.
+- Perintah lain:
+  - `cmd/seed` (TRUNCATE semua tabel): **hanya DB lokal**, `APP_ENV` tidak berlaku.
+  - `cmd/seed_presentation`: DB non-lokal hanya bila `APP_ENV=production` **dan** `ALLOW_PROD_SEED=yes`,
+    keduanya dari environment proses.
+  - `cmd/repair-status`: DB non-lokal hanya bila `APP_ENV=production` dari environment proses.
+  - `backend/seeder` adalah binary Linux lama yang ter-commit, tanpa pengaman ini: jangan dijalankan.
 
 ## Prasyarat
 
