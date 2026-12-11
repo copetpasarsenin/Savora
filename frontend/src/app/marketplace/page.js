@@ -15,7 +15,8 @@ import {
   ShoppingCart,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer, urgencyLabel } from "@/lib/marketplace";
+import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
 import { useCart } from "@/lib/CartContext";
@@ -601,7 +602,8 @@ function MarketplaceContent() {
               const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
-              const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
+              const discountPercent = product.discountPercent;
+              const urgency = urgencyLabel(product);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
@@ -675,6 +677,11 @@ function MarketplaceContent() {
                           Sisa {product.stock} porsi
                         </span>
                       )}
+                      {urgency && (
+                        <div className="acmfr-labels">
+                          <span className={`acmfr-label is-${urgency.type}`}>{urgency.text}</span>
+                        </div>
+                      )}
                       {(product.recommendation_reason || product.smart_score != null) && (
                         <p style={{ fontSize: "11px", color: "#006a3f", fontWeight: 600, margin: "4px 0 6px 0", lineHeight: 1.3 }}>
                           {product.smart_score != null ? `Smart Score ${Math.round(product.smart_score)}` : ""}
@@ -691,8 +698,11 @@ function MarketplaceContent() {
                             <span className="beranda-price-discount">-{discountPercent}%</span>
                           </div>
                           <span className="beranda-price-rescue">
-                            Rp {product.rescue_price?.toLocaleString("id-ID") || "15.000"}
+                            Rp {unitPrice(product).toLocaleString("id-ID")}
                           </span>
+                          {isAutoDiscounted(product) && (
+                            <span style={{ display: "block", fontSize: "10px", fontWeight: 600, color: "#0b7a3b" }}>Harga turun otomatis</span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -785,7 +795,9 @@ function MarketplaceContent() {
               const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
-              const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
+              const discountPercent = product.discountPercent;
+              // Mode AC-MFR sudah menampilkan chip urgensi lewat acmfrLabels.
+              const urgency = isAcmfr ? null : urgencyLabel(product);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
@@ -861,6 +873,11 @@ function MarketplaceContent() {
                           Sisa {product.stock} porsi
                         </span>
                       )}
+                      {urgency && (
+                        <div className="acmfr-labels">
+                          <span className={`acmfr-label is-${urgency.type}`}>{urgency.text}</span>
+                        </div>
+                      )}
                       {isAcmfr ? (
                         <div className="acmfr-labels">
                           {acmfrLabels(product.acmfr).map((label) => (
@@ -883,8 +900,11 @@ function MarketplaceContent() {
                             <span className="beranda-price-discount">-{discountPercent}%</span>
                           </div>
                           <span className="beranda-price-rescue">
-                            Rp {product.rescue_price?.toLocaleString("id-ID") || "15.000"}
+                            Rp {unitPrice(product).toLocaleString("id-ID")}
                           </span>
+                          {isAutoDiscounted(product) && (
+                            <span style={{ display: "block", fontSize: "10px", fontWeight: 600, color: "#0b7a3b" }}>Harga turun otomatis</span>
+                          )}
                         </div>
                       </div>
                     </div>

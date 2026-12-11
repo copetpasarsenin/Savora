@@ -6,6 +6,7 @@ import {
 import { baseUrl } from './apiBase.js';
 import { getToken } from './auth.js';
 import { normalizeCategory } from './constants.js';
+import { unitPrice } from './pricing.js';
 
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1200&q=85";
 
@@ -29,7 +30,9 @@ export function normalizeMarketplaceProduct(raw) {
   const base = raw || {};
   const originalPrice = Number(base.original_price) || 0;
   const rescuePrice = Number(base.rescue_price) || originalPrice;
-  const fallbackDiscount = originalPrice > 0 ? Math.max(0, Math.round(((originalPrice - rescuePrice) / originalPrice) * 100)) : 0;
+  // Diskon terhadap harga coret (original_price) memakai harga tampil (harga dinamis F7 bila ada).
+  const shownPrice = unitPrice({ ...base, rescue_price: rescuePrice });
+  const fallbackDiscount = originalPrice > 0 ? Math.max(0, Math.round(((originalPrice - shownPrice) / originalPrice) * 100)) : 0;
 
   // Timestamp: terima ISO string atau epoch ms dari API. Fallback:
   // published_at ← created_at. Kalau keduanya kosong → undefined (jalur
@@ -145,6 +148,14 @@ function sameCategory(a, b) {
 const URGENCY_LABELS = { "High Urgency": "Segera diselamatkan", Moderate: "Mendesak" };
 
 // Label kartu dari blok "acmfr" respons ranker (skor angka sengaja tidak ditampilkan).
+// Chip urgensi untuk kartu yang tidak menampilkan acmfrLabels (mis. mode legacy):
+// urgency_level ranker bila ada, selain itu tier harga F7. Mapping sama, jadi tidak dobel.
+export function urgencyLabel(product) {
+  const level = product?.acmfr?.urgency_level ?? product?.pricing?.tier;
+  if (!URGENCY_LABELS[level]) return null;
+  return { type: level === "Moderate" ? "moderate" : "high", text: URGENCY_LABELS[level] };
+}
+
 export function acmfrLabels(signals) {
   const { urgency_level, distance_km, review_flag } = signals || {};
   const labels = [];
@@ -184,8 +195,8 @@ export function filterMarketplaceProducts(products, { search = "", category = "S
     // Filter promo: diskon >= 40%
     if (promo) {
       const originalPrice = Number(product.original_price) || 0;
-      const rescuePrice = Number(product.rescue_price) || originalPrice;
-      const discountPercent = originalPrice > 0 ? Math.round(((originalPrice - rescuePrice) / originalPrice) * 100) : 0;
+      const price = unitPrice(product) || originalPrice;
+      const discountPercent = originalPrice > 0 ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0;
       if (discountPercent < 40) return false;
     }
 
@@ -210,7 +221,7 @@ export function filterMarketplaceProducts(products, { search = "", category = "S
   });
 
   if (sort === "nearest") return [...filtered].sort((first, second) => first.distanceKm - second.distanceKm);
-  if (sort === "lowest-price") return [...filtered].sort((first, second) => first.rescue_price - second.rescue_price);
+  if (sort === "lowest-price") return [...filtered].sort((first, second) => unitPrice(first) - unitPrice(second));
   return filtered;
 }
 

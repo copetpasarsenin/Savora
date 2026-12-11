@@ -46,7 +46,7 @@ import {
   fetchUmkmKeywordSafety,
   normalizeSafetyLevel,
 } from "@/lib/reviews";
-import { computeCheckoutPricing } from "@/lib/pricing";
+import { computeCheckoutPricing, unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
@@ -287,7 +287,8 @@ export default function ProductDetailPage() {
     );
   }
 
-  const savings = product.original_price - product.rescue_price;
+  const price = unitPrice(product);
+  const savings = product.original_price - price;
   const reviewAverage = displayReviews.length ? (displayReviews.reduce((sum, review) => sum + review.rating, 0) / displayReviews.length).toFixed(1) : null;
   const hasSafetyBadge = displayReviews.length >= 1 || hasKeywordData || Boolean(normalizeSafetyLevel(product?.safety_level));
   const safetyBadgeStyle = safety.level.key === "gawat"
@@ -309,7 +310,7 @@ export default function ProductDetailPage() {
   const deadlineTime = new Date(now + pickupTimer.seconds * 1000);
   const deadlineHour = String(deadlineTime.getHours()).padStart(2, '0');
   const deadlineMinute = String(deadlineTime.getMinutes()).padStart(2, '0');
-  const totalPrice = computeCheckoutPricing(product.rescue_price, quantity).total;
+  const totalPrice = computeCheckoutPricing(price, quantity).total;
 
   // Cek qty produk ini yang sudah ada di cart
   const itemInCart = items.find(item => item.id === product.id);
@@ -440,9 +441,9 @@ export default function ProductDetailPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px' }}>
                 <span style={{ fontSize: '40px', fontWeight: '700', color: '#0b7a3b' }}>
-                  {formatRupiah(product.rescue_price)}
+                  {formatRupiah(price)}
                 </span>
-                {product.original_price > product.rescue_price && (
+                {product.original_price > price && (
                   <span style={{ fontSize: '16px', color: '#999999', textDecoration: 'line-through' }}>
                     {formatRupiah(product.original_price)}
                   </span>
@@ -452,6 +453,9 @@ export default function ProductDetailPage() {
                 <div style={{ display: 'inline-flex', alignItems: 'center', background: '#eaf8ec', padding: '4px 10px', borderRadius: '9999px', fontSize: '10px', fontWeight: '600', color: '#0b7a3b', width: 'fit-content' }}>
                   Hemat {formatRupiah(savings)}
                 </div>
+              )}
+              {isAutoDiscounted(product) && (
+                <span style={{ fontSize: '11px', fontWeight: '600', color: '#0b7a3b' }}>Harga turun otomatis mendekati batas ambil</span>
               )}
             </div>
 
@@ -839,8 +843,8 @@ export default function ProductDetailPage() {
                           </div>
                         )}
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                          <span style={{ fontSize: '11.6px', fontWeight: '700', color: '#0b7a3b' }}>{formatRupiah(item.rescue_price)}</span>
-                          {item.original_price > item.rescue_price && (
+                          <span style={{ fontSize: '11.6px', fontWeight: '700', color: '#0b7a3b' }}>{formatRupiah(unitPrice(item))}</span>
+                          {item.original_price > unitPrice(item) && (
                             <span style={{ fontSize: '9.9px', color: '#bbbbbb', textDecoration: 'line-through' }}>{formatRupiah(item.original_price)}</span>
                           )}
                         </div>

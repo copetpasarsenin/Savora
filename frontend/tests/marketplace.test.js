@@ -364,3 +364,30 @@ test("fetchRecommendedProducts skips network for non-numeric slug and returns er
     globalThis.fetch = originalFetch;
   }
 });
+
+import { urgencyLabel } from "../src/lib/marketplace.js";
+
+test("filterMarketplaceProducts lowest-price sorts by dynamic unit price, not rescue_price", () => {
+  const now = Date.now();
+  const base = { category: "Nasi", vendor: "V", distanceKm: 1, food_trust_status: "Fresh", stock: 5, _baseScore: 100, _publishMs: now - 3600000, _expiresMs: now + 3600000 };
+  const testProducts = [
+    { ...base, id: 1, name: "A", rescue_price: 10000, pricing: { unit_price: 6000 } },
+    { ...base, id: 2, name: "B", rescue_price: 8000, pricing: { unit_price: 8000 } },
+  ];
+  assert.deepEqual(filterMarketplaceProducts(testProducts, { sort: "lowest-price" }).map(p => p.id), [1, 2]);
+});
+
+test("normalizeMarketplaceProduct discountPercent uses unit price against original_price and keeps pricing", () => {
+  const p = normalizeMarketplaceProduct({ id: 9, original_price: 20000, rescue_price: 12000, pricing: { unit_price: 10000, tier: "Moderate" } });
+  assert.equal(p.discountPercent, 50);
+  assert.equal(p.rescue_price, 12000);
+  assert.equal(p.pricing.unit_price, 10000);
+});
+
+test("urgencyLabel maps tier to Indonesian labels, acmfr urgency first, Normal -> null", () => {
+  assert.deepEqual(urgencyLabel({ pricing: { tier: "High Urgency" } }), { type: "high", text: "Segera diselamatkan" });
+  assert.deepEqual(urgencyLabel({ pricing: { tier: "Moderate" } }), { type: "moderate", text: "Mendesak" });
+  assert.equal(urgencyLabel({ pricing: { tier: "Normal" } }), null);
+  assert.equal(urgencyLabel({}), null);
+  assert.equal(urgencyLabel({ acmfr: { urgency_level: "Moderate" }, pricing: { tier: "High Urgency" } }).text, "Mendesak");
+});

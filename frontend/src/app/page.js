@@ -22,7 +22,8 @@ import {
   Utensils,
   Lock,
 } from "lucide-react";
-import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProducts, cardTimer } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProducts, cardTimer, urgencyLabel } from "@/lib/marketplace";
+import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
@@ -269,7 +270,8 @@ export default function BerandaPage() {
                 const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
                 const hasReviews = product.reviews && product.reviews.length > 0;
                 const rating = hasReviews ? product.rating : null;
-                const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
+                const discountPercent = product.discountPercent;
+                const urgency = urgencyLabel(product);
 
                 return (
                   <div key={product.id} className="beranda-product-card">
@@ -320,6 +322,11 @@ export default function BerandaPage() {
                             Sisa {product.stock} porsi
                           </span>
                         )}
+                        {urgency && (
+                          <div className="acmfr-labels">
+                            <span className={`acmfr-label is-${urgency.type}`}>{urgency.text}</span>
+                          </div>
+                        )}
                         <div className="beranda-product-footer">
                           <div className="beranda-product-price">
                             <div className="beranda-price-old-row">
@@ -329,8 +336,11 @@ export default function BerandaPage() {
                               <span className="beranda-price-discount">-{discountPercent}%</span>
                             </div>
                             <span className="beranda-price-rescue">
-                              Rp {product.rescue_price.toLocaleString("id-ID")}
+                              Rp {unitPrice(product).toLocaleString("id-ID")}
                             </span>
+                            {isAutoDiscounted(product) && (
+                              <span style={{ display: "block", fontSize: "10px", fontWeight: 600, color: "#0b7a3b" }}>Harga turun otomatis</span>
+                            )}
                           </div>
                         </div>
                       </div>
