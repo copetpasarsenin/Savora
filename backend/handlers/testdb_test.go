@@ -5,7 +5,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/services"
 	"gorm.io/driver/postgres"
@@ -18,26 +17,13 @@ import (
 
 var testDB *gorm.DB
 
-var localDBHosts = map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
-
-// localTestDSN mengembalikan error kalau dsn kosong atau ada host (termasuk fallback
-// multi-host / ?host=) yang bukan lokal. Parsing sama dengan driver pgx yang dipakai gorm.
+// localTestDSN: aturan host lokal yang sama dengan pengaman PAYMENT_MODE=dev (services.CheckLocalDSN).
 func localTestDSN(dsn string) error {
 	if dsn == "" {
 		return fmt.Errorf("TEST_DATABASE_URL kosong")
 	}
-	cfg, err := pgconn.ParseConfig(dsn)
-	if err != nil {
-		return fmt.Errorf("TEST_DATABASE_URL tidak valid")
-	}
-	hosts := []string{cfg.Host}
-	for _, fb := range cfg.Fallbacks {
-		hosts = append(hosts, fb.Host)
-	}
-	for _, h := range hosts {
-		if !localDBHosts[h] {
-			return fmt.Errorf("host %q di TEST_DATABASE_URL bukan localhost/127.0.0.1/::1", h)
-		}
+	if err := services.CheckLocalDSN(dsn); err != nil {
+		return fmt.Errorf("TEST_DATABASE_URL: %w", err)
 	}
 	return nil
 }
