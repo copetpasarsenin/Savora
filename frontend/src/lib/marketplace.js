@@ -42,6 +42,7 @@ export function normalizeMarketplaceProduct(raw) {
   let publishMs = publishRaw ? new Date(publishRaw).getTime() : undefined;
   let expiresMs = expiresRaw ? new Date(expiresRaw).getTime() : undefined;
   const pickupMs = base.pickup_deadline ? new Date(base.pickup_deadline).getTime() : NaN;
+  const closingSoonMs = base.closing_soon_at ? new Date(base.closing_soon_at).getTime() : NaN;
 
   // FIX: Jika expires_at kosong tapi published_at ada, turunkan deadline absolut
   // dari published_at + timerMinutes agar timer konsisten lintas refresh.
@@ -82,6 +83,7 @@ export function normalizeMarketplaceProduct(raw) {
     _publishMs: Number.isFinite(publishMs) ? publishMs : undefined,
     _expiresMs: Number.isFinite(expiresMs) ? expiresMs : undefined,
     _pickupMs: Number.isFinite(pickupMs) ? pickupMs : undefined,
+    _closingSoonMs: Number.isFinite(closingSoonMs) ? closingSoonMs : undefined,
     _baseScore: baseScore,
     // Flag produk dengan timestamp asli vs fallback — timer hanya tampil jika true.
     hasRealTimer: Number.isFinite(pickupMs) || Number.isFinite(expiresMs),
@@ -102,6 +104,17 @@ export function cardTimer(product, now) {
     ended: Number.isFinite(targetMs) && targetMs <= now,
   };
 }
+
+/**
+ * Label "Segera berakhir": backend mengirim closing_soon_at = batas ambil − t_buf AC-MFR (satu sumber ambang).
+ * Tampil bila now > closing_soon_at dan batas belum lewat; sisa tepat t_buf belum berlabel (sama dengan L1).
+ */
+export function closingSoon(product, now) {
+  const at = product?._closingSoonMs;
+  return Number.isFinite(at) && now > at && !cardTimer(product, now).ended;
+}
+
+const CLOSING_LABEL = { type: "high", text: "Segera berakhir" };
 
 // Chip seksi rekomendasi saat ranker AC-MFR: klaim "personal" hanya bila profil user sudah terbentuk.
 export function acmfrChipLabel(userStatus) {
@@ -150,16 +163,21 @@ const URGENCY_LABELS = { "High Urgency": "Segera diselamatkan", Moderate: "Mende
 // Label kartu dari blok "acmfr" respons ranker (skor angka sengaja tidak ditampilkan).
 // Chip urgensi untuk kartu yang tidak menampilkan acmfrLabels (mis. mode legacy):
 // urgency_level ranker bila ada, selain itu tier harga F7. Mapping sama, jadi tidak dobel.
-export function urgencyLabel(product) {
+// Dengan `now`, "Segera berakhir" menggantikan chip urgensi (satu chip saja).
+export function urgencyLabel(product, now) {
+  if (closingSoon(product, now)) return CLOSING_LABEL;
   const level = product?.acmfr?.urgency_level ?? product?.pricing?.tier;
   if (!URGENCY_LABELS[level]) return null;
   return { type: level === "Moderate" ? "moderate" : "high", text: URGENCY_LABELS[level] };
 }
 
-export function acmfrLabels(signals) {
+// closing = closingSoon(produk, now): "Segera berakhir" menggantikan chip urgensi.
+export function acmfrLabels(signals, closing = false) {
   const { urgency_level, distance_km, review_flag } = signals || {};
   const labels = [];
-  if (URGENCY_LABELS[urgency_level]) {
+  if (closing) {
+    labels.push(CLOSING_LABEL);
+  } else if (URGENCY_LABELS[urgency_level]) {
     labels.push({ type: urgency_level === "Moderate" ? "moderate" : "high", text: URGENCY_LABELS[urgency_level] });
   }
   if (Number.isFinite(distance_km)) {

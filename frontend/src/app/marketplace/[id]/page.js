@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import {
   cardTimer,
+  closingSoon,
   computeProductScore,
   fetchMarketplaceProduct,
   fetchRecommendedProducts,
@@ -429,6 +430,7 @@ export default function ProductDetailPage() {
                 <Clock size={14} color="#666666" />
                 <span>Ambil sebelum {deadlineHour}:{deadlineMinute}</span>
               </div>
+              {closingSoon(product, now) && <span className="acmfr-label is-high">Segera berakhir</span>}
             </div>
 
             {/* Stock pill */}

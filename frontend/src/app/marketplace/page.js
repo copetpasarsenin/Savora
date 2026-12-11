@@ -15,7 +15,7 @@ import {
   ShoppingCart,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer, urgencyLabel } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
 import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
@@ -603,7 +603,7 @@ function MarketplaceContent() {
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
               const discountPercent = product.discountPercent;
-              const urgency = urgencyLabel(product);
+              const urgency = urgencyLabel(product, now);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
@@ -797,7 +797,7 @@ function MarketplaceContent() {
               const rating = hasReviews ? product.rating : null;
               const discountPercent = product.discountPercent;
               // Mode AC-MFR sudah menampilkan chip urgensi lewat acmfrLabels.
-              const urgency = isAcmfr ? null : urgencyLabel(product);
+              const urgency = isAcmfr ? null : urgencyLabel(product, now);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
@@ -880,7 +880,7 @@ function MarketplaceContent() {
                       )}
                       {isAcmfr ? (
                         <div className="acmfr-labels">
-                          {acmfrLabels(product.acmfr).map((label) => (
+                          {acmfrLabels(product.acmfr, closingSoon(product, now)).map((label) => (
                             <span key={label.type} className={`acmfr-label is-${label.type}`}>{label.text}</span>
                           ))}
                         </div>

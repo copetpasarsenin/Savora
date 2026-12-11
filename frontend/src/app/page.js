@@ -271,7 +271,7 @@ export default function BerandaPage() {
                 const hasReviews = product.reviews && product.reviews.length > 0;
                 const rating = hasReviews ? product.rating : null;
                 const discountPercent = product.discountPercent;
-                const urgency = urgencyLabel(product);
+                const urgency = urgencyLabel(product, now);
 
                 return (
                   <div key={product.id} className="beranda-product-card">

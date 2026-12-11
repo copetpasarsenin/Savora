@@ -99,3 +99,21 @@ test("API produk/rekomendasi mati: hasil kosong bertanda error, tanpa produk tir
     globalThis.fetch = originalFetch;
   }
 });
+
+test("closingSoon: ambang closing_soon_at dari backend, sisa tepat t_buf belum berlabel", async () => {
+  const { closingSoon, urgencyLabel } = await import("../src/lib/marketplace.js");
+  // Batas ambil 12:00, t_buf 15 menit -> closing_soon_at 11:45 (dihitung backend).
+  const p = normalizeMarketplaceProduct({ id: 9, pickup_deadline: "2026-12-11T12:00:00Z", closing_soon_at: "2026-12-11T11:45:00Z", pricing: { tier: "High Urgency" } });
+  const at = Date.parse("2026-12-11T11:45:00Z");
+  assert.equal(closingSoon(p, at - 1000), false);
+  assert.equal(closingSoon(p, at), false); // sisa tepat t_buf
+  assert.equal(closingSoon(p, at + 1000), true);
+  assert.equal(closingSoon(p, Date.parse("2026-12-11T12:00:00Z")), false); // batas lewat
+  assert.equal(closingSoon(normalizeMarketplaceProduct({ id: 10 }), at + 1000), false); // tanpa batas
+  // Tidak dobel: "Segera berakhir" menggantikan chip urgensi, bukan menambah.
+  assert.deepEqual(urgencyLabel(p, at + 1000), { type: "high", text: "Segera berakhir" });
+  assert.deepEqual(urgencyLabel(p, at - 1000), { type: "high", text: "Segera diselamatkan" });
+  const labels = acmfrLabels({ urgency_level: "High Urgency", distance_km: 1 }, closingSoon(p, at + 1000)).map((l) => l.text);
+  assert.deepEqual(labels, ["Segera berakhir", "1,0 km"]);
+  assert.deepEqual(acmfrLabels({ urgency_level: "Moderate" }, false).map((l) => l.text), ["Mendesak"]);
+});
