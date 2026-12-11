@@ -184,6 +184,8 @@ type MarketplaceProductResponse struct {
 	UmkmName    string      `json:"umkm_name,omitempty"`
 	SafetyLevel string      `json:"safety_level,omitempty"`
 	Pricing     acmfr.Price `json:"pricing"`
+	// ClosingSoonAt = batas ambil − t_buf AC-MFR; frontend memberi label "Segera berakhir" bila now > nilai ini.
+	ClosingSoonAt *time.Time `json:"closing_soon_at"`
 }
 
 // Map nama & safety di-key HANYA dengan users.id (= Product.UmkmID). umkm_profiles.id
@@ -258,10 +260,11 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 	enriched := make([]MarketplaceProductResponse, 0, len(products))
 	for _, p := range products {
 		enriched = append(enriched, MarketplaceProductResponse{
-			Product:     p,
-			UmkmName:    umkmNameByID[p.UmkmID],
-			SafetyLevel: safetyByUMKM[p.UmkmID],
-			Pricing:     services.PriceProduct(p, priors, now),
+			Product:       p,
+			UmkmName:      umkmNameByID[p.UmkmID],
+			SafetyLevel:   safetyByUMKM[p.UmkmID],
+			Pricing:       services.PriceProduct(p, priors, now),
+			ClosingSoonAt: services.ClosingSoonAt(p),
 		})
 	}
 

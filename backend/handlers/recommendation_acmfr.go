@@ -263,7 +263,8 @@ func acmfrResponse(r acmfrResult, prods map[uint]models.Product, names map[uint]
 				ScoreBreakdown: services.RecommendationBreakdown{
 					ContentSimilarity: it.SPref, UrgencyScore: it.SUrg, SafetyScore: safetyScore,
 				},
-				Pricing: services.PriceProduct(p, r.In.Priors, now), // prior & now sama dengan Rank
+				Pricing:       services.PriceProduct(p, r.In.Priors, now), // prior & now sama dengan Rank
+				ClosingSoonAt: services.ClosingSoonAt(p),
 			},
 			ACMFR: acmfrSignals{
 				SFinal: it.SFinal, SBase: it.SBase, SRep: it.SRep, SUrg: it.SUrg, SProx: it.SProx, SPref: it.SPref,

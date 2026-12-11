@@ -82,6 +82,7 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 	for i := range recs {
 		recs[i].UmkmName = umkmNameByID[recs[i].UmkmID]
 		recs[i].Pricing = services.PriceProduct(recs[i].Product, priors, now)
+		recs[i].ClosingSoonAt = services.ClosingSoonAt(recs[i].Product)
 	}
 	if ranker == rankerShadow {
 		shadowACMFR(c, recs)

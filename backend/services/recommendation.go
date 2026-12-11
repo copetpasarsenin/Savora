@@ -47,7 +47,8 @@ type RecommendedProduct struct {
 	SafetyLevel          string                  `json:"safety_level"`
 	RecommendationReason string                  `json:"recommendation_reason"`
 	ScoreBreakdown       RecommendationBreakdown `json:"score_breakdown"`
-	Pricing              acmfr.Price             `json:"pricing"` // F7: diisi handler lewat PriceProduct, sama untuk semua ranker
+	Pricing              acmfr.Price             `json:"pricing"`         // F7: diisi handler lewat PriceProduct, sama untuk semua ranker
+	ClosingSoonAt        *time.Time              `json:"closing_soon_at"` // label "Segera berakhir" bila now > nilai ini
 }
 
 // InitialFoodScore mengembalikan skor awal terkunci sesuai PRD Section 12.6.
