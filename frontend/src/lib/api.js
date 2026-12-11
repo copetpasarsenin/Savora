@@ -108,7 +108,12 @@ export async function apiFetch(path, options = {}) {
         (typeof errorData.error === 'string' ? errorData.error : errorData.error?.message) ||
         errorData.message ||
         `HTTP ${response.status}`;
-      throw new Error(errorMessage);
+      // status/code/data untuk caller yang perlu membedakan error (mis. 409 PRICE_CHANGED); message tetap sama.
+      throw Object.assign(new Error(errorMessage), {
+        status: response.status,
+        code: typeof errorData.code === 'string' ? errorData.code : errorData.error?.code,
+        data: errorData,
+      });
     }
 
     // Return parsed JSON jika response JSON, atau response object untuk non-JSON
