@@ -27,7 +27,7 @@ function formatRupiah(value) {
 
 export default function CartPage() {
   const router = useRouter();
-  const { items, count, removeItem, updateQty, clearCart, syncPrices, isHydrated, subtotal, serviceFee, total } = useCart();
+  const { items, count, removeItem, updateQty, clearCart, beginPriceSync, isHydrated, subtotal, serviceFee, total } = useCart();
   const [notice, setNotice] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [priceSyncFailed, setPriceSyncFailed] = useState(false);
@@ -36,13 +36,14 @@ export default function CartPage() {
   useEffect(() => {
     if (!isHydrated) return;
     let active = true;
+    const applyPrices = beginPriceSync(); // catat akun saat fetch dimulai
     fetchMarketplaceProducts().then((result) => {
       if (!active) return;
-      if (result.source === "api") syncPrices(result.products);
+      if (result.source === "api") applyPrices(result.products);
       else setPriceSyncFailed(true);
     });
     return () => { active = false; };
-    // syncPrices berubah tiap render; cukup sekali setelah hydration.
+    // beginPriceSync berubah tiap render; cukup sekali setelah hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated]);
   const checkoutItem = nextCheckoutItem(items);

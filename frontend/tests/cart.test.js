@@ -473,7 +473,8 @@ test("syncCartPrices menandai produk yang hilang dari marketplace atau stok habi
 // ---------------------------------------------------------------------------
 // Checkout per item: item berikutnya + hapus yang langsung tersimpan
 // ---------------------------------------------------------------------------
-import { nextCheckoutItem, removeSavedItem } from "../src/lib/cart.js";
+import { nextCheckoutItem, updateSavedCart, loadCartFor, saveCartFor, cartStorageEventAction, priceSyncWrite } from "../src/lib/cart.js";
+import { getCurrentUserNamespace } from "../src/lib/userStorage.js";
 
 test("nextCheckoutItem memilih item tersedia pertama, null bila tidak ada", () => {
   assert.equal(nextCheckoutItem([]), null);
@@ -493,7 +494,7 @@ for (const [label, user, key, otherKey] of [
   ["guest", null, "saveplate_cart_guest", "saveplate_cart_user_7"],
   ["user login", { id: 7 }, "saveplate_cart_user_7", "saveplate_cart_guest"],
 ]) {
-  test(`removeSavedItem langsung menulis localStorage (${label}) tanpa menyentuh keranjang lain`, () => {
+  test(`hapus item yang di-order langsung menulis localStorage (${label}) sebelum render/redirect, tanpa menyentuh keranjang lain`, () => {
     const storage = createMockLocalStorage();
     if (user) storage.setItem("saveplate_user", JSON.stringify(user));
     storage.setItem(key, JSON.stringify([{ id: "1", qty: 2 }, { id: "2", qty: 1 }]));
@@ -501,8 +502,11 @@ for (const [label, user, key, otherKey] of [
     storage.setItem(otherKey, other);
     global.window = { localStorage: storage };
 
-    removeSavedItem("1");
+    // Jalur yang sama dengan CartContext.removeItem: RMW sinkron atas namespace akun aktif.
+    const next = updateSavedCart(getCurrentUserNamespace(), (items) => removeItem(items, "1"));
 
+    // Storage sudah berubah saat fungsi kembali (belum ada render/redirect apa pun).
+    assert.deepEqual(next, [{ id: "2", qty: 1 }]);
     assert.deepEqual(JSON.parse(storage.getItem(key)), [{ id: "2", qty: 1 }]);
     assert.equal(storage.getItem(otherKey), other);
     assert.equal(storage.getItem("saveplate_cart"), null);
@@ -560,28 +564,33 @@ test("mergeCarts: sisi kosong / null mengembalikan sisi lain; input tidak dimuta
 // resolveNamespaceChange
 // ---------------------------------------------------------------------------
 
-test("resolveNamespaceChange: namespace sama -> state dipertahankan, tidak ada yang dibersihkan", () => {
+test("resolveNamespaceChange: namespace sama -> state dipertahankan, tidak ada yang ditulis/dibersihkan", () => {
   const state = [it(1, 1)];
   const r = resolveNamespaceChange("guest", "guest", state, { guest: [it(9, 9)] });
   assert.equal(r.items, state);
+  assert.equal(r.write, null);
   assert.deepEqual(r.clearNs, []);
 });
 
-test("resolveNamespaceChange: guest -> akun digabung, key guest dibersihkan", () => {
-  const r = resolveNamespaceChange("guest", "user_1", [it(2, 1)], { user_1: [it(1, 1)] });
+test("resolveNamespaceChange: guest -> akun digabung dari storage guest, hasil ditulis ke akun, key guest dibersihkan", () => {
+  // State guest basi ([]) diabaikan: sumber merge adalah isi storage guest terbaru.
+  const r = resolveNamespaceChange("guest", "user_1", [], { guest: [it(2, 1)], user_1: [it(1, 1)] });
   assert.deepEqual(r.items.map((i) => i.id), [1, 2]);
+  assert.deepEqual(r.write, { ns: "user_1", items: r.items });
   assert.deepEqual(r.clearNs, ["guest"]);
 });
 
-test("resolveNamespaceChange: guest -> akun dari tab lain (merge:false) memuat akun saja", () => {
-  const r = resolveNamespaceChange("guest", "user_1", [it(2, 1)], { user_1: [it(1, 1)] }, { merge: false });
+test("resolveNamespaceChange: guest -> akun dari tab lain (merge:false) memuat akun saja, tanpa menulis", () => {
+  const r = resolveNamespaceChange("guest", "user_1", [it(2, 1)], { guest: [it(2, 1)], user_1: [it(1, 1)] }, { merge: false });
   assert.deepEqual(r.items.map((i) => i.id), [1]);
+  assert.equal(r.write, null);
   assert.deepEqual(r.clearNs, []);
 });
 
 test("resolveNamespaceChange: akun -> guest memuat guest, state akun tidak bocor, tidak ada yang dibersihkan", () => {
   const r = resolveNamespaceChange("user_1", "guest", [it(1, 1)], { guest: [] });
   assert.deepEqual(r.items, []);
+  assert.equal(r.write, null);
   assert.deepEqual(r.clearNs, []);
 });
 
@@ -608,4 +617,102 @@ test("canAddToCart: tidak boleh bila ended, stok habis/tak diketahui, atau qty k
   assert.equal(canAddToCart({ id: 7 }, [], false), false);
   assert.equal(canAddToCart(p, [{ id: 7, qty: 2 }], false), false);
   assert.equal(canAddToCart(null, [], false), false);
+});
+
+// ---------------------------------------------------------------------------
+// Sinkron lintas tab: storage = sumber kebenaran, tab lain hanya membaca
+// ---------------------------------------------------------------------------
+
+test("cartStorageEventAction: key keranjang namespace aktif -> adopt; key namespace lain/key asing -> ignore", () => {
+  assert.equal(cartStorageEventAction("saveplate_cart_user_1", "user_1", "user_1"), "adopt");
+  assert.equal(cartStorageEventAction("saveplate_cart_guest", "user_1", "user_1"), "ignore");
+  assert.equal(cartStorageEventAction("saveplate_city", "user_1", "user_1"), "ignore");
+  assert.equal(cartStorageEventAction("saveplate_cart_user_1", null, "user_1"), "ignore", "belum hydration");
+});
+
+test("cartStorageEventAction: saveplate_user / clear() -> namespace bila akun berganti, adopt bila tetap", () => {
+  assert.equal(cartStorageEventAction("saveplate_user", "guest", "user_1"), "namespace");
+  assert.equal(cartStorageEventAction("saveplate_user", "user_1", "guest"), "namespace");
+  assert.equal(cartStorageEventAction(null, "user_1", "user_1"), "adopt");
+  assert.equal(cartStorageEventAction("saveplate_user", "user_1", "user_1"), "adopt");
+});
+
+test("priceSyncWrite: namespace berganti sejak fetch dimulai -> hasil dibuang (null)", () => {
+  const products = [{ id: "1", rescue_price: 9000, stock: 5 }];
+  assert.equal(priceSyncWrite("guest", "user_1", [it("1", 1)], products), null);
+  assert.equal(priceSyncWrite("user_1", "guest", [it("1", 1)], products), null);
+});
+
+test("priceSyncWrite: namespace sama -> sinkron atas isi storage TERBARU, item yang ditambah saat fetch tetap ada", () => {
+  // Item "2" ditambah (di tab mana pun) setelah fetch dimulai; tidak ada di daftar produk -> unavailable, tidak hilang.
+  const latest = [it("1", 2, 5, { unit_price: 10000 }), it("2", 1, 5)];
+  const products = [{ id: "1", rescue_price: 10000, pricing: { unit_price: 8000 }, stock: 1 }];
+  const out = priceSyncWrite("user_1", "user_1", latest, products);
+  assert.deepEqual(out.map((i) => [i.id, i.qty, i.unit_price, Boolean(i.unavailable)]), [["1", 1, 8000, false], ["2", 1, undefined, true]]);
+});
+
+test("updateSavedCart / loadCartFor: storage rusak (JSON invalid / bukan array) = keranjang kosong, tidak throw", () => {
+  for (const raw of ["{invalid json", JSON.stringify({ not: "array" }), "null"]) {
+    const storage = createMockLocalStorage();
+    storage.setItem("saveplate_cart_user_3", raw);
+    global.window = { localStorage: storage };
+    assert.deepEqual(loadCartFor("user_3"), []);
+    let next;
+    assert.doesNotThrow(() => { next = updateSavedCart("user_3", (items) => addItem(items, { id: "9", name: "X", rescue_price: 1, stock: 2 }, 1)); });
+    assert.deepEqual(next.map((i) => [i.id, i.qty]), [["9", 1]]);
+    assert.deepEqual(JSON.parse(storage.getItem("saveplate_cart_user_3")).map((i) => i.id), ["9"]);
+    delete global.window;
+  }
+});
+
+test("2 tab: B memproses login A sebelum merge A tertulis -> hasil merge tetap bertahan, B tidak pernah menulis", () => {
+  const storage = createMockLocalStorage();
+  const writes = [];
+  const shared = { ...storage, setItem: (k, v) => { writes.push(k); storage.setItem(k, v); }, removeItem: (k) => { writes.push(`rm:${k}`); storage.setItem(k, ""); } };
+  global.window = { localStorage: shared };
+  saveCartFor("user_1", [it("14", 5), it("13", 1)]); // keranjang akun dari sesi sebelumnya
+  saveCartFor("guest", [it("12", 1)]); // ditambah sebagai guest
+  writes.length = 0;
+
+  const tabA = { ns: "guest", items: loadCartFor("guest") };
+  const tabB = { ns: "guest", items: loadCartFor("guest") };
+  const storageOf = (ns) => ({ guest: loadCartFor("guest"), [ns]: loadCartFor(ns) });
+  const handleOtherTab = (tab, key) => {
+    const live = getCurrentUserNamespace();
+    const action = cartStorageEventAction(key, tab.ns, live);
+    if (action === "adopt") tab.items = loadCartFor(tab.ns);
+    if (action === "namespace") {
+      const r = resolveNamespaceChange(tab.ns, live, tab.items, storageOf(live), { merge: false });
+      assert.equal(r.write, null, "tab lain tidak menulis");
+      assert.deepEqual(r.clearNs, []);
+      tab.ns = live;
+      tab.items = r.items;
+    }
+  };
+
+  // 1. A login: saveplate_user tertulis.
+  shared.setItem("saveplate_user", JSON.stringify({ id: 1 }));
+  // 2. Event storage di B tiba SEBELUM A menulis merge: B memuat key akun yang masih lama.
+  handleOtherTab(tabB, "saveplate_user");
+  assert.deepEqual(tabB.items.map((i) => i.id), ["14", "13"]);
+  // 3. A menggabungkan dari storage dan menulis (sinkron di handler login).
+  const r = resolveNamespaceChange(tabA.ns, "user_1", tabA.items, storageOf("user_1"), { merge: true });
+  saveCartFor(r.write.ns, r.write.items);
+  r.clearNs.forEach((ns) => shared.removeItem(`saveplate_cart_${ns}`));
+  tabA.ns = "user_1";
+  tabA.items = r.items;
+  // 4. Event key keranjang akun tiba di B -> adopsi tanpa menulis.
+  handleOtherTab(tabB, "saveplate_cart_user_1");
+  handleOtherTab(tabB, "saveplate_cart_guest");
+
+  const merged = [["14", 5], ["13", 1], ["12", 1]];
+  const ids = (items) => items.map((i) => [i.id, i.qty]);
+  assert.deepEqual(ids(loadCartFor("user_1")), merged, "storage berisi hasil merge");
+  assert.deepEqual(ids(tabA.items), merged);
+  assert.deepEqual(ids(tabB.items), merged, "B mengadopsi hasil merge");
+  assert.deepEqual(loadCartFor("guest"), []);
+  assert.deepEqual(writes, ["saveplate_user", "saveplate_cart_user_1", "rm:saveplate_cart_guest"], "hanya A yang menulis");
+  // Reload di kedua tab = baca storage.
+  assert.deepEqual(ids(loadCartFor(getCurrentUserNamespace())), merged);
+  delete global.window;
 });

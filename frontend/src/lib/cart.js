@@ -70,11 +70,14 @@ export function nextCheckoutItem(items) {
 }
 
 /**
- * Hapus item dari keranjang TERSIMPAN sekarang juga: redirect penuh ke halaman bayar
- * bisa mendahului useEffect penyimpan di CartContext. Key akun sama (loadCart/saveCart).
+ * Read-modify-write sinkron atas keranjang TERSIMPAN milik namespace: fn menerima isi storage terbaru
+ * (bukan state React yang bisa basi), hasilnya langsung ditulis lalu dikembalikan untuk state.
+ * Karena sinkron, storage sudah berubah sebelum render/redirect berikutnya (mis. item yang di-order).
  */
-export function removeSavedItem(productId) {
-  saveCart(removeItem(loadCart(), productId));
+export function updateSavedCart(namespace, fn) {
+  const next = fn(loadCartFor(namespace));
+  saveCartFor(namespace, next);
+  return next;
 }
 
 /**
@@ -198,6 +201,18 @@ export function loadCartFor(namespace) {
 }
 
 /**
+ * Tulis keranjang milik namespace tertentu ("guest" atau "user_<id>").
+ */
+export function saveCartFor(namespace, items) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getNamespacedKey(STORAGE_KEY, namespace), JSON.stringify(items));
+  } catch (err) {
+    // Silent fail untuk quota exceeded, dll.
+  }
+}
+
+/**
  * Hapus keranjang tersimpan milik namespace tertentu.
  */
 export function clearSavedCartFor(namespace) {
@@ -237,16 +252,41 @@ export function mergeCarts(guestItems, accountItems) {
 
 /**
  * Tentukan isi keranjang saat namespace berganti (login/logout/ganti akun).
- * storage: { [namespace]: items[] } (isi tersimpan). Hasil: { items, clearNs } -> namespace yang key-nya harus dihapus.
- * - guest -> akun (merge=true): gabung state guest ke keranjang akun, key guest dibersihkan.
- * - selain itu: muat keranjang namespace baru apa adanya; state lama TIDAK dibawa (tidak bocor ke akun lain).
- * merge=false dipakai untuk perubahan dari tab lain (tab itu yang sudah menggabungkan).
+ * storage: { [namespace]: items[] } (isi tersimpan TERBARU). Hasil: { items, write, clearNs }:
+ * write = { ns, items } yang harus ditulis (atau null), clearNs = namespace yang key-nya harus dihapus.
+ * - guest -> akun (merge=true, tab yang login): gabung keranjang guest TERSIMPAN ke akun, tulis, hapus key guest.
+ * - selain itu: muat keranjang namespace baru apa adanya tanpa menulis; state lama TIDAK dibawa.
+ * merge=false untuk perubahan dari tab lain: tab itu yang menggabungkan & menulis; tab ini hanya membaca.
  */
 export function resolveNamespaceChange(prevNs, nextNs, stateItems, storage, { merge = true } = {}) {
-  if (prevNs === nextNs) return { items: stateItems, clearNs: [] };
+  if (prevNs === nextNs) return { items: stateItems, write: null, clearNs: [] };
   const stored = (storage && storage[nextNs]) || [];
   if (merge && prevNs === "guest") {
-    return { items: mergeCarts(stateItems, stored), clearNs: ["guest"] };
+    const items = mergeCarts((storage && storage.guest) || [], stored);
+    return { items, write: { ns: nextNs, items }, clearNs: ["guest"] };
   }
-  return { items: stored, clearNs: [] };
+  return { items: stored, write: null, clearNs: [] };
+}
+
+/**
+ * Reaksi tab terhadap event "storage" (perubahan dari tab LAIN). Tidak pernah berujung menulis.
+ * activeNs = namespace milik state tab ini, liveNs = namespace menurut storage sekarang.
+ * - "adopt": muat ulang keranjang activeNs dari storage ke state.
+ * - "namespace": akun berganti di tab lain -> ganti namespace (resolveNamespaceChange merge=false).
+ * - "ignore": key lain.
+ */
+export function cartStorageEventAction(key, activeNs, liveNs) {
+  if (activeNs == null) return "ignore"; // belum hydration: hydration akan membaca storage sendiri
+  if (key === getNamespacedKey(STORAGE_KEY, activeNs)) return "adopt";
+  if (key === null || key === "saveplate_user") return liveNs === activeNs ? "adopt" : "namespace";
+  return "ignore";
+}
+
+/**
+ * Hasil sinkron harga yang boleh ditulis: null bila namespace sudah berganti sejak fetch dimulai
+ * (hasil dibuang, tidak ditulis ke key mana pun); selain itu syncCartPrices atas isi storage TERBARU.
+ */
+export function priceSyncWrite(startNs, liveNs, storedItems, products) {
+  if (startNs !== liveNs) return null;
+  return syncCartPrices(storedItems, products);
 }

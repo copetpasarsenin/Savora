@@ -8,19 +8,23 @@ import {
   clearCart as clearCartPure,
   computeSubtotal,
   computeCartServiceFee,
-  syncCartPrices,
   loadCart,
-  saveCart,
-  removeSavedItem,
   loadCartFor,
+  saveCartFor,
+  updateSavedCart,
   clearSavedCartFor,
   resolveNamespaceChange,
+  cartStorageEventAction,
+  priceSyncWrite,
 } from "./cart";
 import { getCurrentUserNamespace } from "./userStorage";
 import { USER_CHANGED_EVENT } from "./auth";
 
 const CartContext = createContext(null);
 
+// localStorage = sumber kebenaran. Setiap perubahan lokal adalah read-modify-write SINKRON atas storage
+// terbaru lalu state mengikuti; perubahan dari tab lain hanya diadopsi ke state, tidak pernah ditulis balik.
+// (Dulu efek "simpan state tiap berubah" menggemakan state basi tab lain dan menimpa hasil merge login.)
 export function CartProvider({ children }) {
   const [items, setItems] = useState([]);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -46,28 +50,31 @@ export function CartProvider({ children }) {
     };
   }, []);
 
-  // Akun berganti (login/logout/ganti akun): ganti isi state sesuai resolveNamespaceChange, jangan pernah
-  // menulis state milik namespace lama ke key baru. merge=false untuk perubahan dari tab lain.
-  const syncCartNamespace = useCallback((merge = true) => {
+  // Akun berganti: merge=true (tab ini yang login) menggabung dari storage dan menulis sinkron di handler;
+  // merge=false (tab lain) hanya memuat keranjang akun baru tanpa menulis.
+  const syncCartNamespace = useCallback((merge) => {
     const prevNs = nsRef.current;
     const nextNs = getCurrentUserNamespace();
     if (prevNs === null || prevNs === nextNs) return;
-    const { items: nextItems, clearNs } = resolveNamespaceChange(
+    const { items: nextItems, write, clearNs } = resolveNamespaceChange(
       prevNs,
       nextNs,
       itemsRef.current,
       { guest: loadCartFor("guest"), [nextNs]: loadCartFor(nextNs) },
       { merge }
     );
-    nsRef.current = nextNs;
+    if (write) saveCartFor(write.ns, write.items);
     clearNs.forEach(clearSavedCartFor);
+    nsRef.current = nextNs;
     setItems(nextItems);
   }, []);
 
   useEffect(() => {
     const onSameTab = () => syncCartNamespace(true);
     const onOtherTab = (e) => {
-      if (e.key === null || e.key === "saveplate_user") syncCartNamespace(false);
+      const action = cartStorageEventAction(e.key, nsRef.current, getCurrentUserNamespace());
+      if (action === "adopt") setItems(loadCartFor(nsRef.current));
+      else if (action === "namespace") syncCartNamespace(false);
     };
     window.addEventListener(USER_CHANGED_EVENT, onSameTab);
     window.addEventListener("storage", onOtherTab);
@@ -77,37 +84,31 @@ export function CartProvider({ children }) {
     };
   }, [syncCartNamespace]);
 
-  // Persist ke localStorage setiap kali items berubah (kecuali saat hydration pertama).
-  // Pengaman: bila namespace sudah berganti tanpa terdeteksi, sinkronkan dulu, jangan simpan state lama.
-  useEffect(() => {
-    if (!isHydrated) return;
-    if (getCurrentUserNamespace() !== nsRef.current) {
-      syncCartNamespace();
-      return;
-    }
-    saveCart(items);
-  }, [items, isHydrated, syncCartNamespace]);
-
-  const addItem = (product, qty = 1) => {
-    setItems((current) => addItemPure(current, product, qty));
+  // Perubahan lokal: storage ditulis sebelum fungsi kembali (mis. item yang di-order hilang sebelum redirect).
+  const mutate = (fn) => {
+    // Akun berganti di tab lain tapi event-nya belum diproses: pindah namespace dulu, jangan tulis ke key lama.
+    if (nsRef.current !== null && nsRef.current !== getCurrentUserNamespace()) syncCartNamespace(false);
+    const ns = getCurrentUserNamespace();
+    const next = updateSavedCart(ns, fn);
+    nsRef.current = ns;
+    setItems(next);
   };
 
-  const removeItem = (productId) => {
-    removeSavedItem(productId);
-    setItems((current) => removeItemPure(current, productId));
-  };
+  const addItem = (product, qty = 1) => mutate((current) => addItemPure(current, product, qty));
+  const removeItem = (productId) => mutate((current) => removeItemPure(current, productId));
+  const updateQty = (productId, qty) => mutate((current) => updateQtyPure(current, productId, qty));
+  const clearCart = () => mutate(() => clearCartPure());
 
-  const updateQty = (productId, qty) => {
-    setItems((current) => updateQtyPure(current, productId, qty));
-  };
-
-  // Harga snapshot bisa basi (harga dinamis F7): perbarui dari daftar marketplace lengkap.
-  const syncPrices = (products) => {
-    setItems((current) => syncCartPrices(current, products));
-  };
-
-  const clearCart = () => {
-    setItems(clearCartPure());
+  // Harga snapshot bisa basi (harga dinamis F7). Panggil sebelum fetch; fungsi hasilnya menerapkan daftar
+  // marketplace lengkap ke isi storage terbaru, atau membuangnya bila akun sudah berganti selama fetch.
+  const beginPriceSync = () => {
+    const startNs = getCurrentUserNamespace();
+    return (products) => {
+      const next = priceSyncWrite(startNs, getCurrentUserNamespace(), loadCartFor(startNs), products);
+      if (!next) return;
+      saveCartFor(startNs, next);
+      if (nsRef.current === startNs) setItems(next);
+    };
   };
 
   const count = items.reduce((sum, item) => sum + item.qty, 0);
@@ -124,7 +125,7 @@ export function CartProvider({ children }) {
         removeItem,
         updateQty,
         clearCart,
-        syncPrices,
+        beginPriceSync,
         isHydrated,
         subtotal,
         serviceFee,
