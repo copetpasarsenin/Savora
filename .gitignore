@@ -91,3 +91,6 @@ Template Proposal CODE 6.0 (2).pdf
 ml/.venv/
 ml/__pycache__/
 ml/data/raw/
+
+# TestSprite (hasil uji lokal; berisi config login, log, URL bertanda tangan)
+testsprite_tests/
