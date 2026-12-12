@@ -45,6 +45,17 @@ export function addItem(items, product, qty) {
 }
 
 /**
+ * Bisakah 1 porsi produk ditambah dari kartu? Tidak bila timer habis (ended), stok habis/tak diketahui,
+ * atau qty di keranjang sudah = stok. Perbandingan id sama dengan addItem.
+ */
+export function canAddToCart(product, items, ended) {
+  const stock = Number(product?.stock);
+  if (ended || !product?.id || !(stock > 0)) return false;
+  const inCart = (items || []).find((item) => item.id === product.id);
+  return (inCart ? inCart.qty : 0) < stock;
+}
+
+/**
  * Hapus item dari keranjang berdasarkan productId.
  */
 export function removeItem(items, productId) {

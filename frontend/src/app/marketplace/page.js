@@ -12,7 +12,6 @@ import {
   Star,
   ChevronRight,
   SlidersHorizontal,
-  ShoppingCart,
   RefreshCw,
 } from "lucide-react";
 import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
@@ -21,6 +20,7 @@ import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/c
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
+import CardCartButton from "@/components/molecules/CardCartButton";
 import BuyerLocationBar, { useBuyerLocation } from "@/components/molecules/BuyerLocationBar";
 
 // Ikon dan warna per kategori, urutan sama dengan PRODUCT_CATEGORIES.
@@ -707,17 +707,7 @@ function MarketplaceContent() {
                       </div>
                     </div>
                   </Link>
-                  <button
-                    className="beranda-product-cart"
-                    disabled={timer.ended}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.location.href = `/marketplace/${product.id}`;
-                    }}
-                    aria-label="Tambah ke keranjang"
-                  >
-                    <ShoppingCart size={17} />
-                  </button>
+                  <CardCartButton product={product} ended={timer.ended} />
                 </div>
               );
             })}
@@ -910,17 +900,7 @@ function MarketplaceContent() {
                     </div>
                   </Link>
                   {isWaspada && <WaspadaBadge />}
-                  <button
-                    className="beranda-product-cart"
-                    disabled={timer.ended}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.location.href = `/marketplace/${product.id}`;
-                    }}
-                    aria-label="Tambah ke keranjang"
-                  >
-                    <ShoppingCart size={17} />
-                  </button>
+                  <CardCartButton product={product} ended={timer.ended} />
                 </div>
               );
             })}

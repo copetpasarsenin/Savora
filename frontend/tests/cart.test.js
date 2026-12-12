@@ -12,6 +12,7 @@ import {
   saveCart,
   mergeCarts,
   resolveNamespaceChange,
+  canAddToCart,
 } from "../src/lib/cart.js";
 
 // Mock localStorage untuk test
@@ -592,4 +593,19 @@ test("resolveNamespaceChange: akun -> akun lain memuat akun baru tanpa membawa s
 
 test("resolveNamespaceChange: simpanan akun baru kosong/tak ada -> []", () => {
   assert.deepEqual(resolveNamespaceChange("user_1", "user_2", [it(1, 1)], {}).items, []);
+});
+
+test("canAddToCart: boleh bila stok ada, timer belum habis, keranjang di bawah stok", () => {
+  const p = { id: 7, stock: 2 };
+  assert.equal(canAddToCart(p, [], false), true);
+  assert.equal(canAddToCart(p, [{ id: 7, qty: 1 }], false), true);
+});
+
+test("canAddToCart: tidak boleh bila ended, stok habis/tak diketahui, atau qty keranjang = stok", () => {
+  const p = { id: 7, stock: 2 };
+  assert.equal(canAddToCart(p, [], true), false);
+  assert.equal(canAddToCart({ id: 7, stock: 0 }, [], false), false);
+  assert.equal(canAddToCart({ id: 7 }, [], false), false);
+  assert.equal(canAddToCart(p, [{ id: 7, qty: 2 }], false), false);
+  assert.equal(canAddToCart(null, [], false), false);
 });

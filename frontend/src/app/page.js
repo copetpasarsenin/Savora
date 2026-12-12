@@ -13,7 +13,6 @@ import {
   Leaf,
   DollarSign,
   Footprints,
-  ShoppingCart,
   Award,
   Trophy,
   Globe,
@@ -26,6 +25,7 @@ import { fetchMarketplaceProducts, computeProductScore, filterMarketplaceProduct
 import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
+import CardCartButton from "@/components/molecules/CardCartButton";
 
 export default function BerandaPage() {
   const { count } = useCart();
@@ -345,17 +345,7 @@ export default function BerandaPage() {
                         </div>
                       </div>
                     </Link>
-                    <button
-                      className="beranda-product-cart"
-                      disabled={timer.ended}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        window.location.href = `/marketplace/${product.id}`;
-                      }}
-                      aria-label="Tambah ke keranjang"
-                    >
-                      <ShoppingCart size={17} />
-                    </button>
+                    <CardCartButton product={product} ended={timer.ended} />
                   </div>
                 );
               })
