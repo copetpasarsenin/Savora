@@ -49,20 +49,20 @@ func (MitraDonasiProfile) TableName() string {
 // PRD REVISI #40: surplus events (katering/hajatan) — customers can donate WITHOUT becoming UMKM
 type DonationOffer struct {
 	ID              uint       `gorm:"primaryKey" json:"id"`
-	DonorID         uint       `gorm:"not null" json:"donor_id"`              // User ID of donor (UMKM or Customer)
-	MitraID         *uint      `json:"mitra_id"`                              // Mitra who accepted (null if pending)
-	Title           string     `gorm:"size:255;not null" json:"title"`        // Judul penawaran
-	Description     string     `gorm:"type:text" json:"description"`          // Deskripsi makanan
-	FoodType        string     `gorm:"size:100" json:"food_type"`             // surplus_event, leftover, etc.
-	Category        string     `gorm:"size:50" json:"category"`               // Matches mitra category
-	Quantity        int        `gorm:"default:1" json:"quantity"`             // Jumlah porsi
-	WeightKg        float64    `gorm:"default:0" json:"weight_kg"`            // Berat dalam kg
-	AvailableFrom   time.Time  `json:"available_from"`                        // Waktu mulai tersedia
-	AvailableUntil  time.Time  `json:"available_until"`                       // Batas waktu pengambilan
-	PickupAddress   string     `gorm:"type:text" json:"pickup_address"`       // Alamat pengambilan
-	Status          string     `gorm:"size:50;default:PENDING" json:"status"` // PENDING, ACCEPTED, REJECTED, COMPLETED, EXPIRED, CANCELLED
-	Notes           string     `gorm:"type:text" json:"notes"`                // Catatan dari mitra
-	RejectionReason string     `gorm:"type:text" json:"rejection_reason"`     // Alasan penolakan
+	DonorID         uint       `gorm:"not null" json:"donor_id"`                 // User ID of donor (UMKM or Customer)
+	MitraID         *uint      `json:"mitra_id"`                                 // Mitra who accepted (null if pending)
+	Title           string     `gorm:"size:255;not null" json:"title"`           // Judul penawaran
+	Description     string     `gorm:"type:text" json:"description"`             // Deskripsi makanan
+	FoodType        string     `gorm:"size:100" json:"food_type"`                // surplus_event, leftover, etc.
+	Category        string     `gorm:"size:50" json:"category"`                  // Matches mitra category
+	Quantity        int        `gorm:"default:1" json:"quantity"`                // Jumlah porsi
+	WeightKg        float64    `gorm:"column:weight;default:0" json:"weight_kg"` // Berat dalam kg (kolom DB: weight)
+	AvailableFrom   time.Time  `json:"available_from"`                           // Waktu mulai tersedia
+	AvailableUntil  time.Time  `json:"available_until"`                          // Batas waktu pengambilan
+	PickupAddress   string     `gorm:"type:text" json:"pickup_address"`          // Alamat pengambilan
+	Status          string     `gorm:"size:50;default:PENDING" json:"status"`    // PENDING, ACCEPTED, REJECTED, COMPLETED, EXPIRED, CANCELLED
+	Notes           string     `gorm:"type:text" json:"notes"`                   // Catatan dari mitra
+	RejectionReason string     `gorm:"type:text" json:"rejection_reason"`        // Alasan penolakan
 	AcceptedAt      *time.Time `json:"accepted_at"`
 	CompletedAt     *time.Time `json:"completed_at"`
 	CreatedAt       time.Time  `json:"created_at"`
@@ -87,7 +87,7 @@ type DonationHistory struct {
 	PortionsSaved int       `gorm:"default:0" json:"portions_saved"` // Jumlah porsi yang diselamatkan
 	WeightKg      float64   `gorm:"default:0" json:"weight_kg"`      // Berat dalam kg
 	PickupDate    time.Time `json:"pickup_date"`
-	Notes         string    `gorm:"type:text" json:"notes"`
+	Notes         string    `gorm:"column:pickup_notes;type:text" json:"notes"` // kolom DB: pickup_notes
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 

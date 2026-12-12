@@ -2,7 +2,7 @@
 # Jalankan Savora lokal (backend + frontend) terhadap container Postgres savora-local-db.
 #   scripts/dev/run-local.sh [--legacy|--shadow] [--seed] [--restore <file.dump>]
 # --restore: drop+create DB lokal, pg_restore, migrasi F3a, lalu start seperti biasa (minta konfirmasi).
-# Migrasi F7 (idempoten) dijalankan tiap start, sesudah F3a.
+# Migrasi F7 lalu donation_columns (idempoten) dijalankan tiap start, sesudah F3a.
 # Backend dijalankan dari folder sementara di luar repo, jadi backend/.env (Supabase) tidak pernah termuat.
 # Kompatibel bash 3.2 (bawaan macOS).
 set -euo pipefail
@@ -111,6 +111,11 @@ fi
 echo "▶ Migrasi f7_dynamic_pricing_up.sql"
 docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
   psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/f7_dynamic_pricing_up.sql"
+
+# Migrasi donation_columns tiap start (idempoten), sesudah F7: donation_offers.title untuk accept/reject.
+echo "▶ Migrasi donation_columns_up.sql"
+docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
+  psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/donation_columns_up.sql"
 
 # 5. Seed opsional
 if [ "$seed" = 1 ]; then

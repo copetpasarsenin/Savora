@@ -23,6 +23,11 @@ f7_cols() {
     (table_name='orders' AND column_name IN ('unit_price','price_tier','s_urg') AND is_nullable='YES'))"
 }
 
+donation_cols() {
+  psql_c -d "$1" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+    AND table_name='donation_offers' AND column_name='title' AND is_nullable='NO' AND column_default IS NOT NULL"
+}
+
 psql_c -c "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" -c "CREATE DATABASE $SCRATCH"
 trap 'psql_c -c "DROP DATABASE IF EXISTS '"$SCRATCH"' WITH (FORCE)" -c "DROP DATABASE IF EXISTS '"$MIGDB"' WITH (FORCE)" && echo "DB $SCRATCH & $MIGDB di-drop."' EXIT
 
@@ -30,7 +35,8 @@ trap 'psql_c -c "DROP DATABASE IF EXISTS '"$SCRATCH"' WITH (FORCE)" -c "DROP DAT
 if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; then
   copy_schema "$SCRATCH"
   migrate "$SCRATCH" f7_dynamic_pricing_up.sql # sesudah F3a (sudah ada di skema savora); idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7."
+  migrate "$SCRATCH" donation_columns_up.sql # sesudah F7; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -42,6 +48,15 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   done
   [ "$got" = " down=0 up=4 up=4 down=0 up=4" ] || { echo "Migrasi F7 tidak bersih:$got"; exit 1; }
   echo "Migrasi F7 bersih:$got"
+
+  # Migrasi donation_columns down -> up -> up (idempoten) -> down -> up di DB scratch yang sama.
+  got=""
+  for step in down up up down up; do
+    migrate "$MIGDB" "donation_columns_$step.sql"
+    got="$got $step=$(donation_cols "$MIGDB")"
+  done
+  [ "$got" = " down=0 up=1 up=1 down=0 up=1" ] || { echo "Migrasi donation_columns tidak bersih:$got"; exit 1; }
+  echo "Migrasi donation_columns bersih:$got"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi
