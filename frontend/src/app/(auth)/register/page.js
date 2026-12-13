@@ -8,9 +8,11 @@ import { setToken, setUser, getRedirectAfterLogin, isAuthenticated, getUser } fr
 import Button from '@/components/atoms/Button';
 import Input from '@/components/atoms/Input';
 import { SUPPORTED_CITIES } from '@/lib/constants';
+import { useHydrated } from '@/lib/useHydrated';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '', city: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -102,7 +104,8 @@ export default function RegisterPage() {
           )}
 
           {/* Form */}
-          <form onSubmit={handleSubmit}>
+          {/* method="post": lapis kedua bila form ter-submit native, kredensial tidak masuk URL. */}
+          <form method="post" action="/register" onSubmit={handleSubmit}>
             {/* Nama Lengkap */}
             <div style={{ marginBottom: '16px' }}>
               <label style={labelStyle}>Nama Lengkap</label>
@@ -223,7 +226,7 @@ export default function RegisterPage() {
             <Button
               type="submit"
               variant="primary"
-              disabled={loading}
+              disabled={loading || !hydrated}
               style={{ width: '100%', height: '44px', borderRadius: '9999px', fontSize: '14px', fontWeight: 600, backgroundColor: '#1B7A43', marginBottom: '12px' }}
             >
               {loading ? 'Memproses...' : 'Daftar Sekarang'}
