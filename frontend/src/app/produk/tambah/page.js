@@ -737,23 +737,29 @@ function AllergenGrid({
     );
   }
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {ALLERGEN_OPTIONS.map((a) => (
-        <label key={a} className="flex items-center gap-2.5 cursor-pointer group">
-          <div
-            onClick={() => toggle(a)}
-            className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-              selected.includes(a)
-                ? "bg-primary border-primary"
-                : "border-border group-hover:border-primary/50"
-            }`}
-          >
-            {selected.includes(a) && <Check className="w-2.5 h-2.5 text-white" />}
-          </div>
-          <span className="text-sm text-foreground">{a}</span>
-        </label>
-      ))}
-    </div>
+    <fieldset>
+      <legend className="sr-only">Alergen</legend>
+      <div className="grid grid-cols-2 gap-2">
+        {ALLERGEN_OPTIONS.map((a) => (
+          <label key={a} className="flex items-center gap-2.5 cursor-pointer group">
+            <span className="relative flex flex-shrink-0">
+              <input
+                type="checkbox"
+                checked={selected.includes(a)}
+                onChange={() => toggle(a)}
+                className={`appearance-none w-4 h-4 rounded border-2 cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                  selected.includes(a)
+                    ? "bg-primary border-primary"
+                    : "border-border group-hover:border-primary/50"
+                }`}
+              />
+              {selected.includes(a) && <Check aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto w-2.5 h-2.5 text-white" />}
+            </span>
+            <span className="text-sm text-foreground">{a}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
