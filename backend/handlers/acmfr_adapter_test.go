@@ -151,11 +151,12 @@ func TestACMFRAdapterIntegration(t *testing.T) {
 	if len(in.Products) != 4 || in.Meta.Excluded[services.ExcludedNoDeadline] != 1 || in.Meta.PMinFixed != 1 {
 		t.Errorf("katalog=%d meta=%+v", len(in.Products), in.Meta)
 	}
-	if in.Meta.MuGlobalReviews < 30 && (in.Priors.MuGlobal != 4.0 || in.Meta.MuGlobalSource != services.MuGlobalFromDefault) {
+	// Ada review di DB -> μ_global = rerata DB, tanpa ambang jumlah (jurnal + referensi Python).
+	if in.Meta.MuGlobalReviews == 0 || in.Meta.MuGlobalSource != services.MuGlobalFromDB || in.Priors.MuGlobal == 4.0 {
 		t.Errorf("mu_global: %v %s", in.Priors.MuGlobal, in.Meta.MuGlobalSource)
 	}
-	// q̄_c Bakery = rata-rata initial_stock > 0 (pa1=10, pa3=6) = 8.
-	if in.Priors.QBarCat["Bakery & Pastry"] != 8 || in.Priors.MuEPP != 0.88 {
+	// q̄_c Bakery = rata-rata stock > 0 (pa1=3; pa3 stok 0 tidak dihitung) = 3.
+	if in.Priors.QBarCat["Bakery & Pastry"] != 3 || in.Priors.MuEPP != 0.88 {
 		t.Errorf("priors: %+v", in.Priors)
 	}
 

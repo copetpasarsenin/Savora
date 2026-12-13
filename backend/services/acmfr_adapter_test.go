@@ -206,11 +206,11 @@ func TestClusterOfCoveredByHCat(t *testing.T) {
 }
 
 func TestACMFRMuGlobal(t *testing.T) {
-	if mu, src := acmfrMuGlobal(29, 3.1); mu != 4.0 || src != MuGlobalFromDefault {
-		t.Errorf("29 review: got %v %s", mu, src)
+	if mu, src := acmfrMuGlobal(0, 0); mu != 4.0 || src != MuGlobalFromDefault {
+		t.Errorf("0 review: got %v %s", mu, src)
 	}
-	if mu, src := acmfrMuGlobal(30, 3.1); mu != 3.1 || src != MuGlobalFromDB {
-		t.Errorf("30 review: got %v %s", mu, src)
+	if mu, src := acmfrMuGlobal(1, 3.1); mu != 3.1 || src != MuGlobalFromDB {
+		t.Errorf("1 review: got %v %s", mu, src)
 	}
 }
 
@@ -218,7 +218,7 @@ func TestACMFRQBarCat(t *testing.T) {
 	got := acmfrQBarCat(map[string][2]int{"Bakery": {10, 1}, "Kue & Pastri": {20, 2}, "Nasi": {7, 1}})
 	want := map[string]float64{
 		"Bakery & Pastry": 10, "Main Course / Staples": 7,
-		"Healthy Food & Salad": 12, "Beverage": 12, "Dessert & Snack": 12,
+		"Healthy Food & Salad": 1, "Beverage": 1, "Dessert & Snack": 1,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %v", got)

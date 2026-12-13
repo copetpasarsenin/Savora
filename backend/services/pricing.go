@@ -99,8 +99,8 @@ func loadStockByCat(db *gorm.DB) (map[string][2]int, error) {
 		Sum, N   int
 	}
 	if err := db.Raw(`
-		SELECT category, SUM(initial_stock) AS sum, COUNT(*) AS n
-		FROM products WHERE initial_stock > 0 GROUP BY category`).Scan(&stocks).Error; err != nil {
+		SELECT category, SUM(stock) AS sum, COUNT(*) AS n
+		FROM products WHERE stock > 0 GROUP BY category`).Scan(&stocks).Error; err != nil {
 		return nil, fmt.Errorf("q_bar: %w", err)
 	}
 	out := make(map[string][2]int, len(stocks))

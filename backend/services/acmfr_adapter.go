@@ -16,9 +16,8 @@ import (
 
 const (
 	acmfrMuEPP            = 0.88 // K5, sesuai naskah
-	acmfrMuGlobalDefault  = 4.0  // K5: dipakai bila review < acmfrMuGlobalMinCount
-	acmfrMuGlobalMinCount = 30
-	acmfrQBarDefault      = 12.0 // q̄_c tanpa data initial_stock > 0 (nilai stress test)
+	acmfrMuGlobalDefault  = 4.0  // hanya bila DB belum punya review sama sekali (jurnal & referensi Python tidak mengatur n = 0)
+	acmfrQBarEmpty        = 1.0  // klaster tanpa stok > 0: q = 0 -> U_stock = 0 untuk q̄ > 0 berapa pun
 	acmfrSafetyWindowDays = 30
 
 	MuGlobalFromDB      = "db"
@@ -132,7 +131,7 @@ type acmfrData struct {
 	SellerKeywords map[uint]acmfrKeywords // users.id, jendela 30 hari
 	ReviewCount    int
 	ReviewAvg      float64
-	StockByCat     map[string][2]int // kategori mentah -> {SUM(initial_stock), COUNT} untuk initial_stock > 0
+	StockByCat     map[string][2]int // kategori mentah -> {SUM(stock), COUNT} untuk stock > 0
 }
 
 func loadACMFRData(db *gorm.DB, safetySince time.Time) (acmfrData, error) {
@@ -327,14 +326,16 @@ func acmfrSeller(r acmfrProductRow, rating acmfrRating, o acmfrOrders, k acmfrKe
 	}
 }
 
+// acmfrMuGlobal = rerata seluruh review (jurnal: training-data mean rating; Python data_loader tanpa ambang).
 func acmfrMuGlobal(n int, avg float64) (float64, string) {
-	if n >= acmfrMuGlobalMinCount {
+	if n > 0 {
 		return avg, MuGlobalFromDB
 	}
 	return acmfrMuGlobalDefault, MuGlobalFromDefault
 }
 
-// acmfrQBarCat = rata-rata initial_stock > 0 per klaster; klaster tanpa data -> acmfrQBarDefault.
+// acmfrQBarCat = rata-rata stok saat ini (stock > 0) per klaster, sama dengan referensi Python
+// (augmenter.py: q_sum_cat/q_cnt_cat atas q > 0). Produk ber-q > 0 selalu ikut menyusun q̄ klasternya.
 func acmfrQBarCat(stockByCat map[string][2]int) map[string]float64 {
 	sum, n := map[string]int{}, map[string]int{}
 	for cat, s := range stockByCat {
@@ -344,7 +345,8 @@ func acmfrQBarCat(stockByCat map[string][2]int) map[string]float64 {
 	}
 	out := make(map[string]float64, len(acmfrClusters))
 	for _, cl := range acmfrClusters {
-		out[cl] = acmfrQBarDefault
+		// shortcut: stok yang naik di antara query katalog dan query ini memakai acmfrQBarEmpty sampai request berikutnya.
+		out[cl] = acmfrQBarEmpty
 		if n[cl] > 0 {
 			out[cl] = float64(sum[cl]) / float64(n[cl])
 		}
