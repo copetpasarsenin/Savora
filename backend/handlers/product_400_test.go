@@ -14,10 +14,10 @@ func TestCreateProduct400Codes(t *testing.T) {
 	future := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	later := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	base := `"name":"x","stock":1,"weight_per_portion":100,"category":"Makanan Siap Saji"`
+	base := `"name":"x","stock":1,"weight_per_portion":100,"category":"Makanan Siap Saji","rescue_price":10000,"min_price":7000`
 	for _, c := range []struct{ name, body, code string }{
 		{"json rusak", `{`, "PRODUCT_BODY_INVALID"},
-		{"kategori", `{"name":"x","stock":1,"weight_per_portion":100,"category":"Bukan"}`, "PRODUCT_CATEGORY_INVALID"},
+		{"kategori", `{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":7000,"category":"Bukan"}`, "PRODUCT_CATEGORY_INVALID"},
 		{"pickup tanpa expires", fmt.Sprintf(`{%s,"pickup_deadline":%q}`, base, future), "PICKUP_NEEDS_EXPIRES_AT"},
 		{"pickup lampau", fmt.Sprintf(`{%s,"expires_at":%q,"pickup_deadline":%q}`, base, future, past), "PICKUP_IN_PAST"},
 		{"pickup lewat expires", fmt.Sprintf(`{%s,"expires_at":%q,"pickup_deadline":%q}`, base, future, later), "PICKUP_AFTER_EXPIRY"},

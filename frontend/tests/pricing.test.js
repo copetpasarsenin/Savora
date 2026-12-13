@@ -76,11 +76,22 @@ test("minPriceError enforces 0 < min_price <= rescue_price", () => {
   assert.match(minPriceError(0, 10000), /lebih dari 0/);
   assert.match(minPriceError("", 10000), /lebih dari 0/);
   assert.match(minPriceError(12000, 10000), /melebihi harga rescue/);
+  assert.match(minPriceError(-1, 10000), /negatif/);
 });
 
-test("isMinPriceServerError: hanya code INVALID_MIN_PRICE -> field min_price, 422 lain error umum", () => {
+test("minPriceError harga dinamis off: 0/kosong sah, min > rescue dan negatif tetap ditolak", () => {
+  assert.equal(minPriceError(0, 10000, false), null);
+  assert.equal(minPriceError("", 10000, false), null);
+  assert.equal(minPriceError(null, 10000, false), null);
+  assert.equal(minPriceError(10000, 10000, false), null);
+  assert.match(minPriceError(12000, 10000, false), /melebihi harga rescue/);
+  assert.match(minPriceError(-1, 10000, false), /negatif/);
+});
+
+test("isMinPriceServerError: hanya code PRODUCT_MIN_PRICE_INVALID -> field min_price, 422 lain error umum", () => {
   const err = (status, code) => Object.assign(new Error("x"), { status, code });
-  assert.equal(isMinPriceServerError(err(422, "INVALID_MIN_PRICE")), true);
+  assert.equal(isMinPriceServerError(err(422, "PRODUCT_MIN_PRICE_INVALID")), true);
+  assert.equal(isMinPriceServerError(err(422, "INVALID_MIN_PRICE")), false); // reason runtime, bukan code 422
   assert.equal(isMinPriceServerError(err(422, "PRODUCT_WEIGHT_INVALID")), false);
   assert.equal(isMinPriceServerError(err(422, "PRODUCT_STOCK_NEGATIVE")), false);
   assert.equal(isMinPriceServerError(err(422, undefined)), false);

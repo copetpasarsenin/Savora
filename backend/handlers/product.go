@@ -19,6 +19,7 @@ var (
 	errProductStockNegative = errors.New("Stok produk tidak boleh negatif")
 	errProductWeightInvalid = errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
 	errMinPriceInvalid      = errors.New("Harga dinamis aktif: harga minimum wajib lebih dari 0 dan tidak melebihi harga rescue")
+	errMinPriceOutOfRange   = errors.New("Harga minimum tidak boleh negatif atau melebihi harga rescue")
 
 	errPickupNeedsExpiry = errors.New("Tenggat ambil butuh waktu kedaluwarsa (expires_at)")
 	errPickupInPast      = errors.New("Tenggat ambil harus setelah waktu sekarang")
@@ -38,7 +39,8 @@ var productInputErrors = []struct {
 	{errProductNameRequired, "PRODUCT_NAME_REQUIRED"},
 	{errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
 	{errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
-	{errMinPriceInvalid, services.PricingOffInvalidMin},
+	{errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+	{errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
 	{models.ErrAllergenInvalid, "PRODUCT_ALLERGEN_INVALID"},
 	{errPickupNeedsExpiry, "PICKUP_NEEDS_EXPIRES_AT"},
 	{errPickupInPast, "PICKUP_IN_PAST"},
@@ -86,12 +88,18 @@ func validateProductInput(name string, stock int, weightPerPortion float64) erro
 	return nil
 }
 
-// validateDynamicPricing (K1): 422 hanya bila body EKSPLISIT mengirim dynamic_pricing_enabled: true
-// dengan min_price tidak sah. Tidak dikirim = disimpan apa adanya; min_price tidak sah lalu ditangani
-// runtime (harga dinamis off, dijual di rescue_price).
-func validateDynamicPricing(sentEnabled *bool, rescuePrice, minPrice float64) error {
-	if sentEnabled != nil && *sentEnabled && !services.ValidMinPrice(minPrice, rescuePrice) {
+// validateMinPrice: aturan harga F7 atas nilai efektif (create, atau tersimpan ⊕ yang ditulis update).
+// Selalu: min_price 0 (belum diisi) atau 0 < min_price <= rescue_price. requireMin (harga dinamis on):
+// min_price wajib diisi. Satu-satunya validasi harga; dipakai CreateProduct dan UpdateProduct.
+func validateMinPrice(requireMin bool, rescuePrice, minPrice float64) error {
+	if services.ValidMinPrice(minPrice, rescuePrice) {
+		return nil
+	}
+	if requireMin {
 		return errMinPriceInvalid
+	}
+	if minPrice != 0 {
+		return errMinPriceOutOfRange
 	}
 	return nil
 }
@@ -323,8 +331,8 @@ func CreateProduct(c *fiber.Ctx) error {
 	if err := validateProductInput(product.Name, product.Stock, product.WeightPerPortion); err != nil {
 		return productInputError(c, err)
 	}
-	// nil (tidak dikirim) -> GORM melewati kolom, default DB true berlaku.
-	if err := validateDynamicPricing(product.DynamicPricingEnabled, product.RescuePrice, product.MinPrice); err != nil {
+	// Flag nil (tidak dikirim) = default DB true, jadi min_price wajib sah.
+	if err := validateMinPrice(product.DynamicPricingOn(), product.RescuePrice, product.MinPrice); err != nil {
 		return productInputError(c, err)
 	}
 	allergens, err := models.ValidateAllergens(product.Allergens)
@@ -448,15 +456,23 @@ func UpdateProduct(c *fiber.Ctx) error {
 	if updateData.Stock < 0 {
 		return productInputError(c, errProductStockNegative)
 	}
-	// Nilai harga efektif sesudah update: yang dikirim, atau yang tersimpan.
-	rescue, minPrice := product.RescuePrice, product.MinPrice
-	if _, sent := rawBody["rescue_price"]; sent {
+	// Nilai harga efektif sesudah update = yang benar-benar ditulis, atau yang tersimpan.
+	// rescue_price 0 tidak ditulis (Updates melewati nol), jadi juga tidak dihitung.
+	rescue, minPrice, enabled := product.RescuePrice, product.MinPrice, product.DynamicPricingOn()
+	_, minSent := rawBody["min_price"]
+	rescueSent := updateData.RescuePrice != 0
+	if rescueSent {
 		rescue = updateData.RescuePrice
 	}
-	if _, sent := rawBody["min_price"]; sent {
+	if minSent {
 		minPrice = updateData.MinPrice
 	}
-	if err := validateDynamicPricing(updateData.DynamicPricingEnabled, rescue, minPrice); err != nil {
+	if updateData.DynamicPricingEnabled != nil {
+		enabled = *updateData.DynamicPricingEnabled
+	}
+	// Produk lama (min 0, flag on) tetap bisa diedit tanpa menyentuh harga; runtime sudah off (INVALID_MIN_PRICE).
+	pricingTouched := minSent || rescueSent || updateData.DynamicPricingEnabled != nil
+	if err := validateMinPrice(enabled && pricingTouched, rescue, minPrice); err != nil {
 		return productInputError(c, err)
 	}
 	if _, sent := rawBody["allergens"]; sent {

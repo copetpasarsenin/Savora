@@ -14,23 +14,24 @@ import (
 	"github.com/saveplate/backend/models"
 )
 
-func TestValidateDynamicPricing(t *testing.T) {
-	on, off := true, false
+func TestValidateMinPrice(t *testing.T) {
 	for _, c := range []struct {
-		sent       *bool
+		require    bool
 		rescue, mn float64
-		ok         bool
+		want       error
 	}{
-		{nil, 10000, 0, true}, // K1: tidak dikirim -> tidak divalidasi
-		{&off, 10000, 0, true},
-		{&on, 10000, 0, false},
-		{&on, 10000, -1, false},
-		{&on, 10000, 10001, false},
-		{&on, 10000, 10000, true},
-		{&on, 10000, 7000, true},
+		{true, 10000, 0, errMinPriceInvalid}, // on: wajib diisi
+		{true, 10000, -1, errMinPriceInvalid},
+		{true, 10000, 10001, errMinPriceInvalid},
+		{true, 10000, 10000, nil}, // min = rescue sah
+		{true, 10000, 7000, nil},
+		{false, 10000, 0, nil}, // off / tidak menyentuh harga: 0 = belum diisi
+		{false, 10000, 10001, errMinPriceOutOfRange},
+		{false, 10000, -1, errMinPriceOutOfRange},
+		{false, 10000, 10000, nil},
 	} {
-		if err := validateDynamicPricing(c.sent, c.rescue, c.mn); (err == nil) != c.ok {
-			t.Errorf("sent=%v rescue=%v min=%v: err=%v want ok=%v", c.sent, c.rescue, c.mn, err, c.ok)
+		if err := validateMinPrice(c.require, c.rescue, c.mn); err != c.want {
+			t.Errorf("require=%v rescue=%v min=%v: err=%v want %v", c.require, c.rescue, c.mn, err, c.want)
 		}
 	}
 }
@@ -86,15 +87,27 @@ func TestProductDynamicPricingFlagDB(t *testing.T) {
 		return *p.DynamicPricingEnabled
 	}
 
-	// Create tanpa field: tersimpan true, respons true (bukan null). min_price 0 tetap diterima (K1).
-	code, def := create(`,"min_price":0`)
+	// Create tanpa flag = harga dinamis on: min_price wajib 0 < min <= rescue.
+	for _, mn := range []string{"0", "null", "-1", "10001"} {
+		if code, m := create(`,"min_price":` + mn); code != 422 || m["code"] != "PRODUCT_MIN_PRICE_INVALID" {
+			t.Errorf("create tanpa flag min=%s: %d %v", mn, code, m)
+		}
+	}
+	// Create tanpa flag, min = rescue: tersimpan true, respons true (bukan null).
+	code, def := create(`,"min_price":10000`)
 	if code != 201 || def["dynamic_pricing_enabled"] != true || !stored(def["id"]) {
 		t.Fatalf("create tanpa field: %d %v", code, def)
 	}
-	// Create false: tersimpan false.
+	// Create false: tersimpan false; min 0/null boleh, min > rescue tetap 422.
 	code, offP := create(`,"min_price":0,"dynamic_pricing_enabled":false`)
 	if code != 201 || offP["dynamic_pricing_enabled"] != false || stored(offP["id"]) {
 		t.Fatalf("create false: %d %v", code, offP)
+	}
+	if code, m := create(`,"min_price":null,"dynamic_pricing_enabled":false`); code != 201 || m["min_price"] != 0.0 {
+		t.Errorf("create false min null: %d %v", code, m)
+	}
+	if code, m := create(`,"min_price":10001,"dynamic_pricing_enabled":false`); code != 422 || m["code"] != "PRODUCT_MIN_PRICE_INVALID" {
+		t.Errorf("create false min > rescue: %d %v", code, m)
 	}
 	// Create true eksplisit dengan min_price tidak sah: 422.
 	for _, mn := range []string{"0", "10001"} {
@@ -126,7 +139,7 @@ func TestProductDynamicPricingFlagDB(t *testing.T) {
 		t.Fatalf("update tanpa field (true): %d %v", code, m)
 	}
 	// Update true eksplisit memakai min_price tersimpan (0) -> 422; dengan min_price sah -> 200.
-	if code, m := put(def["id"], `{"dynamic_pricing_enabled":true}`); code != 422 {
+	if code, m := put(offP["id"], `{"dynamic_pricing_enabled":true}`); code != 422 {
 		t.Fatalf("update true, min tersimpan 0: %d %v", code, m)
 	}
 	if code, m := put(offP["id"], `{"dynamic_pricing_enabled":true,"min_price":8000}`); code != 200 || m["dynamic_pricing_enabled"] != true || !stored(offP["id"]) {
@@ -150,7 +163,7 @@ func TestProductDynamicPricingFlagDB(t *testing.T) {
 			t.Errorf("marketplace produk %v: flag=%v pricing=%v", p["id"], p["dynamic_pricing_enabled"], p["pricing"])
 		}
 	}
-	if seen != 3 {
-		t.Errorf("marketplace: %d produk tes, want 3", seen)
+	if seen != 4 { // def, offP, onP, + create false dengan min null
+		t.Errorf("marketplace: %d produk tes, want 4", seen)
 	}
 }

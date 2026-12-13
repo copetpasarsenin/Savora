@@ -55,17 +55,23 @@ func putFixture(t *testing.T, mod func(*models.Product), body string) (models.Pr
 
 // Nilai nol yang DIKIRIM eksplisit harus tersimpan (min_price, stock); field yang tidak dikirim tetap.
 func TestUpdateProductZeroValuesDB(t *testing.T) {
-	t.Run("min_price 0 tersimpan, field lain tetap, runtime off", func(t *testing.T) {
-		before, code, resp, got := putFixture(t, nil, `{"min_price":0}`)
-		if code != 200 || got.MinPrice != 0 || resp["min_price"] != 0.0 {
+	t.Run("min_price 0 + flag false tersimpan, field lain tetap", func(t *testing.T) {
+		before, code, resp, got := putFixture(t, nil, `{"min_price":0,"dynamic_pricing_enabled":false}`)
+		if code != 200 || got.MinPrice != 0 || resp["min_price"] != 0.0 || *got.DynamicPricingEnabled {
 			t.Fatalf("min_price: code=%d stored=%v resp=%v", code, got.MinPrice, resp["min_price"])
 		}
 		if got.Name != before.Name || got.RescuePrice != before.RescuePrice || got.OriginalPrice != before.OriginalPrice ||
 			got.Stock != before.Stock || got.InitialStock != before.InitialStock || got.WeightPerPortion != before.WeightPerPortion ||
-			got.Category != before.Category || !got.PickupDeadline.Equal(*before.PickupDeadline) || !*got.DynamicPricingEnabled {
+			got.Category != before.Category || !got.PickupDeadline.Equal(*before.PickupDeadline) {
 			t.Errorf("field tak dikirim berubah: before=%+v got=%+v", before, got)
 		}
-		// Flag tersimpan true tapi tidak dikirim: tidak divalidasi (K1), runtime harga dinamis off.
+	})
+
+	t.Run("produk lama min 0 flag on: edit tanpa harga 200, runtime off", func(t *testing.T) {
+		_, code, _, got := putFixture(t, func(p *models.Product) { p.MinPrice = 0 }, `{"stock":4}`)
+		if code != 200 || got.Stock != 4 {
+			t.Fatalf("code=%d stock=%d", code, got.Stock)
+		}
 		priors, err := services.LoadPricingPriors(database.DB)
 		if err != nil {
 			t.Fatal(err)
@@ -142,6 +148,27 @@ func TestUpdateProductZeroValuesDB(t *testing.T) {
 	})
 }
 
+// Kasus harga sah pada update parsial (fixture rescue 20000, min 12000, flag on).
+func TestUpdateProductMinPriceValidDB(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		rescue, mn float64
+	}{
+		{"min = rescue tanpa flag", `{"min_price":20000}`, 20000, 20000},
+		{"rescue turun = min tersimpan", `{"rescue_price":12000}`, 12000, 12000},
+		{"rescue 0 diabaikan", `{"rescue_price":0}`, 20000, 12000},
+		{"flag false + min null", `{"dynamic_pricing_enabled":false,"min_price":null}`, 20000, 0},
+		{"flag true + min sah", `{"dynamic_pricing_enabled":true,"min_price":15000,"rescue_price":18000}`, 18000, 15000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, code, resp, got := putFixture(t, nil, c.body)
+			if code != 200 || got.RescuePrice != c.rescue || got.MinPrice != c.mn {
+				t.Errorf("code=%d rescue=%v min=%v resp=%v", code, got.RescuePrice, got.MinPrice, resp)
+			}
+		})
+	}
+}
+
 func assert422Code(t *testing.T, code int, resp map[string]any, want error, wantCode string) {
 	t.Helper()
 	if code != 422 || resp["code"] != wantCode || resp["error"] != want.Error() {
@@ -160,7 +187,10 @@ func TestCreateProduct422Codes(t *testing.T) {
 		{`{"name":" ","stock":1,"weight_per_portion":100}`, errProductNameRequired, "PRODUCT_NAME_REQUIRED"},
 		{`{"name":"x","stock":-1,"weight_per_portion":100}`, errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
 		{`{"name":"x","stock":1,"weight_per_portion":0}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
-		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "INVALID_MIN_PRICE"},
+		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":10001}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{`{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":10001,"dynamic_pricing_enabled":false}`, errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
 	} {
 		code, resp := sendJSON(t, app, "POST", "/products", c.body)
 		assert422Code(t, code, resp, c.err, c.code)
@@ -178,7 +208,17 @@ func TestUpdateProduct422CodesDB(t *testing.T) {
 		{"berat dikirim 0", nil, `{"weight_per_portion":0}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
 		{"berat tersimpan 0", func(p *models.Product) { p.WeightPerPortion = 0 }, `{"stock":5}`, errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
 		{"stok negatif", nil, `{"stock":-1}`, errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
-		{"min_price 0 + flag true", nil, `{"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "INVALID_MIN_PRICE"},
+		{"min_price 0 + flag true", nil, `{"min_price":0,"dynamic_pricing_enabled":true}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		// Fixture: rescue 20000, min 12000, flag on. Tanpa flag dikirim = nilai gabungan.
+		{"min > rescue tanpa flag", nil, `{"min_price":20001}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{"min 0 tanpa flag", nil, `{"min_price":0}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{"min negatif tanpa flag", nil, `{"min_price":-1}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{"min null tanpa flag", nil, `{"min_price":null}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{"rescue turun di bawah min tersimpan", nil, `{"rescue_price":11999}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+		{"flag false + min > rescue", nil, `{"dynamic_pricing_enabled":false,"min_price":20001}`, errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
+		{"flag false + min negatif", nil, `{"dynamic_pricing_enabled":false,"min_price":-5}`, errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
+		{"tersimpan off, rescue di bawah min", func(p *models.Product) { off := false; p.DynamicPricingEnabled = &off }, `{"rescue_price":11999}`, errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
+		{"produk lama min 0 + ubah rescue", func(p *models.Product) { p.MinPrice = 0 }, `{"rescue_price":15000}`, errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			before, code, resp, got := putFixture(t, c.mod, c.body)

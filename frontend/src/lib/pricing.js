@@ -36,23 +36,27 @@ export function isAutoDiscounted(p) {
   return Boolean(p?.pricing?.dynamic_active) && Number(p.pricing.unit_price) < Number(p.pricing.p_orig);
 }
 
-/** Validasi klien min_price saat harga dinamis aktif (sama dengan ValidMinPrice backend). null = sah. */
-export function minPriceError(minPrice, rescuePrice) {
-  const min = Number(minPrice);
-  if (!Number.isFinite(min) || min <= 0) return "Harga minimum wajib diisi dan lebih dari 0.";
-  if (min > Number(rescuePrice)) return "Harga minimum tidak boleh melebihi harga rescue.";
-  return null;
+/**
+ * Validasi klien min_price, cermin validateMinPrice backend. null = sah.
+ * Selalu: 0/kosong (belum diisi) atau 0 < min <= rescue. Harga dinamis aktif: min wajib diisi.
+ */
+export function minPriceError(minPrice, rescuePrice, enabled = true) {
+  const min = Number(minPrice) || 0;
+  if (min > 0 && min <= Number(rescuePrice)) return null;
+  if (min > 0) return "Harga minimum tidak boleh melebihi harga rescue.";
+  if (min < 0) return "Harga minimum tidak boleh negatif.";
+  return enabled ? "Harga minimum wajib diisi dan lebih dari 0." : null;
 }
 
-/** Error server milik field min_price: code INVALID_MIN_PRICE (422 lain, mis. berat/stok, = error umum). */
+/** Error server milik field min_price: code PRODUCT_MIN_PRICE_INVALID (422 lain, mis. berat/stok, = error umum). */
 export function isMinPriceServerError(err) {
-  return err?.code === "INVALID_MIN_PRICE";
+  return err?.code === "PRODUCT_MIN_PRICE_INVALID";
 }
 
 /**
  * Field harga dinamis untuk payload produk. original = null -> form tambah: flag selalu dikirim.
- * Edit: flag dikirim bila toggle diubah, atau toggle aktif dan min_price/rescue_price diubah;
- * produk lama yang harganya tidak diubah tidak mengirim flag sehingga tidak bisa kena 422.
+ * Edit: flag dikirim bila toggle diubah, atau toggle aktif dan min_price/rescue_price diubah.
+ * Backend tetap memvalidasi nilai gabungan; cek klien pakai minPriceError dengan toggle saat ini.
  */
 export function dynamicPricingFields(current, original) {
   const enabled = Boolean(current.dynamic_pricing_enabled);

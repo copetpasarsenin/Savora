@@ -103,14 +103,12 @@ export default function ProdukPage() {
     setExpiryExtensionWarning(null);
     setMinPriceFieldError(null);
 
-    // Harga dinamis F7: field yang dikirim + validasi klien hanya bila flag aktif ikut terkirim.
+    // Harga dinamis F7: aturan min_price selalu dicek (payload selalu membawa rescue_price, jadi backend juga).
     const pricingFields = dynamicPricingFields(newProduct, editingProductId ? originalProductData : null);
-    if (pricingFields.dynamic_pricing_enabled === true) {
-      const minError = minPriceError(newProduct.min_price, parseInt(newProduct.rescue_price) || 0); // sama dengan payload
-      if (minError) {
-        setMinPriceFieldError(minError);
-        return;
-      }
+    const minError = minPriceError(newProduct.min_price, parseInt(newProduct.rescue_price) || 0, newProduct.dynamic_pricing_enabled); // sama dengan payload
+    if (minError) {
+      setMinPriceFieldError(minError);
+      return;
     }
     
     // Convert datetime-local to ISO
@@ -201,7 +199,7 @@ export default function ProdukPage() {
       setExpiryExtensionWarning(null);
     } catch (error) {
       if (isMinPriceServerError(error)) {
-        // 422 INVALID_MIN_PRICE -> pesan server di bawah field min_price.
+        // 422 PRODUCT_MIN_PRICE_INVALID -> pesan server di bawah field min_price.
         setMinPriceFieldError(error.message);
         return;
       }

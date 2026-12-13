@@ -1020,7 +1020,7 @@ function DynamicPricingFields({ form, set, error }) {
           disabled={!form.dynamicPricing}
         />
       </FormField>
-      {form.dynamicPricing && error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
     </div>
   );
 }
@@ -1039,7 +1039,7 @@ function Step1Form({
   }
 
   const minPriceMessage = form.minPriceServerError
-    || (form.dynamicPricing ? minPriceError(rupiahValue(form.minimumPrice), rupiahValue(form.rescuePrice)) : null);
+    || minPriceError(rupiahValue(form.minimumPrice), rupiahValue(form.rescuePrice), form.dynamicPricing);
 
   const pickupError = form.expiresAt
     ? validatePickupDeadline(form.pickupDeadline, form.expiresAt)
@@ -2288,7 +2288,7 @@ export default function App() {
     } catch (error) {
       console.error("❌ Error saat publish produk:", error);
       if (isMinPriceServerError(error)) {
-        // 422 INVALID_MIN_PRICE -> pesan server di bawah field min_price (langkah 1).
+        // 422 PRODUCT_MIN_PRICE_INVALID -> pesan server di bawah field min_price (langkah 1).
         setForm((prev) => ({ ...prev, minPriceServerError: error.message }));
         setStep(1);
         return;

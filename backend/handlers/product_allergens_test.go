@@ -18,7 +18,7 @@ import (
 func TestCreateProductAllergen422(t *testing.T) {
 	app := productApp(1)
 	for _, a := range []string{`["Gluten"]`, `["Telur","Telur"]`, `["telur"]`} {
-		code, resp := sendJSON(t, app, "POST", "/products", `{"name":"x","stock":1,"weight_per_portion":100,"allergens":`+a+`}`)
+		code, resp := sendJSON(t, app, "POST", "/products", `{"name":"x","stock":1,"weight_per_portion":100,"rescue_price":10000,"min_price":7000,"allergens":`+a+`}`)
 		assert422Code(t, code, resp, models.ErrAllergenInvalid, "PRODUCT_ALLERGEN_INVALID")
 	}
 }
@@ -34,7 +34,7 @@ func TestCreateProductAllergensDB(t *testing.T) {
 	cleanupSQL(t, "DELETE FROM products WHERE umkm_id = ?", owner.ID)
 
 	exp := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
-	base := fmt.Sprintf(`"name":"Roti Alergen","stock":3,"weight_per_portion":100,"category":"Makanan Siap Saji","expires_at":%q`, exp)
+	base := fmt.Sprintf(`"name":"Roti Alergen","stock":3,"weight_per_portion":100,"category":"Makanan Siap Saji","rescue_price":10000,"min_price":7000,"expires_at":%q`, exp)
 	for _, c := range []struct {
 		name, extra string
 		want        []string
