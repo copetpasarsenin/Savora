@@ -28,6 +28,10 @@ donation_cols() {
     AND table_name='donation_offers' AND column_name='title' AND is_nullable='NO' AND column_default IS NOT NULL"
 }
 
+price_check() {
+  psql_c -d "$1" -Atc "SELECT count(*) FROM pg_constraint WHERE conname='products_min_price_check' AND convalidated"
+}
+
 allergen_cols() {
   psql_c -d "$1" -Atc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
       AND table_name='products' AND column_name='allergens' AND is_nullable='NO' AND data_type='jsonb')
@@ -43,7 +47,8 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   migrate "$SCRATCH" f7_dynamic_pricing_up.sql # sesudah F3a (sudah ada di skema savora); idempoten
   migrate "$SCRATCH" donation_columns_up.sql # sesudah F7; idempoten
   migrate "$SCRATCH" allergens_up.sql # sesudah donation_columns; idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens."
+  migrate "$SCRATCH" price_check_up.sql # sesudah allergens; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -73,6 +78,19 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   done
   [ "$got" = " down=0 up=2 up=2 down=0 up=2" ] || { echo "Migrasi allergens tidak bersih:$got"; exit 1; }
   echo "Migrasi allergens bersih:$got"
+
+  # Migrasi price_check down -> up -> up (idempoten) -> down -> up; lalu baris melanggar harus menggagalkan up.
+  got=""
+  for step in down up up down up; do
+    migrate "$MIGDB" "price_check_$step.sql"
+    got="$got $step=$(price_check "$MIGDB")"
+  done
+  [ "$got" = " down=0 up=1 up=1 down=0 up=1" ] || { echo "Migrasi price_check tidak bersih:$got"; exit 1; }
+  migrate "$MIGDB" price_check_down.sql
+  psql_c -d "$MIGDB" -c "INSERT INTO products (name, rescue_price, min_price) VALUES ('price_check_bad', 1000, 2000)"
+  if migrate "$MIGDB" price_check_up.sql 2>/dev/null; then echo "price_check_up lolos padahal ada baris melanggar"; exit 1; fi
+  [ "$(price_check "$MIGDB")" = 0 ] || { echo "price_check gagal tapi constraint terpasang"; exit 1; }
+  echo "Migrasi price_check bersih:$got; baris melanggar -> gagal keras"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi

@@ -1,6 +1,6 @@
-# Runbook Rilis: F3a + F7 + donation_columns + allergens
+# Runbook Rilis: F3a + F7 + donation_columns + allergens + price_check
 
-Urutan: backup Supabase → F3a → F3a move → F7 → donation_columns → allergens → deploy backend + frontend → `RANKER=shadow`.
+Urutan: backup Supabase → F3a → F3a move → F7 → donation_columns → allergens → price_check → deploy backend + frontend → `RANKER=shadow`.
 
 Dry-run penuh di salinan produksi (dump 2026-12-13) sudah lulus: semua migrasi sukses, idempoten, punya file down, dan rollback mengembalikan skema persis ke kondisi awal. Ringkasannya ada di [Hasil dry-run](#hasil-dry-run-2026-12-13).
 
@@ -68,6 +68,12 @@ pgro "select count(*) from information_schema.columns where table_schema='public
 pgro "select count(*) from information_schema.columns where table_schema='public' and table_name='donation_offers' and column_name='title'"  # 0
 ```
 
+Baris yang melanggar aturan harga (bila > 0, putuskan penanganannya **sebelum** 3.6, lihat [§3.6](#36-baris-yang-melanggar-price_check)):
+
+```bash
+pgro "select id||'|'||rescue_price||'|'||coalesce(min_price::text,'NULL')||'|'||status from products where not (coalesce(min_price,0) = 0 or (min_price > 0 and min_price <= coalesce(rescue_price,0))) order by id"   # dry-run: 18|12000|15000|Aktif
+```
+
 Kalau user 3 bukan `UMKM|APPROVED`, migrasi move akan `RAISE EXCEPTION`. Jangan lanjut; putuskan dulu target pemindahan produk 5 dan 6.
 Kalau kolom sudah ada (hasil ≠ 0), migrasi tetap aman karena idempoten, tapi cari tahu dulu siapa yang menjalankannya.
 
@@ -82,13 +88,29 @@ Durasi tiap langkah di dry-run 70–115 ms (lokal). Lock `ACCESS EXCLUSIVE` hany
 | 3.3 | `pgmig f7_dynamic_pricing_up.sql` | tanpa UPDATE | `pgro "select count(*) from products where not dynamic_pricing_enabled"` → 0 |
 | 3.4 | `pgmig donation_columns_up.sql` | tanpa UPDATE | `pgro "select column_default from information_schema.columns where table_name='donation_offers' and column_name='title'"` → `''::character varying` |
 | 3.5 | `pgmig allergens_up.sql` | tanpa UPDATE | `pgro "select count(*) from products where allergens <> '[]'::jsonb"` → 0 |
+| 3.6 | `pgmig price_check_up.sql` | tanpa UPDATE | `pgro "select convalidated from pg_constraint where conname='products_min_price_check'"` → `t` |
 
 NOTICE `... does not exist, skipping` (DROP CONSTRAINT IF EXISTS) dan `already exists, skipping` (kalau dijalankan ulang) itu normal.
 
-**Titik cek 3** (sesudah 3.5):
+### 3.6 Baris yang melanggar price_check
+
+`price_check_up.sql` tidak mengubah data. Kalau ada baris dengan `min_price < 0` atau `min_price > rescue_price`, migrasi berhenti dengan `ERROR: price_check: products melanggar aturan min_price, id: …` dan tidak ada yang terpasang. Langkah 3.1–3.5 tetap sah (masing-masing sudah COMMIT). Di dry-run, yang melanggar adalah id 18 (`rescue 12000`, `min 15000`, Aktif).
+
+Pilihan penanganan (keputusan tim, ditulis manual sesudah ditinjau, catat id + nilai lama di `~/savora_dumps/`):
+
+| Opsi | Perintah | Efek |
+|---|---|---|
+| **A (disarankan)** | `UPDATE products SET min_price = 0 WHERE id IN (…)` | Harga jual tidak berubah: runtime sekarang pun sudah menjual di `rescue_price` (reason `INVALID_MIN_PRICE`). UMKM mengisi ulang `min_price` lewat form. |
+| B | `UPDATE products SET min_price = rescue_price WHERE id IN (…)` | Harga dinamis aktif tapi tanpa ruang turun (P_min = P_orig). Menebak niat UMKM. |
+| C | Minta UMKM mengedit produknya | Paling tepat, tapi menunda rilis; form/API baru sudah menolak nilai tidak sah. |
+| D | Lewati 3.6, rilis tanpa CHECK | Backend tetap menolak lewat API (`PRODUCT_MIN_PRICE_INVALID`); jalur SQL/seed tidak terjaga. Jalankan 3.6 belakangan. |
+
+Sesudah opsi dipilih, jalankan ulang `pgmig price_check_up.sql` (idempoten).
+
+**Titik cek 3** (sesudah 3.6):
 
 ```bash
-pgro "select conname||'|'||convalidated from pg_constraint where conname in ('chk_umkm_profiles_latitude','chk_umkm_profiles_longitude','chk_umkm_profiles_latlon_pair','products_allergens_check') order by 1"   # 4 baris, semua t
+pgro "select conname||'|'||convalidated from pg_constraint where conname in ('chk_umkm_profiles_latitude','chk_umkm_profiles_longitude','chk_umkm_profiles_latlon_pair','products_allergens_check','products_min_price_check') order by 1"   # 5 baris, semua t
 pgro "SELECT table_name||'|'||(xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1" | diff ~/savora_dumps/counts_before.txt - && echo "jumlah baris sama"
 ```
 
@@ -125,7 +147,7 @@ for p in /api/products/marketplace /api/products/umkm/3 /api/products/recommende
 curl -s "$API/api/products/marketplace" | python3 -c 'import sys,json;j=json.load(sys.stdin);d=j if isinstance(j,list) else j.get("data",j);print(len(d), all("allergens" in p and "pricing" in p for p in d))'   # n>0 True
 ```
 
-Smoke tulis (hanya dengan akun uji yang memang disiapkan untuk produksi; produk/order uji dinonaktifkan sesudahnya): buat produk dengan alergen + `min_price` lewat form UI, lalu buat 1 order. Harapan: 201, `orders.unit_price`/`price_tier`/`s_urg` terisi, alergen invalid → 422 `PRODUCT_ALLERGEN_INVALID`, stok kurang → 409.
+Smoke tulis (hanya dengan akun uji yang memang disiapkan untuk produksi; produk/order uji dinonaktifkan sesudahnya): buat produk dengan alergen + `min_price` lewat form UI, lalu buat 1 order. Harapan: 201, `orders.unit_price`/`price_tier`/`s_urg` terisi, alergen invalid → 422 `PRODUCT_ALLERGEN_INVALID`, `min_price` > `rescue_price` (dengan atau tanpa `dynamic_pricing_enabled`) → 422 `PRODUCT_MIN_PRICE_INVALID`, stok kurang → 409.
 
 **Rollback di fase ini**:
 
@@ -173,6 +195,7 @@ Jangan naik ke `RANKER=acmfr` sebelum profil UMKM lengkap dan log shadow menunju
 Syarat: backend yang menulis kolom baru **sudah dimatikan atau diturunkan**, karena INSERT produknya menyebut `allergens`, `tags`, dan kolom lain.
 
 ```bash
+pgmig price_check_down.sql
 pgmig allergens_down.sql
 pgmig donation_columns_down.sql
 pgmig f7_dynamic_pricing_down.sql
@@ -227,11 +250,12 @@ Restore: 3 error, semuanya `supabase_vault` (extension tidak ada di Postgres bia
 | f7_dynamic_pricing_up | 79 ms | 0 (DDL saja) | lulus | ya | ya |
 | donation_columns_up | 75 ms | 0 (tabel kosong) | lulus | ya | ya |
 | allergens_up | 82 ms | 0 (DDL saja) | lulus | ya | ya |
+| price_check_up | – | 0 (DDL saja) | **gagal keras: id 18**; lulus sesudah opsi A di salinan | ya | ya |
 
 Rollback penuh: skema `public` identik dengan kondisi awal; data lama identik di 23/24 tabel; `products` hanya beda pada `category` (12) dan `updated_at` (id 5, 6), sesuai yang sudah tercatat di file down.
 
 ## Masalah terbuka
 
 1. **AC-MFR memblokir 100% katalog.** `acmfrIsActive` mewajibkan profil UMKM punya `city` + `latitude` + `longitude`, sedangkan F3a mengisi `''`/NULL untuk ketiga UMKM. Shadow tetap aman, tapi semua barisnya `EMPTY_ELIGIBLE_SET`. Di dry-run, setelah profil user 3 diisi sementara, shadow langsung menghasilkan ranking (eligible 3, overlap 0.375). Penanganan: app sudah bisa mengisi lokasi (`/profil?tab=informasi`, `PATCH /api/me`), dashboard UMKM menampilkan banner bila lokasi belum lengkap, dan log shadow mencatat `meta.blocked_no_seller_location`. Langkah rilis: §4a.
-2. **`min_price > rescue_price` lolos lewat API** bila `dynamic_pricing_enabled` tidak dikirim, karena `validateDynamicPricing` hanya memeriksa kalau flag dikirim `true`, sementara default DB `true`. Harga aman (jatuh ke `rescue_price`, reason `INVALID_MIN_PRICE`), dan form frontend selalu mengirim flag. Saran: validasi `min_price` bila `min_price > 0` atau flag nil, dan/atau tambah CHECK DB.
+2. ~~`min_price > rescue_price` lolos lewat API bila `dynamic_pricing_enabled` tidak dikirim.~~ Diperbaiki: `validateMinPrice` dipakai create dan update (nilai gabungan), 422 `PRODUCT_MIN_PRICE_INVALID`, ditambah CHECK `products_min_price_check` (§3.6). Sisa: id 18 di produksi melanggar, putuskan opsinya di §3.6 sebelum 3.6 dijalankan.
 3. **Pooler Supabase mengabaikan `PGOPTIONS`**, jadi sesi read-only harus memakai `BEGIN READ ONLY` (sudah dipakai helper `pgro`).
