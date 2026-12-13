@@ -1,6 +1,10 @@
 // playwright.config.js - SavePlate E2E Test Configuration
 // Sebelum apa pun: tes e2e menulis (register/order), jadi backend wajib ke DB lokal.
-require('./tests/e2e/local-db-guard').assertLocalE2E(__dirname);
+const { assertLocalE2E, backendPort } = require('./tests/e2e/local-db-guard');
+assertLocalE2E(__dirname);
+const port = backendPort(__dirname);
+// Dibaca spec lewat process.env; di-set setelah guard supaya API_URL dari luar tetap diperiksa.
+process.env.API_URL ||= `http://localhost:${port}`;
 const { defineConfig, devices } = require('@playwright/test');
 
 module.exports = defineConfig({
@@ -32,7 +36,9 @@ module.exports = defineConfig({
   webServer: [
     {
       command: 'cd backend && go run main.go',
-      url: 'http://localhost:8000',
+      // `port`, bukan `url`: backend tidak punya route `/` (404 dianggap belum siap).
+      port: Number(port),
+      env: { PORT: port },
       // Jangan pakai backend yang sudah jalan: DB-nya tidak bisa dicek. Port terpakai = gagal jelas.
       reuseExistingServer: false,
       timeout: 30000,
@@ -40,6 +46,8 @@ module.exports = defineConfig({
     {
       command: 'cd frontend && npm run dev',
       url: 'http://localhost:3000',
+      // PORT di env proses milik backend; jangan sampai ikut dipakai Next.
+      env: { PORT: '3000', NEXT_PUBLIC_API_BASE_URL: process.env.API_URL },
       reuseExistingServer: !process.env.CI,
       timeout: 30000,
     },

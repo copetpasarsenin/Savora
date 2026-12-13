@@ -5,7 +5,7 @@
 const { test, expect } = require('@playwright/test');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
-const API_URL = process.env.API_URL || 'http://localhost:8000';
+const API_URL = process.env.API_URL; // di-set playwright.config.js
 
 const testCustomer = {
   email: 'customer.test@savora.app',

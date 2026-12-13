@@ -236,7 +236,7 @@ npx playwright test --headed
 ### Required .env Variables
 ```bash
 BASE_URL=http://localhost:3000
-API_URL=http://localhost:8000
+# API_URL opsional; default http://localhost:<PORT dari env atau backend/.env, atau 3001>
 XENDIT_CALLBACK_TOKEN=test_xendit_callback_token
 ```
 

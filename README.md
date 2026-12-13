@@ -41,7 +41,7 @@ SavePlate/
 
 ## Menjalankan Secara Lokal
 
-### 1. Backend (`:8000` / sesuai `PORT`)
+### 1. Backend (port dari `PORT`; `.env` lokal memakai `3001`)
 
 ```bash
 cd backend

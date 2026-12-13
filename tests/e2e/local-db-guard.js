@@ -52,6 +52,11 @@ function checkE2EEnv(env, fileEnv) {
   return errors;
 }
 
+// Sumber port backend: env proses, lalu backend/.env, default 3001.
+function backendPort(rootDir) {
+  return process.env.PORT || readDotenv(path.join(rootDir, 'backend', '.env')).PORT || '3001';
+}
+
 function assertLocalE2E(rootDir) {
   const errors = checkE2EEnv(process.env, readDotenv(path.join(rootDir, 'backend', '.env')));
   if (errors.length) {
@@ -62,7 +67,7 @@ function assertLocalE2E(rootDir) {
   }
 }
 
-module.exports = { assertLocalE2E, checkE2EEnv, isLocalDSN };
+module.exports = { backendPort, assertLocalE2E, checkE2EEnv, isLocalDSN };
 
 // Self-check: node tests/e2e/local-db-guard.js
 if (require.main === module) {
