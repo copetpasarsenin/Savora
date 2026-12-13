@@ -22,6 +22,8 @@ func TestCheckDBTarget(t *testing.T) {
 	}{
 		{"lokal tanpa APP_ENV", guardLocal, "", true},
 		{"lokal + production", guardLocal, "production", true},
+		{"container savora-local-db tanpa APP_ENV", "postgres://postgres:x@savora-local-db:5432/savora?sslmode=disable", "", true},
+		{"mirip container tapi remote", "postgres://u:p@savora-local-db.example.com:5432/x", "", false},
 		{"Supabase tanpa APP_ENV", guardRemote, "", false},
 		{"Supabase + production", guardRemote, "production", true},
 		{"Supabase + prod", guardRemote, "prod", false},

@@ -15,9 +15,14 @@ Aturan selama rilis:
 
 Butuh Docker (image `postgres:17`, karena server Supabase versi 17.6; pg_dump harus versi yang sama atau lebih baru).
 
+Koneksi produksi diambil dari `~/.config/savora/prod.env` (di luar repo, chmod 600), **bukan** dari `backend/.env`. `backend/.env` khusus DB lokal (`savora-local-db`) dan tidak pernah berisi URL Supabase.
+
 ```bash
-cd "Savora/backend"
-export DBURL="$(grep -E '^DATABASE_URL=' .env | head -1 | cut -d= -f2- | sed -E "s/^['\"]//; s/['\"]\s*$//")"
+cd "Savora/backend"   # pgmig membaca migrations/ relatif ke folder ini
+PROD_ENV=~/.config/savora/prod.env
+[ "$(stat -f %Lp "$PROD_ENV")" = 600 ] || { echo "❌ $PROD_ENV tidak ada / bukan chmod 600"; }
+export DBURL="$(grep -E '^DATABASE_URL=' "$PROD_ENV" | head -1 | cut -d= -f2- | sed -E "s/^['\"]//; s/['\"]\s*$//")"
+[ -n "$DBURL" ] && echo "DBURL terisi dari prod.env" || echo "❌ DATABASE_URL tidak ada di $PROD_ENV"
 mkdir -p ~/savora_dumps && chmod 700 ~/savora_dumps
 ```
 

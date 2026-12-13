@@ -39,7 +39,8 @@ func dsnFromEnv() (string, error) {
 		host, port, os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_NAME"), sslmode), nil
 }
 
-var localDBHosts = map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
+// savora-local-db: nama container Postgres lokal (hanya resolve di jaringan Docker yang sama).
+var localDBHosts = map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "savora-local-db": true}
 
 // CheckLocalDSN mengembalikan error kalau dsn kosong/tidak valid atau ada host (termasuk fallback
 // multi-host / ?host=) yang bukan lokal. Parsing sama dengan driver pgx yang dipakai gorm.
@@ -57,7 +58,7 @@ func CheckLocalDSN(dsn string) error {
 	}
 	for _, h := range hosts {
 		if !localDBHosts[h] {
-			return fmt.Errorf("host %q bukan localhost/127.0.0.1/::1", h)
+			return fmt.Errorf("host %q bukan localhost/127.0.0.1/::1/savora-local-db", h)
 		}
 	}
 	return nil

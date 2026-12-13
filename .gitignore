@@ -6,12 +6,8 @@ saveplate.zip
 /graphify-out
 
 # Environment Variables - NEVER COMMIT
-.env
-.env.local
-.env*.local
-.env.*.local
-backend/.env
-frontend/.env.local
+.env*
+!.env.example
 
 # Database files
 *.db

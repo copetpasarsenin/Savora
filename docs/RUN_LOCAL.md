@@ -3,10 +3,11 @@
 Demo berjalan di laptop terhadap container Postgres `savora-local-db` (`127.0.0.1:5433`, database `savora`).
 Belum ada deploy.
 
-> **Peringatan:** jangan jalankan backend dengan `backend/.env` biasa (`go run .` dari folder `backend/`).
-> `.env` itu mengarah ke Supabase **produksi** (scheduler NO_SHOW/pembayaran kedaluwarsa ikut jalan di sana).
-> Selalu pakai `run-local.sh`. Sejak 2026-12-12 backend menolak start bila DB-nya bukan lokal, lihat
-> [APP_ENV](#app_env-pengaman-db-produksi).
+> **Catatan:** sejak 2026-12-13 `backend/.env` khusus lokal: `DATABASE_URL` ke `savora-local-db`
+> (`127.0.0.1:5433/savora`). Nilai produksi (Supabase) dipindah ke `~/.config/savora/prod.env` (di luar repo,
+> chmod 600) dan hanya dipakai runbook rilis. Backend tetap menolak start bila DB-nya bukan lokal, lihat
+> [APP_ENV](#app_env-pengaman-db-produksi). `playwright.config.js` juga mengecek `DATABASE_URL` lokal sebelum
+> menyalakan server. Untuk demo tetap pakai `run-local.sh` (PAYMENT_MODE=dev, JWT tetap).
 
 ## APP_ENV (pengaman DB produksi)
 
