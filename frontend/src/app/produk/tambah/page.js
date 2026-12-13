@@ -757,42 +757,45 @@ function AllergenGrid({
   );
 }
 
+const QUALITY_ITEMS = [
+  "Produk masih dalam kondisi layak konsumsi",
+  "Disimpan sesuai standar kebersihan (HACCP)",
+  "Belum melewati batas aman konsumsi (Expiry)",
+  "Saya menjamin bahwa produk ini memenuhi standar keamanan pangan Savora.",
+];
+
+// checked (form.qualityChecked) = true hanya bila semua item dicentang.
 function QualityChecklist({ checked, onChange }) {
-  const items = [
-    "Produk masih dalam kondisi layak konsumsi",
-    "Disimpan sesuai standar kebersihan (HACCP)",
-    "Belum melewati batas aman konsumsi (Expiry)",
-  ];
+  // Awal dari prop supaya kembali ke langkah ini tidak mereset centang yang sudah lengkap.
+  const [ticks, setTicks] = useState(() => QUALITY_ITEMS.map(() => checked));
+  const toggle = (i) => {
+    const next = ticks.map((v, j) => (j === i ? !v : v));
+    setTicks(next);
+    onChange(next.every(Boolean));
+  };
   return (
-    <div className="bg-secondary rounded-xl p-4 border border-primary/20">
-      <div className="flex items-center gap-2 mb-3">
+    <fieldset className="bg-secondary rounded-xl p-4 border border-primary/20">
+      <legend className="sr-only">Jaminan Kualitas</legend>
+      <div className="flex items-center gap-2 mb-3" aria-hidden="true">
         <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
           <Shield className="w-3.5 h-3.5 text-white" />
         </div>
         <span className="text-sm font-semibold text-primary">Jaminan Kualitas</span>
       </div>
-      <ul className="space-y-2 mb-3">
-        {items.map((item) => (
-          <li key={item} className="flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-            <span className="text-xs text-foreground/80">{item}</span>
-          </li>
+      <div className="space-y-2">
+        {QUALITY_ITEMS.map((item, i) => (
+          <label key={item} className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={ticks[i]}
+              onChange={() => toggle(i)}
+              className="mt-0.5 w-4 h-4 flex-shrink-0 cursor-pointer accent-primary"
+            />
+            <span className="text-xs text-foreground/80 leading-relaxed">{item}</span>
+          </label>
         ))}
-      </ul>
-      <label className="flex items-start gap-2.5 cursor-pointer">
-        <div
-          onClick={() => onChange(!checked)}
-          className={`mt-0.5 w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-            checked ? "bg-primary border-primary" : "border-primary/50"
-          }`}
-        >
-          {checked && <Check className="w-2.5 h-2.5 text-white" />}
-        </div>
-        <span className="text-xs text-foreground/70 leading-relaxed">
-          Saya menjamin bahwa produk ini memenuhi standar keamanan pangan Lestari Market.
-        </span>
-      </label>
-    </div>
+      </div>
+    </fieldset>
   );
 }
 
