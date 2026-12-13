@@ -268,7 +268,8 @@ func TestBuildACMFRInput(t *testing.T) {
 	if in.Ctx.CityU != "Bandung" || in.Ctx.UserID != "guest" || len(in.Ctx.History) != 0 || in.Ctx.PInitU != nil {
 		t.Errorf("ctx: %+v", in.Ctx)
 	}
-	if len(in.Products) != 4 || in.Meta.Excluded[ExcludedNoDeadline] != 1 {
+	// Penjual 5 (produk 4) lolos status tapi tanpa koordinat -> dihitung di meta.
+	if len(in.Products) != 4 || in.Meta.Excluded[ExcludedNoDeadline] != 1 || in.Meta.BlockedNoSellerLocation != 1 {
 		t.Errorf("produk=%d meta=%+v", len(in.Products), in.Meta)
 	}
 	if in.Priors.MuEPP != 0.88 || in.Priors.MuGlobal != 4.0 || in.Meta.MuGlobalSource != MuGlobalFromDefault {

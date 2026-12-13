@@ -63,6 +63,8 @@ type ACMFRMeta struct {
 	MuGlobalSource  string         `json:"mu_global_source"`
 	MuGlobalReviews int            `json:"mu_global_reviews"`
 	PMinFixed       int            `json:"p_min_fixed"` // min_price <= 0 atau > rescue_price -> P_min = P_orig
+	// Produk yang lolos status listing/profil/user tetapi is_active=0 karena lokasi UMKM belum lengkap.
+	BlockedNoSellerLocation int `json:"blocked_no_seller_location"`
 }
 
 // ACMFRInput = argumen acmfr.Rank (Config/Options dipilih pemanggil).
@@ -278,10 +280,17 @@ func acmfrSafety(k acmfrKeywords) string {
 // acmfrIsActive: listing Aktif, profil APPROVED, user ACTIVE, dan profil lengkap city+lat+lon
 // (jalur COARSE seller-tanpa-koordinat §2.5 tidak pernah dicapai).
 func acmfrIsActive(r acmfrProductRow) bool {
+	return acmfrListingActive(r) && acmfrHasSellerLocation(r)
+}
+
+func acmfrListingActive(r acmfrProductRow) bool {
 	return r.Status == models.ProductStatusAktif &&
 		r.ProfileStatus == models.VerificationApproved &&
-		r.UserStatus == models.StatusActive &&
-		r.City != "" && r.Latitude != nil && r.Longitude != nil
+		r.UserStatus == models.StatusActive
+}
+
+func acmfrHasSellerLocation(r acmfrProductRow) bool {
+	return r.City != "" && r.Latitude != nil && r.Longitude != nil
 }
 
 // acmfrProduct memetakan satu baris produk. ok=false bila produk tidak punya tenggat sama sekali.
@@ -383,6 +392,9 @@ func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.T
 		}
 		if fixed {
 			in.Meta.PMinFixed++
+		}
+		if acmfrListingActive(r) && !acmfrHasSellerLocation(r) {
+			in.Meta.BlockedNoSellerLocation++
 		}
 		in.Products = append(in.Products, p)
 		if _, seen := in.Sellers[p.SellerID]; !seen {
