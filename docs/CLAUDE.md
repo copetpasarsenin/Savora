@@ -89,8 +89,9 @@ Color indicator (jam absolut: merah <1 jam, kuning 1-3 jam, hijau >3 jam) dan ba
 Test case wajib (skor_awal=100, masa layak 8 jam): 8 jam→100, 6 jam→83, 4 jam→64, 2 jam→41, 1 jam→26, 0 jam→0.
 5.2 Service Fee 5%
 Ditambahkan ke pembayaran customer, bukan dipotong dari UMKM.
-`subtotal = rescue_price × quantity`; `service_fee = 5%    subtotal`; `total_price = subtotal + service_fee`.
-UMKM menerima `subtotal` penuh; `service_fee` masuk ke `platform_revenue`. Berlaku juga untuk transaksi iklan.
+`subtotal = unit_price × quantity`; `service_fee = 5% × subtotal`; `total_price = subtotal + service_fee`.
+`unit_price` = `P_curr` Pers. (8) jurnal AC-MFR yang dibulatkan ke atas ke Rp1, dikunci server saat order dibuat (`orders.unit_price`). Jika harga dinamis tidak berlaku, `unit_price = rescue_price`. Order sebelum F7 (`unit_price` NULL) memakai `subtotal` yang tersimpan, tidak dihitung ulang.
+UMKM menerima `subtotal` penuh (pendapatan UMKM di analitik = `SUM(orders.subtotal)`, bukan `total_price`); `service_fee` masuk ke `platform_revenue`. Berlaku juga untuk transaksi iklan.
 5.3 Order Status & Transisi
 Enum: `CREATED, PAYMENT_PENDING, PAID, PAYMENT_FAILED, READY_FOR_PICKUP, COMPLETED, NO_SHOW, CANCELLED, EXPIRED, HELP_REQUESTED`.
 Sukses: `Created (transien) → Payment Pending → Paid → Ready for Pickup → Completed` atau `No Show`.
@@ -109,7 +110,10 @@ Warning: ≥3 keyword Warning, atau 1-2 keyword Gawat.
 Aman: selain kondisi di atas.
 Ini acuan tunggal (threshold-based) — bukan worst-case (1 keyword Gawat langsung menjatuhkan badge). Mitigasi review bombing: review hanya dari order `Completed` (1 review/order); keyword Gawat memicu flag ke Admin sebelum badge diturunkan; Admin bisa menganulir keyword tidak valid (tercatat di audit log).
 5.7 Dynamic Discount
-Rule-based berdasarkan status Food Trust Index: Fresh 10-20%, Layak Dijual 20-35%, Segera Dijual 35-50%, Tidak Disarankan Dijual/Tidak Layak Konsumsi = tidak dijual. Keputusan harga final tetap di UMKM; sistem tidak boleh menjual produk berstatus dua kategori terakhir.
+Mengikuti jurnal AC-MFR, bukan Food Trust Index. Harga dihitung dari skor urgensi `S_urg` (Pers. (5)–(7)) dengan jadwal D2 berdasarkan label urgensi: Normal (`S_urg < τ1`) `g = 0`, Moderate (`τ1 ≤ S_urg < τ2`) `g = 0.5`, High Urgency (`S_urg ≥ τ2`) `g = 1`; τ1 = 0.35, τ2 = 0.70.
+Pers. (8): `P_curr = max(P_min, P_orig − (P_orig − P_min) · g)`, dengan `P_orig = rescue_price` dan `P_min = min_price` yang ditetapkan UMKM. Harga tagih (`unit_price`) = `P_curr` dibulatkan ke atas ke Rp1 (kode: `backend/services/acmfr/price.go`, `rank.go`).
+Jika harga dinamis tidak berlaku, produk dijual di `rescue_price` (tanpa diskon): `min_price` 0/kosong atau > `rescue_price`, dimatikan UMKM per produk, dimatikan global (`DYNAMIC_PRICING=off`), produk tanpa `pickup_deadline` maupun `expires_at`, atau kategori tanpa prior (`backend/services/pricing.go`).
+Food Trust Index tidak menentukan besaran diskon; FTI tetap menjadi guardrail: produk berstatus Tidak Disarankan Dijual/Tidak Layak Konsumsi tidak boleh dijual.
 ---
 6. Scope Boundaries
 MVP — wajib jalan (happy path inti, PRD 9.1)
@@ -118,7 +122,7 @@ Marketplace rescue deal.
 Create/edit/delete listing oleh UMKM.
 Food Trust Index berbasis input metadata.
 Food Score Decay.
-Dynamic discount rule-based.
+Dynamic discount berbasis urgensi AC-MFR (jadwal D2, §5.7).
 Keyword Classification dari ulasan.
 Checkout cashless via Xendit sandbox + service fee 5% + pickup code + batas waktu pickup.
 Order tracking.

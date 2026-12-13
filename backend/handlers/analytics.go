@@ -13,6 +13,10 @@ import (
 
 // Analytics handlers
 
+// umkmRevenueSum: pendapatan UMKM = subtotal tersimpan (unit_price × qty; order pra-F7: rescue_price × qty).
+// Bukan total_price: service fee 5% milik platform. Dipakai juga oleh Top UMKM di dashboard admin.
+const umkmRevenueSum = "COALESCE(SUM(orders.subtotal), 0)"
+
 func GetUmkmAnalytics(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Analytics endpoint - under development"})
 }
@@ -69,7 +73,7 @@ func GetUmkmInsight(c *fiber.Ctx) error {
 	db.Model(&models.Order{}).
 		Joins("JOIN products ON products.id = orders.product_id").
 		Where(verifiedWhere, umkmID, models.OrderCompleted, models.PaymentPaid).
-		Select("COALESCE(SUM(orders.total_price), 0)").Scan(&totalRevenue)
+		Select(umkmRevenueSum).Scan(&totalRevenue)
 
 	db.Model(&models.Order{}).
 		Joins("JOIN products ON products.id = orders.product_id").
@@ -89,7 +93,7 @@ func GetUmkmInsight(c *fiber.Ctx) error {
 	db.Model(&models.Order{}).
 		Joins("JOIN products ON products.id = orders.product_id").
 		Where(verifiedWhere, umkmID, models.OrderCompleted, models.PaymentPaid).
-		Select("products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, SUM(orders.total_price) as revenue, COUNT(orders.id) as orders_count").
+		Select("products.id as product_id, products.name, products.category, SUM(orders.quantity) as units_sold, " + umkmRevenueSum + " as revenue, COUNT(orders.id) as orders_count").
 		Group("products.id, products.name, products.category").
 		Order("units_sold DESC").
 		Limit(3).
@@ -227,7 +231,7 @@ func GetListingMetrics(c *fiber.Ctx) error {
 	db.Model(&models.Order{}).
 		Joins("JOIN products ON products.id = orders.product_id").
 		Where(verifiedWhere, umkmID, models.OrderCompleted, models.PaymentPaid).
-		Select("orders.product_id as product_id, COALESCE(SUM(orders.quantity), 0) as units_sold, COALESCE(SUM(orders.total_price), 0) as revenue, COUNT(orders.id) as orders_count").
+		Select("orders.product_id as product_id, COALESCE(SUM(orders.quantity), 0) as units_sold, " + umkmRevenueSum + " as revenue, COUNT(orders.id) as orders_count").
 		Group("orders.product_id").
 		Scan(&aggs)
 

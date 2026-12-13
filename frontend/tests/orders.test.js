@@ -194,3 +194,10 @@ test("PICKUP_MIN_MINUTES sama dengan t_buf backend", async () => {
   const go = readFileSync(new URL("../../backend/services/acmfr/config.go", import.meta.url), "utf8");
   assert.strictEqual(PICKUP_MIN_MINUTES, Number(go.match(/TBuf:\s*([\d.]+)/)[1]) * 60);
 });
+
+test('normalizeUMKMOrder exposes stored subtotal (UMKM revenue) apart from service_fee and total', () => {
+  const n = normalizeUMKMOrder({ ...mockBackendOrder, subtotal: 50000, service_fee: 2500, total_price: 52500, unit_price: null });
+  assert.strictEqual(n.subtotal, 50000, 'pendapatan UMKM = subtotal tersimpan, juga untuk order pra-F7');
+  assert.strictEqual(n.service_fee, 2500);
+  assert.strictEqual(n.total, 52500, 'total = yang dibayar pembeli');
+});

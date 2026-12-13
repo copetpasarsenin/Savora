@@ -372,11 +372,11 @@ export default function PesananPage() {
                 <div style={{ borderTop: '1px solid #E5E7EB', paddingTop: '15px', marginTop: '5px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px', fontSize: '0.875rem', color: '#4B5563' }}>
                     <span>Subtotal</span>
-                    <span>{formatRupiah(selectedOrder.total)}</span>
+                    <span>{formatRupiah(selectedOrder.subtotal)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px', fontSize: '0.875rem', color: '#4B5563' }}>
                     <span>Biaya Platform</span>
-                    <span>Rp 0</span>
+                    <span>{formatRupiah(selectedOrder.service_fee)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px', fontSize: '0.875rem', color: '#4B5563' }}>
                     <span>Snapshot Berat Redistribusi</span>

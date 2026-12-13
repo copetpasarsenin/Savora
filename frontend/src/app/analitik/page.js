@@ -100,7 +100,7 @@ export default function AnalitikPage() {
         return (
           <div className="grid-3">
             <SummaryCard title="Total Penjualan" value={insightData ? formatRupiah(insightData.total_revenue) : "Loading..."} icon={<DollarSign size={20} color="#10B981" />} trend="+12.4%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
-            <SummaryCard title="Total Pendapatan" value={insightData ? formatRupiah(insightData.total_revenue * 0.8) : "Loading..."} icon={<TrendingUp size={20} color="#10B981" />} trend="+8.2%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
+            <SummaryCard title="Total Pendapatan" value={insightData ? formatRupiah(insightData.total_revenue) : "Loading..."} icon={<TrendingUp size={20} color="#10B981" />} trend="+8.2%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
             <SummaryCard title="Jumlah Pesanan" value={insightData ? insightData.total_units : "Loading..."} icon={<Package size={20} color="#10B981" />} trend="+15.1%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
             <div className="card">
               <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Rata-rata Nilai Transaksi</h3>

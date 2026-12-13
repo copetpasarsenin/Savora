@@ -616,7 +616,7 @@ func GetAdminSummaryHandler(c *fiber.Ctx) error {
 		Count(&summary.ListingKedaluwarsa)
 
 	// === TOP UMKM PALING AKTIF - BULAN INI (§2.6) ===
-	// Agregat: GROUP BY umkm_id, COUNT orders, SUM total_amount, SUM(quantity * weight)
+	// Agregat: GROUP BY umkm_id, COUNT orders, SUM subtotal (pendapatan UMKM), SUM(quantity * weight)
 	type TopUMKMRaw struct {
 		UMKMID          uint
 		OrdersCompleted int64
@@ -627,7 +627,7 @@ func GetAdminSummaryHandler(c *fiber.Ctx) error {
 	database.DB.Table("orders").
 		Select(`products.umkm_id,
 				COUNT(orders.id) as orders_completed,
-				COALESCE(SUM(orders.total_price), 0) as revenue_kotor,
+				`+umkmRevenueSum+` as revenue_kotor,
 				COALESCE(SUM(orders.weight_per_portion_snapshot * orders.quantity) / 1000.0, 0) as food_rescued_kg`).
 		Joins("JOIN products ON products.id = orders.product_id").
 		Where(`orders.status = ? AND orders.payment_status = ?

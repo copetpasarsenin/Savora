@@ -186,6 +186,9 @@ export function normalizeUMKMOrder(raw) {
     customer: customerObj?.name || "Pelanggan Guest",
     phone: customerObj?.phone || "0812-XXXX-XXXX",
     items: [{ name: productName, qty: base.quantity || 1, price: productPrice }],
+    // Pendapatan UMKM = subtotal tersimpan; service_fee 5% milik platform; total = yang dibayar pembeli.
+    subtotal: Number(base.subtotal ?? 0),
+    service_fee: Number(base.service_fee ?? 0),
     total: base.total_price ? Number(base.total_price) : 0,
     status: statusMap[base.status] || "Menunggu Pembayaran",
     time: timeStr,
