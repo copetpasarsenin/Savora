@@ -742,6 +742,9 @@ func GetProductsHandler(c *fiber.Ctx) error {
 	type ProductWithUMKM struct {
 		models.Product
 		UMKMName string `json:"umkm_name"`
+		// safety_s segar penjual; safety_blocked = diveto GAWAT dari marketplace & checkout.
+		SafetyLevel   string `json:"safety_level" gorm:"-"`
+		SafetyBlocked bool   `json:"safety_blocked" gorm:"-"`
 	}
 
 	var products []ProductWithUMKM
@@ -751,6 +754,17 @@ func GetProductsHandler(c *fiber.Ctx) error {
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal mengambil data produk"},
 		})
+	}
+	levels, err := services.SellerSafetyLevels(database.DB, time.Now())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal mengambil status keamanan produk"},
+		})
+	}
+	for i := range products {
+		products[i].SafetyLevel, products[i].SafetyBlocked = safetyStatusOf(products[i].UmkmID, levels)
 	}
 
 	return c.JSON(APIResponse{

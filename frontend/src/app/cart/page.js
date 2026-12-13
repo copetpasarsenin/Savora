@@ -173,7 +173,7 @@ export default function CartPage() {
                           </h3>
                           {item.unavailable ? (
                             <p style={{ fontSize: "13px", color: "#b91c1c", margin: 0, fontWeight: 600 }}>
-                              Produk ini sudah tidak tersedia (batas ambil lewat atau stok habis). Hapus dari keranjang.
+                              Produk ini sudah tidak tersedia (batas ambil lewat, stok habis, atau ditahan karena laporan keamanan pangan). Hapus dari keranjang.
                             </p>
                           ) : (
                             <p style={{ fontSize: "13px", color: "#999999", margin: 0 }}>

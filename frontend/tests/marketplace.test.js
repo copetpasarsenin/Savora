@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  displayedRecommendations,
   fetchRecommendedProducts,
   filterMarketplaceProducts,
   normalizeMarketplaceProduct,
@@ -390,4 +391,47 @@ test("urgencyLabel maps tier to Indonesian labels, acmfr urgency first, Normal -
   assert.equal(urgencyLabel({ pricing: { tier: "Normal" } }), null);
   assert.equal(urgencyLabel({}), null);
   assert.equal(urgencyLabel({ acmfr: { urgency_level: "Moderate" }, pricing: { tier: "High Urgency" } }).text, "Mendesak");
+});
+
+// Urutan backend sengaja tidak urut Food Score; 5 dan 3 akan dibuang saringan Food Score legacy.
+function recPayload(ranker) {
+  const t = Date.now();
+  const iso = (ms) => new Date(t + ms).toISOString();
+  const item = (id, status, expiresMs) => ({
+    id, umkm_id: 1, name: `P${id}`, category: "Bakery", original_price: 20000, rescue_price: 10000, stock: 2,
+    food_trust_status: status, created_at: iso(-3600000), expires_at: iso(expiresMs),
+  });
+  return {
+    mode: "cold_start",
+    ranker,
+    products: [item(9, "Segera Dijual", 3600000), item(5, "Status Tak Dikenal", 7200000), item(7, "Fresh", 7200000), item(3, "Fresh", -60000)],
+  };
+}
+
+async function fetchWith(payload) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    return await fetchRecommendedProducts({ limit: 4, city: "Bandung" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test("displayedRecommendations shows AC-MFR results in exact backend order and content", async () => {
+  const rec = await fetchWith(recPayload("acmfr"));
+  assert.equal(rec.ranker, "acmfr");
+  const shown = displayedRecommendations(rec, { now: Date.now(), fallbackProducts: products });
+  assert.deepEqual(shown.map((p) => String(p.id)), ["9", "5", "7", "3"]);
+  assert.deepEqual(shown, rec.products);
+});
+
+test("displayedRecommendations keeps legacy Food Score filter and local fallback", async () => {
+  const rec = await fetchWith(recPayload("legacy"));
+  const shown = displayedRecommendations(rec, { now: Date.now(), fallbackProducts: products });
+  assert.deepEqual(shown.map((p) => String(p.id)), ["9", "7"]);
+  const empty = displayedRecommendations({ ...rec, products: [] }, { now, fallbackProducts: products });
+  assert.deepEqual(empty, selectRecommendedProducts(products, { now }));
+  assert.deepEqual(displayedRecommendations({ source: "error", products: [] }, { now, fallbackProducts: products }), []);
+  assert.deepEqual(displayedRecommendations({ source: "api", ranker: "acmfr", products: [] }, { now, fallbackProducts: products }), []);
 });

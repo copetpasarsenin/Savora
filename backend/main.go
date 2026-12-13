@@ -84,6 +84,7 @@ func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 	// Product routes (read publik; mutasi wajib JWT + cek kepemilikan di handler)
 	api.Get("/products/umkm/:umkm_id", handlers.GetProductsByUMKM)
 	api.Get("/products/marketplace", handlers.GetActiveMarketplaceProducts)
+	api.Get("/products/marketplace/:id", handlers.GetMarketplaceProduct)
 	api.Get("/products/recommended", middleware.OptionalAuthMiddleware, handlers.GetRecommendedProducts)
 	api.Post("/products", middleware.AuthMiddleware, handlers.CreateProduct)
 	api.Put("/products/:id", middleware.AuthMiddleware, handlers.UpdateProduct)

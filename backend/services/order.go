@@ -136,6 +136,13 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 			return ErrPickupDeadlinePassed
 		}
 
+		// Veto GAWAT (Pers. (1)) juga berlaku di checkout: sumber safety_s sama dengan ranker.
+		if gawat, err := SellerIsGawat(tx, product.UmkmID, now); err != nil {
+			return err
+		} else if gawat {
+			return ErrProductSafetyBlocked
+		}
+
 		if product.Stock < req.Quantity {
 			return ErrInsufficientStock
 		}

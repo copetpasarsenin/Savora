@@ -308,6 +308,25 @@ export function selectRecommendedProducts(products, options = {}) {
 }
 
 /**
+ * Daftar rekomendasi yang ditampilkan dari hasil fetchRecommendedProducts.
+ * AC-MFR: isi dan urutan persis keluaran ranker (Top-K milik jurnal), tanpa saringan Food Score.
+ * Legacy: buang Food Score 0 / kedaluwarsa; kosong -> selector lokal bila `fallbackProducts` diberikan.
+ */
+export function displayedRecommendations(rec, { now, elapsedSeconds = 0, fallbackProducts = null } = {}) {
+  if (rec?.source === "error") return [];
+  const products = rec?.products || [];
+  if (rec?.ranker === "acmfr") return products;
+  const active = rec?.source === "api"
+    ? products.filter((p) => {
+        const { score, remainingSeconds } = computeProductScore(p, now, elapsedSeconds);
+        return score > 0 && remainingSeconds > 0;
+      })
+    : [];
+  if (active.length > 0 || !fallbackProducts) return active;
+  return selectRecommendedProducts(fallbackProducts, { now, elapsedSeconds });
+}
+
+/**
  * Fetch produk rekomendasi ML #2 dari GET /api/products/recommended.
  * Gagal → `{ products: [], source: "error" }` (tanpa data tiruan). ID produk non-numerik
  * tidak dikirim ke API dan menghasilkan daftar kosong.
@@ -375,8 +394,27 @@ export async function fetchRecommendedProducts({
   }
 }
 
+/**
+ * Detail produk untuk pembeli: GET /api/products/marketplace/:id.
+ * 404 -> { product: undefined, source: "api" }; 409 PRODUCT_SAFETY_BLOCKED (veto GAWAT) ->
+ * { product: undefined, source: "api", unavailableCode }; gagal jaringan/5xx -> source "error".
+ */
 export async function fetchMarketplaceProduct(id) {
-  const result = await fetchMarketplaceProducts();
-  const product = result.products.find((product) => product.id === String(id));
-  return { product, source: result.source };
+  try {
+    const response = await fetch(`${baseUrl()}/api/products/marketplace/${encodeURIComponent(String(id))}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json") ? await response.json() : null;
+    if (response.ok && data && typeof data === "object") {
+      return { product: normalizeMarketplaceProduct(data), source: "api" };
+    }
+    if (response.status === 404) return { product: undefined, source: "api" };
+    if (response.status === 409 && data?.code === "PRODUCT_SAFETY_BLOCKED") {
+      return { product: undefined, source: "api", unavailableCode: data.code };
+    }
+    throw new Error("Detail produk tidak tersedia");
+  } catch {
+    return { product: undefined, source: "error" };
+  }
 }

@@ -131,6 +131,7 @@ var createOrderErrors = []struct {
 	{services.ErrInsufficientStock, fiber.StatusConflict, "INSUFFICIENT_STOCK"},
 	{services.ErrProductWeightInvalid, fiber.StatusConflict, "PRODUCT_WEIGHT_INVALID"},
 	{services.ErrProductUnsafe, fiber.StatusConflict, "PRODUCT_UNSAFE"},
+	{services.ErrProductSafetyBlocked, fiber.StatusConflict, "PRODUCT_SAFETY_BLOCKED"},
 	{services.ErrPaymentInitFailed, fiber.StatusBadGateway, "PAYMENT_INIT_FAILED"},
 }
 

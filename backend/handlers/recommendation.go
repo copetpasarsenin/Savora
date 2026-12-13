@@ -35,6 +35,16 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 		})
 	}
 
+	// Veto GAWAT (Pers. (1)) di depan ranker legacy & produk serupa; bobot legacy tidak diubah.
+	// Produk referensi tetap disimpan hanya sebagai teks acuan (ranker tidak pernah mengembalikannya).
+	gawat, err := services.GawatSellerIDs(db, acmfrNow())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Gagal memuat daftar produk rekomendasi",
+		})
+	}
+	products = services.ExcludeGawatProducts(products, gawat, uint(refProductID))
+
 	safetyByUMKM := loadUMKMSafetyMap()
 	umkmNameByID := loadUMKMNameMap()
 

@@ -49,12 +49,13 @@ export const ORDER_ERROR_MESSAGES = {
   INSUFFICIENT_STOCK: 'Stok tidak mencukupi untuk jumlah yang dipilih. Kurangi jumlah porsi lalu coba lagi.',
   PRODUCT_WEIGHT_INVALID: 'Data berat produk belum lengkap sehingga produk ini belum bisa dipesan.',
   PRODUCT_UNSAFE: 'Produk ini tidak memenuhi standar keamanan pangan sehingga tidak bisa dipesan.',
+  PRODUCT_SAFETY_BLOCKED: 'Produk ini sedang tidak tersedia karena ada laporan keamanan pangan dari pembeli terhadap penjualnya.',
   PRICE_CHANGED: 'Harga produk berubah. Periksa harga baru sebelum melanjutkan.',
   PAYMENT_INIT_FAILED: 'Gagal membuat tagihan pembayaran. Pesanan belum dibuat, silakan coba lagi.',
 };
 
 /** Code yang berarti produk tidak bisa dipesan lagi (tampilkan jalan kembali). */
-export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED'];
+export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'PRODUCT_SAFETY_BLOCKED'];
 
 export function orderErrorMessage(err) {
   return ORDER_ERROR_MESSAGES[err?.code] || err?.message || 'Terjadi kesalahan saat membuat pesanan';

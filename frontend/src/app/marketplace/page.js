@@ -14,7 +14,7 @@ import {
   SlidersHorizontal,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts, acmfrLabels, acmfrChipLabel, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, displayedRecommendations, acmfrLabels, acmfrChipLabel, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
 import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
@@ -297,18 +297,8 @@ function MarketplaceContent() {
   // Gunakan rekomendasi ML #2 dari backend bila tersedia, fallback ke selector lokal.
   const isAcmfr = rec.ranker === "acmfr";
   const recError = rec.source === "error";
-  const activeApiRecommended = rec.source === "api"
-    ? rec.products.filter((p) => {
-        const { score, remainingSeconds } = computeProductScore(p, now, elapsed);
-        return score > 0 && remainingSeconds > 0;
-      })
-    : [];
-  // AC-MFR kosong berarti memang tidak ada yang layak: jangan diisi selector lokal.
-  const recommendedProducts = recError
-    ? []
-    : isAcmfr || activeApiRecommended.length > 0
-    ? activeApiRecommended
-    : selectRecommendedProducts(products, { now, elapsedSeconds: elapsed });
+  // AC-MFR: tampil persis keluaran ranker; kosong berarti memang tidak ada yang layak (tanpa selector lokal).
+  const recommendedProducts = displayedRecommendations(rec, { now, elapsedSeconds: elapsed, fallbackProducts: products });
   const needsCity = isAcmfr && Boolean(rec.reasonCode) && !city;
   const recModeLabel = isAcmfr
     ? acmfrChipLabel(rec.userStatus)

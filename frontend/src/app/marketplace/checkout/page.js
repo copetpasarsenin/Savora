@@ -21,7 +21,7 @@ import {
   User,
   ShieldCheck,
 } from "lucide-react";
-import { createOrder, normalizeOrder, orderErrorMessage, ORDER_UNAVAILABLE_CODES } from "@/lib/orders";
+import { createOrder, normalizeOrder, orderErrorMessage, ORDER_ERROR_MESSAGES, ORDER_UNAVAILABLE_CODES } from "@/lib/orders";
 import { computeCheckoutPricing, unitPrice } from "@/lib/pricing";
 import { useCart } from "@/lib/CartContext";
 import { fetchMarketplaceProduct } from "@/lib/marketplace";
@@ -493,9 +493,9 @@ function CheckoutPageContent() {
           setError("Gagal memuat produk");
           return;
         }
-        // Daftar marketplace sudah membuang produk lewat batas ambil / nonaktif; stok 0 juga tidak bisa dipesan.
+        // Endpoint detail menolak produk lewat batas ambil / nonaktif / penjual GAWAT; stok 0 juga tidak bisa dipesan.
         if (!data?.product || !(Number(data.product.stock) > 0)) {
-          setUnavailableMessage(UNAVAILABLE_TEXT);
+          setUnavailableMessage(ORDER_ERROR_MESSAGES[data?.unavailableCode] || UNAVAILABLE_TEXT);
           return;
         }
         setProduct(data.product);

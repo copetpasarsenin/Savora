@@ -36,9 +36,11 @@ import {
   cardTimer,
   closingSoon,
   computeProductScore,
+  displayedRecommendations,
   fetchMarketplaceProduct,
   fetchRecommendedProducts,
 } from "@/lib/marketplace";
+import { ORDER_ERROR_MESSAGES } from "@/lib/orders";
 import { foodScoreBand, rescueTimeColor, rescueTimeParts } from "@/lib/foodScore";
 import {
   classifyReviewText,
@@ -122,6 +124,7 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1);
   const [notice, setNotice] = useState("");
   const [dataSource, setDataSource] = useState("api");
+  const [unavailableCode, setUnavailableCode] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -134,6 +137,7 @@ export default function ProductDetailPage() {
       const result = await fetchMarketplaceProduct(id);
       setProduct(result.product);
       setDataSource(result.source);
+      setUnavailableCode(result.unavailableCode || null);
     } finally {
       setIsLoading(false);
       setIsRefetching(false);
@@ -150,12 +154,10 @@ export default function ProductDetailPage() {
     async function loadRelated() {
       try {
         const res = await fetchRecommendedProducts({ productId: id, limit: 4 });
-        const nowTs = Date.now();
-        const filtered = (res.products || []).filter((p) => {
-          if (String(p.id) === id) return false;
-          const { score, remainingSeconds } = computeProductScore(p, nowTs, 0);
-          return score > 0 && remainingSeconds > 0;
-        }).slice(0, 4);
+        // AC-MFR tidak disaring Food Score; produk yang sedang dibuka tetap tidak ditampilkan.
+        const filtered = displayedRecommendations(res, { now: Date.now() })
+          .filter((p) => String(p.id) !== id)
+          .slice(0, 4);
         if (active) setRelatedProducts(filtered);
       } catch {
         if (active) setRelatedProducts([]);
@@ -243,6 +245,21 @@ export default function ProductDetailPage() {
           <button type="button" onClick={handleRetry} disabled={isRefetching} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', border: 'none', borderRadius: '24px', fontSize: '14px', fontWeight: '600', cursor: isRefetching ? 'wait' : 'pointer' }}>
             <RefreshCw size={16} aria-hidden="true" /> {isRefetching ? 'Memuat...' : 'Coba Lagi'}
           </button>
+        </main>
+      </div>
+    );
+  }
+
+  if (!product && unavailableCode === "PRODUCT_SAFETY_BLOCKED") {
+    return (
+      <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
+        <SavePlateNavbar />
+        <main role="status" style={{ maxWidth: '600px', margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
+          <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#1d1d1d', marginBottom: '16px' }}>Produk tidak tersedia</h1>
+          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>{ORDER_ERROR_MESSAGES.PRODUCT_SAFETY_BLOCKED}</p>
+          <Link href="/marketplace" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', borderRadius: '24px', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
+            <ArrowLeft size={16} /> Kembali ke Marketplace
+          </Link>
         </main>
       </div>
     );

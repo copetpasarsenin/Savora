@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -206,15 +207,45 @@ func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 func GetProductsByUMKM(c *fiber.Ctx) error {
 	umkmID := c.Params("umkm_id")
 	var products []models.Product
+	db, now := services.GetDB(), time.Now()
 
-	if err := services.GetDB().
+	if err := db.
 		Where("umkm_id = ? AND status != ?", umkmID, models.ProductStatusLimbah).
 		Order("created_at desc").
 		Find(&products).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+	// Pemilik tetap melihat semua produknya, termasuk yang sedang diveto GAWAT, beserta statusnya.
+	levels, err := services.SellerSafetyLevels(db, now)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(withSafetyStatus(products, levels))
+}
 
-	return c.JSON(products)
+// ProductSafetyStatus = produk + safety_s segar penjualnya (aturan & jendela sama dengan AC-MFR).
+// SafetyBlocked = true: tidak tampil ke pembeli dan tidak bisa dipesan (veto GAWAT, Pers. (1)).
+type ProductSafetyStatus struct {
+	models.Product
+	SafetyLevel   string `json:"safety_level"`
+	SafetyBlocked bool   `json:"safety_blocked"`
+}
+
+func safetyStatusOf(umkmID uint, levels map[uint]string) (string, bool) {
+	lvl := levels[umkmID]
+	if lvl == "" {
+		lvl = models.KeywordAman
+	}
+	return lvl, lvl == models.KeywordGawat
+}
+
+func withSafetyStatus(products []models.Product, levels map[uint]string) []ProductSafetyStatus {
+	out := make([]ProductSafetyStatus, 0, len(products))
+	for _, p := range products {
+		lvl, blocked := safetyStatusOf(p.UmkmID, levels)
+		out = append(out, ProductSafetyStatus{Product: p, SafetyLevel: lvl, SafetyBlocked: blocked})
+	}
+	return out
 }
 
 // MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis, status keamanan UMKM, dan harga dinamis F7.
@@ -293,21 +324,64 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	// Veto GAWAT (Pers. (1)) juga untuk grid/pencarian pembeli; pencarian & filter dilakukan klien atas daftar ini.
+	gawat, err := services.GawatSellerIDs(db, now)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	products = services.ExcludeGawatProducts(products, gawat, 0)
+
 	umkmNameByID := loadUMKMNameMap()
 	safetyByUMKM := loadUMKMSafetyMap()
 
 	enriched := make([]MarketplaceProductResponse, 0, len(products))
 	for _, p := range products {
-		enriched = append(enriched, MarketplaceProductResponse{
-			Product:       p,
-			UmkmName:      umkmNameByID[p.UmkmID],
-			SafetyLevel:   safetyByUMKM[p.UmkmID],
-			Pricing:       services.PriceProduct(p, priors, now),
-			ClosingSoonAt: services.ClosingSoonAt(p),
-		})
+		enriched = append(enriched, marketplaceItem(p, umkmNameByID, safetyByUMKM, priors, now))
 	}
 
 	return c.JSON(enriched)
+}
+
+func marketplaceItem(p models.Product, names, safety map[uint]string, priors acmfr.Priors, now time.Time) MarketplaceProductResponse {
+	return MarketplaceProductResponse{
+		Product:       p,
+		UmkmName:      names[p.UmkmID],
+		SafetyLevel:   safety[p.UmkmID],
+		Pricing:       services.PriceProduct(p, priors, now),
+		ClosingSoonAt: services.ClosingSoonAt(p),
+	}
+}
+
+// GetMarketplaceProduct - GET /api/products/marketplace/:id (detail untuk pembeli).
+// Aturan tayang sama dengan list: Aktif + batas ambil belum lewat -> selain itu 404 PRODUCT_NOT_FOUND;
+// penjual GAWAT -> 409 PRODUCT_SAFETY_BLOCKED (halaman detail menampilkan "tidak tersedia", bukan 500).
+func GetMarketplaceProduct(c *fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil || id == 0 {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": services.ErrProductNotFound.Error(), "code": "PRODUCT_NOT_FOUND"})
+	}
+	db, now := services.GetDB(), time.Now()
+	var p models.Product
+	err = db.Where("id = ? AND status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", id, models.ProductStatusAktif, now).
+		First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": services.ErrProductNotFound.Error(), "code": "PRODUCT_NOT_FOUND"})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	gawat, err := services.SellerIsGawat(db, p.UmkmID, now)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	if gawat {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrProductSafetyBlocked.Error(), "code": "PRODUCT_SAFETY_BLOCKED"})
+	}
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(marketplaceItem(p, loadUMKMNameMap(), loadUMKMSafetyMap(), priors, now))
 }
 
 // CreateProduct
