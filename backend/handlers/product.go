@@ -39,6 +39,7 @@ var productInputErrors = []struct {
 	{errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
 	{errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
 	{errMinPriceInvalid, services.PricingOffInvalidMin},
+	{models.ErrAllergenInvalid, "PRODUCT_ALLERGEN_INVALID"},
 	{errPickupNeedsExpiry, "PICKUP_NEEDS_EXPIRES_AT"},
 	{errPickupInPast, "PICKUP_IN_PAST"},
 	{errPickupAfterExpiry, "PICKUP_AFTER_EXPIRY"},
@@ -326,6 +327,11 @@ func CreateProduct(c *fiber.Ctx) error {
 	if err := validateDynamicPricing(product.DynamicPricingEnabled, product.RescuePrice, product.MinPrice); err != nil {
 		return productInputError(c, err)
 	}
+	allergens, err := models.ValidateAllergens(product.Allergens)
+	if err != nil {
+		return productInputError(c, err)
+	}
+	product.Allergens = allergens
 
 	category, ok := models.NormalizeCategory(product.Category)
 	if !ok {
@@ -452,6 +458,15 @@ func UpdateProduct(c *fiber.Ctx) error {
 	}
 	if err := validateDynamicPricing(updateData.DynamicPricingEnabled, rescue, minPrice); err != nil {
 		return productInputError(c, err)
+	}
+	if _, sent := rawBody["allergens"]; sent {
+		allergens, err := models.ValidateAllergens(updateData.Allergens)
+		if err != nil {
+			return productInputError(c, err)
+		}
+		updateData.Allergens = allergens // non-nil: [] tetap ditulis (hapus semua alergen)
+	} else {
+		updateData.Allergens = nil
 	}
 	category, ok := categoryForUpdate(updateData.Category, product.Category)
 	if !ok {

@@ -1,6 +1,7 @@
 // Konstanta input AC-MFR yang juga divalidasi backend. Ubah bersamaan dengan:
 // - SUPPORTED_CITIES  -> backend/models/city.go (SupportedCities)
 // - PRODUCT_TAGS      -> backend/models/tags.go (AllowedProductTags, urutan sama)
+// - ALLERGEN_OPTIONS  -> backend/models/allergens.go (AllowedAllergens) + CHECK migrations/allergens_up.sql
 // - INDONESIA_BBOX    -> backend/handlers/location.go (indoLat*/indoLon*)
 // - PRODUCT_CATEGORIES, CATEGORY_ALIASES -> backend/models/category.go
 
@@ -49,6 +50,8 @@ export function normalizeCategory(raw) {
 }
 
 export const PRODUCT_TAGS = ["Halal", "Vegetarian", "Gluten Free", "Pedas", "Vegan", "Organik"];
+
+export const ALLERGEN_OPTIONS = ["Telur", "Susu", "Seafood", "Kacang", "Kedelai", "Lainnya"];
 
 export const INDONESIA_BBOX = { latMin: -11, latMax: 6, lonMin: 94, lonMax: 142 };
 

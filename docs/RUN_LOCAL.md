@@ -158,6 +158,14 @@ docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f 
 docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/f7_dynamic_pricing_up.sql
 ```
 
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/donation_columns_up.sql
+```
+
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/allergens_up.sql
+```
+
 Cek hasilnya (harus mencetak `initial_stock`):
 
 ```bash

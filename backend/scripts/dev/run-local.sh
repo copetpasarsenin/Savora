@@ -117,6 +117,11 @@ echo "▶ Migrasi donation_columns_up.sql"
 docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
   psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/donation_columns_up.sql"
 
+# Migrasi allergens tiap start (idempoten), sesudah donation_columns: products.allergens + CHECK.
+echo "▶ Migrasi allergens_up.sql"
+docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
+  psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/allergens_up.sql"
+
 # 5. Seed opsional
 if [ "$seed" = 1 ]; then
   echo "▶ Memasang data demo AC-MFR…"

@@ -31,7 +31,8 @@ type Product struct {
 	PackagingCondition    string     `json:"packaging_condition"`                                          // Baik, Standar, Rusak
 	StorageMethod         string     `json:"storage_method"`                                               // Sesuai, Tidak Sesuai
 	Status                string     `json:"status"`                                                       // Aktif, Habis, Kedaluwarsa, Limbah, Suspended
-	Tags                  []string   `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"tags"` // subset AllowedProductTags
+	Tags                  []string   `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"tags"`      // subset AllowedProductTags
+	Allergens             []string   `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"allergens"` // subset AllowedAllergens; info pembeli, bukan fitur AC-MFR
 	CreatedAt             time.Time  `json:"created_at"`
 	UpdatedAt             time.Time  `json:"updated_at"`
 }

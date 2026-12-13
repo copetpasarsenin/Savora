@@ -79,6 +79,7 @@ export function normalizeProduct(raw) {
     expires_at: base.expires_at || null,
     pickup_deadline: base.pickup_deadline || null,
     tags: Array.isArray(base.tags) ? base.tags : [],
+    allergens: Array.isArray(base.allergens) ? base.allergens : [],
     published_at: base.published_at || base.created_at || null,
     photo_url: base.photo_url || null,
     packaging_condition: base.packaging_condition || "Standar",

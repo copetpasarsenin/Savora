@@ -28,6 +28,12 @@ donation_cols() {
     AND table_name='donation_offers' AND column_name='title' AND is_nullable='NO' AND column_default IS NOT NULL"
 }
 
+allergen_cols() {
+  psql_c -d "$1" -Atc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+      AND table_name='products' AND column_name='allergens' AND is_nullable='NO' AND data_type='jsonb')
+    + (SELECT count(*) FROM pg_constraint WHERE conname='products_allergens_check')"
+}
+
 psql_c -c "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" -c "CREATE DATABASE $SCRATCH"
 trap 'psql_c -c "DROP DATABASE IF EXISTS '"$SCRATCH"' WITH (FORCE)" -c "DROP DATABASE IF EXISTS '"$MIGDB"' WITH (FORCE)" && echo "DB $SCRATCH & $MIGDB di-drop."' EXIT
 
@@ -36,7 +42,8 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   copy_schema "$SCRATCH"
   migrate "$SCRATCH" f7_dynamic_pricing_up.sql # sesudah F3a (sudah ada di skema savora); idempoten
   migrate "$SCRATCH" donation_columns_up.sql # sesudah F7; idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns."
+  migrate "$SCRATCH" allergens_up.sql # sesudah donation_columns; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -57,6 +64,15 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   done
   [ "$got" = " down=0 up=1 up=1 down=0 up=1" ] || { echo "Migrasi donation_columns tidak bersih:$got"; exit 1; }
   echo "Migrasi donation_columns bersih:$got"
+
+  # Migrasi allergens down -> up -> up (idempoten) -> down -> up di DB scratch yang sama.
+  got=""
+  for step in down up up down up; do
+    migrate "$MIGDB" "allergens_$step.sql"
+    got="$got $step=$(allergen_cols "$MIGDB")"
+  done
+  [ "$got" = " down=0 up=2 up=2 down=0 up=2" ] || { echo "Migrasi allergens tidak bersih:$got"; exit 1; }
+  echo "Migrasi allergens bersih:$got"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi

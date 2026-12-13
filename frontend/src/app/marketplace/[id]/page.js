@@ -528,6 +528,11 @@ export default function ProductDetailPage() {
                 details.push({ label: 'Deskripsi', text: product.description });
               }
 
+              // Alergen: kosong = tidak ditampilkan
+              if (Array.isArray(product.allergens) && product.allergens.length > 0) {
+                details.push({ label: 'Alergen', text: `Mengandung: ${product.allergens.join(', ')}` });
+              }
+
               // Kemasan
               if (product.packaging || product.packaging_condition) {
                 details.push({

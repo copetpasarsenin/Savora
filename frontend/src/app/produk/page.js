@@ -11,7 +11,7 @@ import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
 import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct } from "@/lib/products";
 import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
-import { PRODUCT_TAGS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
+import { PRODUCT_TAGS, ALLERGEN_OPTIONS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
 import { minPriceError, isMinPriceServerError, dynamicPricingFields } from "@/lib/pricing";
 
 export default function ProdukPage() {
@@ -41,7 +41,7 @@ export default function ProdukPage() {
   // Product form state - MUST be declared before any early returns
   const [newProduct, setNewProduct] = useState({ 
     name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "",
-    production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai",
+    production_time: "", expires_at: "", pickup_deadline: "", tags: [], allergens: [], packaging_condition: "Standar", storage_method: "Sesuai",
     dynamic_pricing_enabled: true, min_price: ""
   });
 
@@ -162,6 +162,7 @@ export default function ProdukPage() {
       production_time: productionTimeISO,
       expires_at: expiresAtISO,
       tags: newProduct.tags,
+      allergens: newProduct.allergens,
       packaging_condition: newProduct.packaging_condition || "Standar",
       storage_method: newProduct.storage_method || "Sesuai",
       status: currentFtiStatus === "Tidak Layak Konsumsi" ? "Limbah" : "Aktif",
@@ -191,7 +192,7 @@ export default function ProdukPage() {
         }
       }
 
-      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], packaging_condition: "Standar", storage_method: "Sesuai", dynamic_pricing_enabled: true, min_price: "" });
+      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], allergens: [], packaging_condition: "Standar", storage_method: "Sesuai", dynamic_pricing_enabled: true, min_price: "" });
       setIsModalOpen(false);
       setAddMode(null);
       setEditingProductId(null);
@@ -234,6 +235,7 @@ export default function ProdukPage() {
       expires_at: isoToDatetimeLocal(p.expires_at),
       pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
       tags: p.tags || [],
+      allergens: p.allergens || [],
       packaging_condition: p.packaging_condition || "Standar",
       storage_method: p.storage_method || "Sesuai",
       dynamic_pricing_enabled: p.dynamic_pricing_enabled,
@@ -460,7 +462,12 @@ export default function ProdukPage() {
                     ) : (
                       <div style={{ width: '40px', height: '40px', backgroundColor: '#F3F4F6', borderRadius: '8px' }}></div>
                     )}
-                    <span style={{ fontWeight: 600 }}>{p.name}</span>
+                    <div>
+                      <span style={{ fontWeight: 600 }}>{p.name}</span>
+                      {p.allergens?.length > 0 && (
+                        <div style={{ fontSize: '0.75rem', color: '#B45309' }}>Alergen: {p.allergens.join(", ")}</div>
+                      )}
+                    </div>
                   </td>
                   <td style={{ color: '#6B7280' }}>{p.category}</td>
                   <td style={{ color: '#9CA3AF', textDecoration: p.rescue_price ? 'line-through' : 'none' }}>{formatRupiah(p.original_price)}</td>
@@ -831,6 +838,24 @@ export default function ProdukPage() {
                                 })}
                               />
                               {t}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <legend style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Alergen</legend>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px' }}>
+                          {ALLERGEN_OPTIONS.map((a) => (
+                            <label key={a} style={{ fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <input
+                                type="checkbox"
+                                checked={newProduct.allergens.includes(a)}
+                                onChange={(e) => setNewProduct({
+                                  ...newProduct,
+                                  allergens: e.target.checked ? [...newProduct.allergens, a] : newProduct.allergens.filter((x) => x !== a),
+                                })}
+                              />
+                              {a}
                             </label>
                           ))}
                         </div>

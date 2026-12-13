@@ -4,7 +4,7 @@ import { useState, useRef } from "react";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
-import { PRODUCT_TAGS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
+import { PRODUCT_TAGS, ALLERGEN_OPTIONS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
 import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
 import { minPriceError, isMinPriceServerError } from "@/lib/pricing";
 import {
@@ -63,15 +63,6 @@ const MYSTERY_CATEGORIES = [
   "Minuman",
   "Mixed / Campuran",
   "Dessert",
-];
-
-const ALLERGEN_OPTIONS = [
-  "Telur",
-  "Susu",
-  "Seafood",
-  "Kacang",
-  "Kedelai",
-  "Lainnya",
 ];
 
 const CLEANLIST = [
@@ -2282,6 +2273,7 @@ export default function App() {
         expires_at: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
         pickup_deadline: form.pickupDeadline ? new Date(form.pickupDeadline).toISOString() : null,
         tags: form.tags,
+        allergens: form.allergens,
         status: "Aktif",
       };
 

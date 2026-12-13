@@ -82,4 +82,45 @@ test("alergen: checkbox asli, pilihan banyak, bisa dipilih lewat nama, label & k
   await page.keyboard.press("Space");
   assert.equal(await box("Seafood").isChecked(), false);
   assert.equal(await box("Telur").isChecked(), true);
+
+  // Pilihan alergen harus sampai ke body POST /api/products (urutan klik dijaga).
+  const body = await fillAndPublish(page);
+  assert.deepEqual(body.allergens, ["Telur", "Susu"]);
 }));
+
+test("alergen: tanpa pilihan, POST tetap mengirim allergens: []", opts, () => withForm(async (page) => {
+  await page.getByRole("group", { name: "Alergen" }).getByRole("checkbox").first().waitFor();
+  const body = await fillAndPublish(page);
+  assert.deepEqual(body.allergens, []);
+}));
+
+// Datetime-local / time dalam zona waktu lokal browser.
+const pad = (n) => String(n).padStart(2, "0");
+const localDT = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+// Isi field wajib langkah 1-2, publish di langkah 3, kembalikan body JSON POST /api/products.
+async function fillAndPublish(page) {
+  const now = new Date();
+  const produced = new Date(now.getTime() - 60 * 60 * 1000);
+  await page.getByPlaceholder("Contoh: Nasi Goreng Kampung Spesial").fill("Roti Alergen E2E");
+  await page.locator("select").first().selectOption({ index: 1 });
+  await page.locator('input[type="time"]').fill(`${pad(produced.getHours())}:${pad(produced.getMinutes())}`);
+  await page.locator('input[type="datetime-local"]').first().fill(localDT(new Date(now.getTime() + 6 * 60 * 60 * 1000)));
+  await page.getByPlaceholder("45.000").fill("30000");
+  await page.getByPlaceholder("22.500").fill("20000");
+  await page.locator("#min-price").fill("15000");
+  await page.getByPlaceholder("350").fill("200");
+  for (const cb of await page.getByRole("group", { name: "Jaminan Kualitas" }).getByRole("checkbox").all()) await cb.check();
+  await page.getByRole("button", { name: "Lanjut Penilaian" }).click();
+
+  await page.getByRole("button", { name: /^Baik \(Utuh/ }).click();
+  await page.locator("label", { hasText: "Sesuai SOP (Suhu" }).locator("> div").click();
+  await page.locator("label", { hasText: "Saya memastikan makanan" }).locator("> div").click();
+  await page.getByRole("button", { name: "Lihat Skor" }).click();
+
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.method() === "POST" && /\/api\/products$/.test(r.url())),
+    page.getByRole("button", { name: "Publikasikan Produk" }).click(),
+  ]);
+  return req.postDataJSON();
+}
