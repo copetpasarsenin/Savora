@@ -14,6 +14,7 @@ import { useUmkm } from '@/context/UmkmContext';
 import { useAuthGuard } from '@/lib/useAuthGuard';
 import { getUser } from '@/lib/auth';
 import { apiGet } from '@/lib/api';
+import { umkmLocationComplete } from '@/lib/umkmLocation';
 
 import { fetchUmkmInsight, fetchSalesTrend } from "@/lib/analytics";
 import { fetchUMKMProducts } from "@/lib/products";
@@ -56,7 +57,7 @@ export default function DashboardPage() {
         // Profil tanpa kota/titik tidak lolos gate kota rekomendasi AC-MFR.
         apiGet('/me').then((res) => {
           const p = res?.data?.umkm_profile;
-          setMissingLocation(Boolean(p) && (!p.city || p.latitude == null || p.longitude == null));
+          setMissingLocation(Boolean(p) && !umkmLocationComplete(p));
         }).catch(() => {});
 
         const activeOrders = orders.filter(o => ["Menunggu", "Menunggu Pembayaran", "Diproses", "Siap Diambil"].includes(o.status)).length;
@@ -128,7 +129,7 @@ export default function DashboardPage() {
       <div className="content-area">
         {missingLocation && (
           <div role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '14px 18px', marginBottom: '20px', borderRadius: '12px', background: '#FFFBEB', border: '1px solid #F59E0B', color: '#92400E', fontSize: '14px' }}>
-            <span>Lengkapi lokasi toko agar produkmu tampil di rekomendasi</span>
+            <span>Lengkapi lokasi toko agar produkmu muncul di rekomendasi</span>
             <Link href="/profil?tab=informasi" style={{ fontWeight: 700, color: '#92400E', whiteSpace: 'nowrap' }}>Lengkapi lokasi →</Link>
           </div>
         )}

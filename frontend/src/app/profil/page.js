@@ -10,9 +10,10 @@ import {
   Camera, Store, Star, MapPin, Mail, User, Shield, Info, Bell, Globe, Moon, Sun, Leaf, Activity, CheckCircle2, AlertTriangle, MessageSquare, Image as ImageIcon
 } from "lucide-react";
 import { useUmkm } from '@/context/UmkmContext';
-import { apiGet, apiFetch } from '@/lib/api';
+import { apiGet } from '@/lib/api';
 import { SUPPORTED_CITIES } from '@/lib/constants';
 import LocationPicker from '@/components/molecules/LocationPicker';
+import { saveUmkmLocation } from '@/lib/umkmLocation';
 
 // Kota + titik toko dari umkm_profiles (data asli, bukan mock UmkmContext).
 // PATCH /api/me: city/latitude/longitude wajib dikirim bersama (aturan semua-atau-tidak di backend).
@@ -46,7 +47,7 @@ function UmkmLocationEditor() {
     }
     setStatus((s) => ({ ...s, saving: true, error: '', saved: false }));
     try {
-      await apiFetch('/me', { method: 'PATCH', body: { city, latitude: location.lat, longitude: location.lon } });
+      await saveUmkmLocation(city, location);
       setSavedKey(JSON.stringify([city, location]));
       setStatus((s) => ({ ...s, saving: false, saved: true }));
     } catch (err) {
