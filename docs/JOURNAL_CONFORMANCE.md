@@ -9,6 +9,23 @@ Status: **SESUAI** · **BEDA** (kode berperilaku lain dari jurnal) · **SEBAGIAN
 
 Path relatif ke `Savora/`.
 
+### Status pembaruan (14 Des 2026)
+
+Bagian lain dokumen ini adalah hasil audit pada `7649dea`. Kolom status di §2, §3, dan §6 sudah diperbarui untuk gap di bawah. Gap yang tidak tercantum di tabel ini statusnya belum berubah.
+
+| Gap | Status | Commit / file |
+|---|---|---|
+| G2 | **SELESAI** | `23f5376`. `displayedRecommendations` (`frontend/src/lib/marketplace.js`) menampilkan hasil `ranker = acmfr` sesuai urutan ranker, tanpa saringan Food Score dan tanpa diisi ulang selector lokal. Dipakai di `frontend/src/app/marketplace/page.js`. Tes: `frontend/tests/marketplace.test.js`. |
+| G3 | **SELESAI** | `139dee0`. `acmfrMuGlobal` (`backend/services/acmfr_adapter.go`) = rerata seluruh review DB bila `n ≥ 1`, tanpa ambang 30, sama dengan `data_loader` Python. Konstanta 4.0 hanya dipakai bila DB belum punya review sama sekali (`n = 0`, kasus yang tidak diatur jurnal maupun referensi). |
+| G5 | **SELESAI** | `139dee0`. `acmfrQBarCat` = rerata stok saat ini (`q > 0`) per klaster, sama dengan `augmenter.py`. Konstanta 12.0 dihapus. Klaster tanpa stok > 0 memakai 1.0, dan nilai ini tidak memengaruhi skor karena semua produknya ber-`q = 0` (`U_stock = 0` untuk `q̄` berapa pun). |
+| G7 | **SELESAI (veto GAWAT)** | `23f5376`. `backend/services/safety_gate.go` (sumber dan aturan `safety_s` sama dengan adapter) dipakai di list katalog, detail produk, checkout (`backend/services/order.go`), dan rekomendasi legacy. Tes: `backend/handlers/safety_gate_test.go`, `frontend/tests/safety-gate.test.js`. Veto deadline di katalog tidak termasuk. |
+| G4 | **SELESAI** | `83e6092`. Kolom `customer_profiles.food_interests` (`backend/migrations/customer_onboarding_up/down.sql`), `GET/PUT /api/me/preferences` (`backend/handlers/preferences.go`), UI `frontend/src/app/akun/preferensi/page.js`, adapter mengisi `Ctx.PInitU` (`acmfrInitVec`). Cabang `USER_COLD_START_ONBOARDING`, `w_init = 0.15`, dan blend `USER_WARM_UP` sekarang tercapai. |
+| G8 | **SELESAI** | Commit log AC-MFR (`backend/handlers/recommendation_acmfr.go`). `acmfrLogLine.items[]` memuat untuk tiap item Top-K: `S_final`, `S_base`, `S_rep`, `S_urg`, `S_prox`, `S_pref`, `w_pref`, `R_hat_i`, `EPP_hat_s`, `P_curr`, `unit_price`, `urgency_level`, `review_flag`, `status_flags`, `d_us`. Status cold start per item = `review_flag` + `status_flags` (`NEW_SELLER_NEUTRAL_EPP`, `ESTIMATED_STOCK_RATIO`, `COARSE_LOCATION`). Status user ada di `user_status`. Berlaku di mode `acmfr` dan `shadow`. |
+| G9 | **SELESAI** | Commit yang sama. `acmfr.Options.OnBlock` (`backend/services/acmfr/types.go`) dipanggil `Rank` di setiap titik veto (`backend/services/acmfr/rank.go`, `l1Block`). Log `blocked[]` = `{id, code, reason}` dengan kode `CITY_MISMATCH`, `GAWAT`, `INACTIVE`, `NO_STOCK`, `OUT_OF_RADIUS`, `DEADLINE_UNREACHABLE`. Bila satu produk gagal di beberapa syarat, yang dicatat syarat pertama sesuai urutan cek. |
+| G10 | **SELESAI** | Commit yang sama. Quality floor dicatat per produk dengan kode `LOW_QUALITY_BLOCKED` di `blocked[]`. |
+
+Perubahan log tidak mengubah skor, urutan, respons API, maupun `AuditCounts`. Golden parity (6 fixture, 2886 item, |d| ≤ 1e-12) tetap lulus tanpa perubahan fixture. `TestOnBlockMatchesAuditGolden` memastikan jumlah kode blokir sama dengan `blocked_l1` dan `low_quality_blocked`, dan hasil Rank identik dengan atau tanpa hook. Log tidak memuat `food_interests`, `p_u^init`, user id, maupun koordinat mentah (`TestACMFRLogItemsAndBlocked`).
+
 ---
 
 ## 1. Ringkasan
@@ -46,11 +63,11 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 
 | Item jurnal | Lokasi kode | Status | Catatan / bukti |
 |---|---|---|---|
-| `μ_global` = rerata rating data | `acmfr_adapter.go:19-20, 236-239, 330-335` | **SEBAGIAN** | Rerata semua review DB bila jumlah review ≥ 30. Bila kurang, dipakai konstanta **4.0**, yang tidak ada di jurnal. Gap G3. |
+| `μ_global` = rerata rating data | `acmfrMuGlobal` (`acmfr_adapter.go`) | SESUAI (G3 selesai, `139dee0`) | Rerata semua review DB bila ada ≥ 1 review. Konstanta 4.0 hanya bila DB belum punya review sama sekali. |
 | `μ_epp = 0.88` | `acmfr_adapter.go:18` | SESUAI | |
 | (3) `R̂_s = (v_s·r̄_s + m_s·μ_global)/(v_s + m_s)` | `rank.go:156` | SESUAI | `r̄_s, v_s` = AVG/COUNT semua review ber-`target_id` seller (`acmfr_adapter.go:166-172`). |
 | (3) `R̂_i = (v_i·r̄_i + m_p·R̂_s)/(v_i + m_p)` | `rank.go:157` | SESUAI | `r̄_i, v_i` = review JOIN orders per `product_id` (`acmfr_adapter.go:174-182`). Invarian `v_s ≥ Σv_j` terpenuhi karena review produk juga ber-`target_id` seller. |
-| Quality floor: blok bila `v_s ≥ θ_min ∧ R̂_i < r_floor` | `rank.go:166-169` | SESUAI | Hanya tercatat sebagai jumlah (`audit.low_quality_blocked`), tanpa kode per produk. Gap G10. |
+| Quality floor: blok bila `v_s ≥ θ_min ∧ R̂_i < r_floor` | `rank.go` (`BlockLowQuality`) | SESUAI | Jumlah di `audit.low_quality_blocked`; per produk di log `blocked[]` dengan kode `LOW_QUALITY_BLOCKED` (G10 selesai). |
 | Label review SUFFICIENT / SELLER_FALLBACK / INSUFFICIENT_REVIEW_DATA | `rank.go:50-58, 214` | SESUAI | Kasus `0 < v_i < θ_p, v_s = 0` mustahil karena invarian. |
 | `S_rat = clip((R̂_i − 1)/4, 0, 1)` | `rank.go:170` | SESUAI | |
 | (4) `EPP̂_s = (o_s⁺ + m_e·μ_epp)/(o_s + m_e)` | `rank.go:174` | SESUAI | Data dari order nyata (`acmfr_adapter.go:184-204`): `o_s` = order `COMPLETED` + `HELP_REQUESTED`; `o_s⁺` = `COMPLETED` tanpa help ticket dan tanpa keyword review GAWAT. `NO_SHOW` tidak dihitung. |
@@ -58,7 +75,7 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 | (5) `U_time = 1 − min(1, Δt/H_c)^γ_t` | `backend/services/acmfr/price.go:22-29` | SESUAI | `Δt` di-clamp ≥ 0. Clamp ini hanya berpengaruh di luar Rank (L1 sudah membuang `Δt ≤ t_buf`). |
 | `H_c(i)` per kategori, 4–24 jam | `acmfr_adapter.go:42-48`; kategori ke klaster di `backend/models/category.go:18-74` | SESUAI | Nilai 4/6/6/10/12 jam, di dalam rentang Table I. 8 kategori form dipetakan ke 5 klaster. Kategori tak dikenal masuk Main Course (H terpendek). |
 | (6) `U_stock = min(1, q/q_0)` bila `q_0 > 0` | `price.go:31-32` | SESUAI | `q_0` = `products.initial_stock`, diisi = stok saat create (`backend/handlers/product.go:371`) dan naik saat restock (`product.go:168-176, 494-496`). Tidak bisa di-set dari payload. |
-| (6) `U_stock = 1 − exp(−q/q̄_c)` bila `q_0` kosong/≤0 | `price.go:33-39` | **SEBAGIAN** | Rumus sesuai. `q̄_c` = rerata `initial_stock > 0` per klaster (`acmfr_adapter.go:338-353`). Klaster tanpa data memakai konstanta **12.0** (`acmfr_adapter.go:21`), yang tidak ada di jurnal. Produk lama (q_0 = 0) selalu lewat cabang ini. Gap G5. |
+| (6) `U_stock = 1 − exp(−q/q̄_c)` bila `q_0` kosong/≤0 | `price.go:33-39` | SESUAI (G5 selesai, `139dee0`) | `q̄_c` = rerata stok saat ini (`q > 0`) per klaster (`acmfrQBarCat`), sama dengan referensi Python. Konstanta 12.0 dihapus. Produk lama (q_0 = 0) tetap lewat cabang ini. |
 | (7) `S_urg = U_time·[η + (1−η)·U_stock]` | `price.go:41` | SESUAI | |
 | Label Normal / Moderate / High Urgency (τ1, τ2) | `rank.go:40-48`; frontend `frontend/src/lib/marketplace.js:163-181` | SESUAI | |
 | Jadwal D2 `g_disc`: 0 / 0.50 / 1.00 | `rank.go:27-38` | SESUAI | Default `tiered`. Varian linear hanya lewat opsi internal, sesuai jurnal (ST-5). |
@@ -74,10 +91,10 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 | `x_e` untuk riwayat | `acmfr_adapter.go:414-420` | SESUAI (catatan) | `x_e` dibangun dari kategori/tag produk **saat ini**, bukan snapshot saat beli. Jika UMKM mengubah tag, profil historis ikut berubah. Gap G15. |
 | (10) `w_u,a = Σ x_e,a·exp(−λ(t_now − t_e))`, `λ = ln2/T_½`, `p̂_hist = w/‖w‖` | `backend/services/acmfr/profile.go:23-44, 63-66` | SESUAI | Event dengan `t_e > t_now` diabaikan (sesuai `t_e ≤ t_now`). |
 | (11) `α(n_u) = n_u/(n_u + κ)` | `profile.go:49` | SESUAI | |
-| (11) profil 4 cabang | `profile.go:51-78` | **SEBAGIAN** | Rumus keempat cabang ada. Adapter selalu mengirim `PInitU: nil` (`acmfr_adapter.go:423`, "K10: tanpa onboarding"), sehingga hanya cabang non-onboarding yang hidup. Gap G4. |
+| (11) profil 4 cabang | `profile.go:51-78` | SESUAI (G4 selesai, `83e6092`) | Adapter mengisi `PInitU` dari `customer_profiles.food_interests` (`acmfrInitVec`), sehingga keempat cabang bisa tercapai. |
 | `x_i ∈ {0,1}^D` | `acmfr_adapter.go:253-269` | SESUAI | D = 11: one-hot 5 klaster + 6 tag (`backend/models/tags.go:9`). Tag diisi UMKM di form produk (`frontend/src/app/produk/tambah/page.js:1291, 2259`), divalidasi `NormalizeTags`. |
 | (12) cosine `S_pref` | `rank.go:200-206` | SESUAI | 0 bila salah satu norma 0. |
-| (13) `w_pref = w_init + (w_max − w_init)·α`, 0 bila `‖p_u‖ = 0` | `profile.go:80-88` | SEBAGIAN | `w_init = 0` sesuai. `w_init = 0.15` (onboarding) tidak pernah tercapai (G4). |
+| (13) `w_pref = w_init + (w_max − w_init)·α`, 0 bila `‖p_u‖ = 0` | `profile.go:80-88` | SESUAI (G4 selesai) | `w_init = 0` tanpa onboarding, `0.15` dengan onboarding. `w_pref` per item tercatat di log (G8). |
 | (13) `S_final = (1 − w_pref)·S_base + w_pref·S_pref` | `rank.go:207` | SESUAI | |
 | Tie-break dalam 1e-9: `S_urg`↓, `S_rep`↓, `d`↑, product ID↑ | `backend/services/acmfr/sort.go:9-47`; ID `%010d` (`acmfr_adapter.go:250`) | SESUAI | Urutan string ID = urutan angka. Klaster tie berbasis anchor, sama dengan referensi. |
 
@@ -92,7 +109,7 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 | τ1, τ2 | 0.35, 0.70 | sama | SESUAI |
 | β_rep, β_urg, β_prox, ε | 0.40, 0.45, 0.15, 0.001 | sama | SESUAI |
 | T_½, κ | 30 hari, 5 tx | sama | SESUAI |
-| w_init, w_max | 0.00 (atau 0.15), 0.50 | `WInit 0.0`, `WInitOnboard 0.15`, `WMax 0.50` | SESUAI (0.15 tak tercapai, G4) |
+| w_init, w_max | 0.00 (atau 0.15), 0.50 | `WInit 0.0`, `WInitOnboard 0.15`, `WMax 0.50` | SESUAI (0.15 tercapai sejak G4) |
 | H_c | per kategori, 4–24 h | `acmfr_adapter.go:42-48` | SESUAI |
 | K | parameter query ≥ 1 | `?k=`, default 8, maksimal 30 (`recommendation_acmfr.go:31-32, 97-103`); frontend mengirim `k=4` (`frontend/src/lib/marketplace.js:336`) | SEBAGIAN: batas 30 tidak ada di jurnal (G13) |
 | Rentang valid | dinyatakan per baris | tidak divalidasi; `DefaultConfig()` dipakai apa adanya, tanpa override env | SEBAGIAN (G12). Saat ini aman karena config tidak bisa diubah. |
@@ -102,22 +119,22 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 | Kode | Lokasi | Status | Catatan |
 |---|---|---|---|
 | COARSE_LOCATION | `rank.go:104-108, 136-141` | SESUAI | `d = 0`, `t_travel = 0`, `β_prox = 0` dinormalisasi ulang. Seller tanpa koordinat sudah dibuat `is_active = 0` oleh adapter, jadi cabang ini hanya untuk buyer tanpa GPS. |
-| EMPTY_ELIGIBLE_SET | `rank.go:119-121`; `reason_code` di respons (`recommendation_acmfr.go:291-293`); frontend tidak mengisi ulang (`marketplace/page.js:305-310`) | **SEBAGIAN** | "Never relax gates" terpenuhi. "Block codes" hanya berupa total `blocked_l1`, tanpa rincian per alasan (kota/GAWAT/aktif/stok/radius/deadline). Gap G9. Ada kode tambahan `EMPTY_AFTER_QUALITY_GATE` (`rank.go:220-222`) yang tidak ada di Table II (G11). |
+| EMPTY_ELIGIBLE_SET | `rank.go`; `reason_code` di respons; frontend tidak mengisi ulang (`displayedRecommendations`) | SESUAI (G9 selesai) | "Never relax gates" terpenuhi. Block codes per produk (`CITY_MISMATCH`, `GAWAT`, `INACTIVE`, `NO_STOCK`, `OUT_OF_RADIUS`, `DEADLINE_UNREACHABLE`) tercatat di log `blocked[]`, tidak di respons API. Ada kode tambahan `EMPTY_AFTER_QUALITY_GATE` yang tidak ada di Table II (G11). |
 | SUFFICIENT | `rank.go:52-53` | SESUAI | |
 | SELLER_FALLBACK | `rank.go:54-55` | SESUAI | |
 | INSUFFICIENT_REVIEW_DATA | `rank.go:57`, prior via (3) | SESUAI | Kecuali nilai `μ_global` (G3). |
 | NEW_SELLER_NEUTRAL_EPP | `rank.go:171-174` | SESUAI | |
 | ESTIMATED_STOCK_RATIO | `rank.go:182-184`, `price.go:33-39` | SESUAI | Kecuali konstanta `q̄_c = 12` (G5). |
 | USER_COLD_START_BASE | `profile.go:60-61` | SESUAI | |
-| USER_COLD_START_ONBOARDING | `profile.go:54-59` | **BELUM ADA** (data) | Kode ada tetapi tidak bisa tercapai karena `p_init` selalu nil (G4). |
-| USER_WARM_UP | `profile.go:62-77` | **SEBAGIAN** | Hanya `p̂_hist`. Campuran `p_init`/`p_hist` via α tidak pernah terjadi (G4). |
+| USER_COLD_START_ONBOARDING | `profile.go:54-59` | SESUAI (G4 selesai) | Tercapai bila pembeli mengisi minat dan belum punya transaksi. |
+| USER_WARM_UP | `profile.go:62-77` | SESUAI (G4 selesai) | Campuran `p_init`/`p_hist` via α berlaku bila pembeli punya minat onboarding. |
 
 ### 2.6 Skor dapat diaudit
 
 | Item | Lokasi | Status | Catatan |
 |---|---|---|---|
 | Komponen skor per item di keluaran | respons `acmfr` block (`recommendation_acmfr.go:194-206, 269-273`) | SESUAI | `s_final, s_base, s_rep, s_urg, s_prox, s_pref, urgency_level, review_flag, status_flags, distance_km, safety`. |
-| Komponen ter-log | `acmfrLogLine` (`recommendation_acmfr.go:324-371`) | **SEBAGIAN** | Log hanya memuat ID top-K, `p_curr`, `unit_price`, audit counts, meta, dan latensi. `S_*`, `R̂_i`, `EPP̂_s`, review flag, dan status flags per item **tidak** di-log. Log hanya keluar di mode `acmfr`/`shadow`. Gap G8. |
+| Komponen ter-log | `acmfrLogLine` (`recommendation_acmfr.go`, `items[]`, `blocked[]`) | SESUAI (G8–G10 selesai) | Per item: `S_final, S_base, S_rep, S_urg, S_prox, S_pref, w_pref, R_hat_i, EPP_hat_s, P_curr, unit_price, urgency_level, review_flag, status_flags, d_us`. Per produk terblokir: `id, code, reason`. Log keluar di mode `acmfr` dan `shadow`. `U_time`, `U_stock`, `S_rat`, `g_disc` tidak di-log terpisah; nilainya bisa diturunkan dari `S_urg`, `R_hat_i`, `urgency_level`. |
 
 ---
 
@@ -135,10 +152,10 @@ Tidak ada data riset Yelp/Amazon yang dipakai aplikasi (§5).
 | Rating seller/produk + jumlah review | Tabel `reviews` (+ `orders` untuk produk) | Ya |
 | `o_s`, `o_s⁺` | `orders`, `help_tickets`, `review_keywords` | Ya |
 | `H_u` | `orders` PAID | Ya |
-| **`p_u^init` (onboarding)** | Tidak ada kolom, endpoint, atau UI. Tab "Preferensi" di `app/profil/page.js:432` berisi preferensi aplikasi, bukan minat makanan. | **Tidak** → G4 |
+| `p_u^init` (onboarding) | `customer_profiles.food_interests`, diisi pembeli lewat `/akun/preferensi` (`PUT /api/me/preferences`) | Ya (G4 selesai, `83e6092`). Kosong bila pembeli melewati onboarding. |
 | `x_i` biner | Kategori + tag produk | Ya |
-| `μ_global` | DB bila ≥ 30 review, selain itu 4.0 | Sebagian → G3 |
-| `q̄_c` | DB bila klaster punya data, selain itu 12.0 | Sebagian → G5 |
+| `μ_global` | DB bila ≥ 1 review; 4.0 hanya bila DB tanpa review | Ya (G3 selesai) |
+| `q̄_c` | Rerata stok saat ini per klaster; klaster tanpa stok tidak memengaruhi skor | Ya (G5 selesai) |
 
 ---
 
@@ -190,24 +207,24 @@ Tidak ada dataset, file review, atau prior hasil hitung dari Yelp/Amazon yang di
 | # | Gap | Dampak | Usulan |
 |---|---|---|---|
 | G1 | Ranker live = legacy (default), dan mode produk serupa selalu legacy | Pembeli melihat urutan weighted sum tanpa veto GAWAT/deadline, bukan AC-MFR | Jadikan `acmfr` target akhir rilis. Jalankan mode produk serupa lewat AC-MFR, atau minimal pasang L1 EPF di depan legacy. |
-| G2 | Frontend menyaring hasil AC-MFR dengan Food Score > 0 (`marketplace/page.js:299-304`) | Item yang lolos L1 dan masuk Top-K bisa hilang dari tampilan, sehingga Top-K yang tampil ≠ keluaran ranker | Untuk `isAcmfr`, tampilkan hasil apa adanya (paling jauh buang item yang timer-nya sudah habis di sisi klien) |
-| G3 | `μ_global = 4.0` bila review < 30 | Mengubah `R̂` seller/produk baru dan `S_rep`, sehingga urutan berubah | Ikuti jurnal: `μ_global` = rerata seluruh review DB. Konstanta hanya dipakai saat DB belum punya review sama sekali (jurnal tidak mengatur kasus ini). Catatan: tanpa ambang, beberapa review awal bisa membuat μ bising. Bila ambang 30 ingin dipertahankan, itu keputusan di luar jurnal yang perlu disetujui. |
+| G2 | **SELESAI (`23f5376`)**. Frontend menyaring hasil AC-MFR dengan Food Score > 0 (`marketplace/page.js:299-304`) | Item yang lolos L1 dan masuk Top-K bisa hilang dari tampilan, sehingga Top-K yang tampil ≠ keluaran ranker | Untuk `isAcmfr`, tampilkan hasil apa adanya (paling jauh buang item yang timer-nya sudah habis di sisi klien) |
+| G3 | **SELESAI (`139dee0`)**. `μ_global = 4.0` bila review < 30 | Mengubah `R̂` seller/produk baru dan `S_rep`, sehingga urutan berubah | Ikuti jurnal: `μ_global` = rerata seluruh review DB. Konstanta hanya dipakai saat DB belum punya review sama sekali (jurnal tidak mengatur kasus ini). Catatan: tanpa ambang, beberapa review awal bisa membuat μ bising. Bila ambang 30 ingin dipertahankan, itu keputusan di luar jurnal yang perlu disetujui. |
 
 ### P1: input/data belum terisi
 
 | # | Gap | Dampak | Usulan |
 |---|---|---|---|
-| G4 | Onboarding `p_u^init` tidak ada | Cabang onboarding (11), `w_init = 0.15`, `USER_COLD_START_ONBOARDING`, dan blend `USER_WARM_UP` mati. Pembeli baru selalu dapat `w_pref = 0`. | Simpan pilihan minat pembeli (klaster + tag, D = 11), sediakan endpoint baca/tulis dan UI, lalu isi `PInitU` di adapter |
-| G5 | `q̄_c = 12` bila klaster belum punya data; produk lama `q_0 = 0` | `U_stock` produk lama memakai konstanta yang tidak ada di jurnal | Isi `q̄_c` dari rerata stok awal kategori. Bila nol data, pakai rerata seluruh katalog, bukan 12. Dorong UMKM me-restock/mengonfirmasi stok awal produk lama. |
-| G7 | Grid "Semua Makanan", detail, dan checkout tidak menerapkan veto L1 (GAWAT tetap tampil dan bisa dibeli; diurut `created_at desc`, `backend/handlers/product.go:288`) | Di luar rumus ranking jurnal, tetapi bertentangan dengan tujuan veto | **Perlu keputusan:** apakah veto GAWAT/deadline juga berlaku untuk katalog dan checkout. Saran: ya, minimal veto GAWAT di list dan checkout, karena jurnal menyebut listing GAWAT sebagai masalah yang harus dicegah. |
+| G4 | **SELESAI (`83e6092`)**. Onboarding `p_u^init` tidak ada | Cabang onboarding (11), `w_init = 0.15`, `USER_COLD_START_ONBOARDING`, dan blend `USER_WARM_UP` mati. Pembeli baru selalu dapat `w_pref = 0`. | Simpan pilihan minat pembeli (klaster + tag, D = 11), sediakan endpoint baca/tulis dan UI, lalu isi `PInitU` di adapter |
+| G5 | **SELESAI (`139dee0`)**. `q̄_c = 12` bila klaster belum punya data; produk lama `q_0 = 0` | `U_stock` produk lama memakai konstanta yang tidak ada di jurnal | Isi `q̄_c` dari rerata stok awal kategori. Bila nol data, pakai rerata seluruh katalog, bukan 12. Dorong UMKM me-restock/mengonfirmasi stok awal produk lama. |
+| G7 | **SELESAI untuk veto GAWAT (`23f5376`)**. Grid "Semua Makanan", detail, dan checkout tidak menerapkan veto L1 (GAWAT tetap tampil dan bisa dibeli; diurut `created_at desc`, `backend/handlers/product.go:288`) | Di luar rumus ranking jurnal, tetapi bertentangan dengan tujuan veto | **Perlu keputusan:** apakah veto GAWAT/deadline juga berlaku untuk katalog dan checkout. Saran: ya, minimal veto GAWAT di list dan checkout, karena jurnal menyebut listing GAWAT sebagai masalah yang harus dicegah. |
 
 ### P2: log dan kosmetik
 
 | # | Gap | Usulan |
 |---|---|---|
-| G8 | Log tidak memuat komponen skor per item | Tambah array per item `{id, S_final, S_base, S_rep, S_urg, S_prox, S_pref, R_hat_i, EPP_hat_s, review_flag, status_flags, d_us}` ke `acmfrLogLine` |
-| G9 | `EMPTY_ELIGIBLE_SET` tanpa rincian kode blok | Pecah `blocked_l1` per alasan (CITY, GAWAT, INACTIVE, STOCK, RADIUS, DEADLINE) di `AuditCounts` |
-| G10 | `LOW_QUALITY_BLOCKED` hanya berupa jumlah | Catat ID produk yang diblok (log saja, tidak di respons) |
+| G8 | **SELESAI** (log `items[]`). Log tidak memuat komponen skor per item | Tambah array per item `{id, S_final, S_base, S_rep, S_urg, S_prox, S_pref, R_hat_i, EPP_hat_s, review_flag, status_flags, d_us}` ke `acmfrLogLine` |
+| G9 | **SELESAI** (log `blocked[]`, hook `Options.OnBlock`; `AuditCounts` tidak diubah agar parity tetap). `EMPTY_ELIGIBLE_SET` tanpa rincian kode blok | Pecah `blocked_l1` per alasan (CITY, GAWAT, INACTIVE, STOCK, RADIUS, DEADLINE) di `AuditCounts` |
+| G10 | **SELESAI** (log `blocked[]`). `LOW_QUALITY_BLOCKED` hanya berupa jumlah | Catat ID produk yang diblok (log saja, tidak di respons) |
 | G11 | Kode `EMPTY_AFTER_QUALITY_GATE` tidak ada di Table II | Pertahankan karena referensi Python juga punya; dokumentasikan sebagai turunan `EMPTY_ELIGIBLE_SET` |
 | G12 | Rentang valid Table I tidak divalidasi | `Config.Validate()` + tes. Perlu bila config kelak bisa diubah lewat env. |
 | G13 | `k` dibatasi 30, default 8 (cfg.K = 10 tidak dipakai) | Dokumentasikan. Jurnal hanya mensyaratkan K ≥ 1. |
