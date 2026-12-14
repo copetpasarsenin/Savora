@@ -13,9 +13,9 @@
 
 | | | | |
 |---|---|---|---|
-| Nama Mahasiswa 1 | [ISI] | NPM / NIM | [ISI] |
-| Nama Mahasiswa 2 | [ISI] | NPM / NIM | [ISI] |
-| Kelas / Semester | [ISI] | Kelompok | [ISI] |
+| Nama Mahasiswa 1 | Richard Firmansyah | NPM / NIM | 714240047 |
+| Nama Mahasiswa 2 | Wa Ode Nur Alia | NPM / NIM | 714240035 |
+| Kelas / Semester | D4-3C-TI / 5 | Kelompok | Savora |
 | Nama Aplikasi | Savora (SavePlate) — marketplace penyelamatan surplus pangan UMKM | Framework / Teknologi | Backend Go 1.26 + Fiber v2.52 + GORM v1.31 (driver pgx, PostgreSQL); Frontend Next.js 16 / React 19 |
 | Database | PostgreSQL 15 (versi tidak terekam dalam file bukti) — database **dummy** `savora_ksi_dummy` (container Docker lokal khusus praktikum) | Tanggal Praktikum | 6 Desember 2026 |
 
@@ -188,7 +188,7 @@ Catatan kondisi database (seberapa pasti): fixture kedua `tests/ksi/data_dummy_u
 
 **BT-01 — Bukti Positive Test:** Bukti baseline positif yang sah adalah kotak D-TC-01 di `tests/ksi/screenshots/07_produk_request_payload_SEBELUM_fix.png` (200 OK, 4 produk) dan data mentah `tests/ksi/putaran2_before.json` (ID `D-TC-01`); keduanya berasal dari API versi sebelum perbaikan. `06_produk_halaman.png` diambil dengan binary API sesudah perbaikan (fase `after` di `ambil_screenshot.cjs`, bersamaan dengan screenshot 08), jadi bukan bukti baseline; gambar itu hanya memperlihatkan halaman fitur (BP-01): halaman `/produk` menampilkan 3 produk milik akun UMKM yang login, diambil dari endpoint ini dengan `umkm_id=3`; ketiga produk itu salinan dari fixture `tests/ksi/data_dummy_ui.sql`, bukan data seeder.
 
-**BT-02 — Bukti Negative Test:** `tests/ksi/putaran2_before.json` (ID `D-TC-02`: status 200, respons `[]`) dan log database `tests/ksi/putaran2_db_log_before.txt` (query dengan `$1 = '999'`). Tidak ada screenshot terpisah untuk TC-02.
+**BT-02 — Bukti Negative Test:** `tests/ksi/putaran2_before.json` (ID `D-TC-02`: status 200, respons `[]`) dan log database `tests/ksi/putaran2_db_log_before.txt` (query dengan `$1 = '999'`). Screenshot: `tests/ksi/screenshots/13_produk_TC-02_negatif_SEBELUM_fix.png` — `GET /api/products/umkm/999` ke API versi sebelum perbaikan: 200 OK, respons `[]` (0 produk), tidak crash. Screenshot 13 diambil 14 Desember 2026 pada database dummy yang dibuat ulang (lihat Bagian XII).
 
 ### BAGIAN E — SQL INJECTION SECURITY TESTING
 
@@ -230,6 +230,8 @@ Mengapa TC-06 ditambahkan: Fiber v2 tidak men-*decode* path parameter, sehingga 
 **ST-01 — Bukti SQL Injection Security Test**
 
 Screenshot: `tests/ksi/screenshots/07_produk_request_payload_SEBELUM_fix.png` — rekaman request dan respons nyata dari browser ke API lokal (D-TC-01 normal, D-TC-04 payload modul, D-TC-06 kutip mentah), memperlihatkan HTTP 500 dan pesan error PostgreSQL. Ini render dari rekaman request, bukan tampilan tab Network DevTools.
+
+Screenshot TC-03: `tests/ksi/screenshots/14_produk_TC-03_kutip_SEBELUM_fix.png` — input `'` (`GET /api/products/umkm/%27`) ke API versi sebelum perbaikan: HTTP 500 dengan pesan error PostgreSQL `invalid input syntax for type bigint: "%27" (SQLSTATE 22P02)`, sama dengan hasil TC-03 di tabel. Diambil 14 Desember 2026 (lihat Bagian XII).
 
 Log server PostgreSQL (`tests/ksi/putaran2_db_log_before.txt`), dipotong:
 ```
@@ -377,8 +379,10 @@ Test case yang **sama persis** (`tests/ksi/sqli_test.py`, input tidak diubah) di
 
 **RT-01 — Bukti Retesting:**
 - **Bukti utama RT-01:** `tests/ksi/putaran2_after.json` (ID `D-TC-01`: `GET /api/products/umkm/1`, status 200, 4 produk), dibandingkan dengan `tests/ksi/putaran2_before.json` (ID `D-TC-01`, input dan hasil sama). Data mentah RT-02 s.d. RT-06 ada di file yang sama.
-- Screenshot `tests/ksi/screenshots/08_produk_request_payload_SESUDAH_fix.png`: payload TC-04 dan TC-06 menjadi 400 `"umkm_id tidak valid"`. Koreksi label: kotak berlabel "D-TC-01" di screenshot ini **bukan** input D-TC-01. Isinya request normal `umkm_id=3` (dipanggil halaman `/produk` akun UMKM yang login), 200 dengan 3 produk, sedangkan D-TC-01 memakai `umkm_id=1` (4 produk, seperti di `07_…SEBELUM_fix.png` dan `putaran2_after.json`). Jadi kotak itu hanya menunjukkan bahwa request normal tetap 200 setelah perbaikan, bukan retest dengan input yang sama. Gambar tidak diubah.
-- TC-03/RT-03 (`'`), juga TC-05/RT-05, **tidak punya screenshot**; screenshot 07 dan 08 hanya memuat TC-01, TC-04, dan TC-06. Bukti RT-03 hanya `putaran2_before.json` / `putaran2_after.json` (ID `D-TC-03`) dan log database.
+- Screenshot RT-01: `tests/ksi/screenshots/16_produk_RT-01_normal_SESUDAH_fix.png` — `GET /api/products/umkm/1`, input yang sama dengan kotak D-TC-01 di `07_produk_request_payload_SEBELUM_fix.png`, ke API versi sesudah perbaikan: 200 OK, 4 produk, semua `umkm_id` 1. Screenshot ini pasangan kotak D-TC-01 di screenshot 07.
+- Screenshot `tests/ksi/screenshots/08_produk_request_payload_SESUDAH_fix.png`: payload TC-04 dan TC-06 menjadi 400 `"umkm_id tidak valid"`. Koreksi label: kotak berlabel "D-TC-01" di screenshot ini **bukan** input D-TC-01. Isinya request normal `umkm_id=3` (dipanggil halaman `/produk` akun UMKM yang login), 200 dengan 3 produk, sedangkan D-TC-01 memakai `umkm_id=1` (4 produk, seperti di `07_…SEBELUM_fix.png` dan `putaran2_after.json`). Jadi kotak itu hanya menunjukkan bahwa request normal tetap 200 setelah perbaikan, bukan retest dengan input yang sama. Gambar tidak diubah; pasangan retest dengan input yang sama ada di screenshot 16.
+- Screenshot RT-03: `tests/ksi/screenshots/15_produk_RT-03_kutip_SESUDAH_fix.png` — input `'` yang sama dengan TC-03 (screenshot 14) ke API versi sesudah perbaikan: 400 `{"error":"umkm_id tidak valid"}`. Saat screenshot ini diambil, log container database tidak mencatat query `products` untuk input `'` (dicek langsung; log itu tidak disimpan sebagai file bukti). Data mentah RT-03: `putaran2_before.json` / `putaran2_after.json` (ID `D-TC-03`).
+- TC-05/RT-05 tetap **tidak punya screenshot**; buktinya hanya `putaran2_before.json` / `putaran2_after.json` (ID `D-TC-05`) dan log database.
 - Log database: di `putaran2_db_log_before.txt` query `SELECT * FROM "products" WHERE umkm_id = $1 …` tercatat **6 kali** (TC-01, TC-02, ditambah 4 kali gagal untuk TC-03/04/05/06). Di `putaran2_db_log_after.txt` hanya **2 kali** (TC-01 dan TC-02). Artinya setelah perbaikan payload ditolak sebelum menyentuh database.
 - Hasil yang sama juga didapat pada putaran 1 (database tanpa data order/ulasan): `putaran1_before_tanpa_data.json` / `putaran1_after_tanpa_data.json`, log 5 kali → 2 kali (putaran 1 belum memuat TC-06).
 
@@ -456,12 +460,14 @@ Semua screenshot ada di `tests/ksi/screenshots/`. Screenshot request API adalah 
 | BP-01 | Screenshot fitur yang diuji (nama aplikasi, halaman fitur, field input) | `06_produk_halaman.png` — halaman `/produk` (SavePlate, akun UMKM) yang memanggil endpoint ini; isinya bergantung pada fixture `data_dummy_ui.sql` (lihat catatan di bawah tabel). Input `umkm_id` tidak berupa kolom form, melainkan bagian URL request; nilainya terlihat di `07_…` dan `08_…`. | ☑ |
 | BP-02 | Diagram Input → Backend → Query → Database | Bagian V-B dan VII | ☑ |
 | BP-03 | Source code sebelum audit | Bagian V-C | ☑ |
-| BP-04 | Baseline Positive dan Negative Testing | Bagian V-D; `07_…SEBELUM_fix.png` (positive); `putaran2_before.json` (positive & negative) | ☑ |
-| BP-05 | SQL Injection Security Test (input dan hasil) | Bagian V-E; `07_produk_request_payload_SEBELUM_fix.png` (TC-04, TC-06; TC-03 tidak punya screenshot); `putaran2_before.json`; `putaran2_db_log_before.txt` | ☑ |
+| BP-04 | Baseline Positive dan Negative Testing | Bagian V-D; `07_…SEBELUM_fix.png` (positive); `13_produk_TC-02_negatif_SEBELUM_fix.png` (negative); `putaran2_before.json` (positive & negative) | ☑ |
+| BP-05 | SQL Injection Security Test (input dan hasil) | Bagian V-E; `07_produk_request_payload_SEBELUM_fix.png` (TC-04, TC-06); `14_produk_TC-03_kutip_SEBELUM_fix.png` (TC-03); `putaran2_before.json`; `putaran2_db_log_before.txt` | ☑ |
 | BP-06 | Source code setelah mitigasi | Bagian VIII (kode + diff) | ☑ |
-| BP-07 | Hasil retesting dengan input yang sama | Bagian IX; `putaran2_after.json` (bukti utama, RT-01 dengan `umkm_id=1`); `putaran2_db_log_after.txt`; `08_produk_request_payload_SESUDAH_fix.png` (payload TC-04/TC-06; kotak normalnya memakai `umkm_id=3`, bukan input RT-01). TC-03/RT-03 tidak punya screenshot. | ☑ |
+| BP-07 | Hasil retesting dengan input yang sama | Bagian IX; `putaran2_after.json` (bukti utama, RT-01 dengan `umkm_id=1`); `putaran2_db_log_after.txt`; `08_produk_request_payload_SESUDAH_fix.png` (payload TC-04/TC-06; kotak normalnya memakai `umkm_id=3`, bukan input RT-01); `16_produk_RT-01_normal_SESUDAH_fix.png` (RT-01, `umkm_id=1`); `15_produk_RT-03_kutip_SESUDAH_fix.png` (RT-03). | ☑ |
 
 Catatan screenshot `06_produk_halaman.png` dan `08_…`: halaman `/produk` meminta `GET /api/products/umkm/3` (ID akun login), dan tabel produknya hanya terisi karena fixture `tests/ksi/data_dummy_ui.sql` menyalin produk 1–3 ke `umkm_id` 3; tanpa fixture itu data seeder tidak muncul di halaman ini (lihat Catatan tambahan no. 4). Tabel produk (3 produk) berasal dari API ini. Angka di kartu ringkasan atas (Total Produk 10, Produk Aktif 5, dst.) adalah nilai statis bawaan tampilan, bukan hasil query.
+
+Catatan screenshot 13–16 (diambil 14 Desember 2026): container `savora-ksi-db` yang dipakai 6 Desember sudah tidak ada, jadi database dummy dibuat ulang dengan nama, port, dan isi yang sama (container baru postgres:15-alpine di `127.0.0.1:55432`, database `savora_ksi_dummy`, diisi `cmd/seed`, `data_dummy_fitur_c.sql`, lalu `data_dummy_ui.sql`; hasilnya UMKM 1 = 4 produk, UMKM 2 = 2, UMKM 3 = 3). Binary sebelum perbaikan dibangun dari kode branch `ksi-sqli` dengan `backend/handlers/product.go` versi sebelum commit perbaikan (dipasang lewat `go build -overlay`, file di repo tidak diubah); binary sesudah perbaikan dibangun dari kode branch apa adanya. Label `binary 07b5dc4f9df7` (sebelum) dan `ff212b5544b1` (sesudah) adalah 12 karakter pertama SHA-256 binary yang berjalan saat itu. Keduanya dijalankan di `127.0.0.1:3901` tanpa `.env` dan tanpa `DATABASE_URL`. Request dikirim Chrome (via Playwright) dari halaman API lokal itu sendiri, tanpa frontend, dengan `node tests/ksi/ambil_screenshot.cjs before2|after2 <sha256-binary>`. Hasilnya sama dengan putaran 2: TC-02 `[]`, TC-03 500 + error PostgreSQL, RT-03 400, RT-01 4 produk.
 
 ---
 
@@ -511,17 +517,17 @@ Pemetaan aspek rubrik ke bagian laporan (bukan penilaian mandiri):
 |---|---|---|
 | Identifikasi fitur & data flow | 15% | V-A, V-B |
 | Analisis source code | 20% | V-C |
-| Baseline & security testing | 20% | V-D, V-E, screenshot 06–07 |
+| Baseline & security testing | 20% | V-D, V-E, screenshot 06–07, 13–14 |
 | Analisis kerentanan / root cause | 15% | VI, VII |
 | Mitigasi / pembuktian aman | 15% | VIII |
-| Retesting | 10% | IX, X, screenshot 08 |
+| Retesting | 10% | IX, X, screenshot 08, 15–16 |
 | Dokumentasi & bukti | 5% | XII, folder `tests/ksi/` |
 
 ---
 
 ## XVI. CHECKLIST SEBELUM PENGUMPULAN
 
-- ☐ Identitas kelompok (Bagian I masih `[ISI]`)
+- ☐ Identitas kelompok
 - ☑ Fitur yang diuji
 - ☑ Data flow
 - ☑ Source code awal
@@ -538,8 +544,8 @@ Pemetaan aspek rubrik ke bagian laporan (bukan penilaian mandiri):
 - ☑ Ringkasan hasil audit
 - ☑ Kesimpulan
 
-Mahasiswa Praktikan: [ISI]
-Dosen / Asisten: [ISI]
+Mahasiswa Praktikan: ______________________________
+Dosen / Asisten: ______________________________
 
 ---
 
@@ -651,3 +657,4 @@ Catatan screenshot 10: label di bagian atas gambar, "Jika filter bobol: revenue 
 2. Jalankan backend dengan env database dummy (tanpa `.env` dan tanpa `DATABASE_URL`) di port 3901.
 3. `python3 -I tests/ksi/sqli_test.py <file-output>.json`, misalnya `tests/ksi/putaran2_before.json` (API versi asli) lalu `tests/ksi/putaran2_after.json` (API setelah perbaikan). File putaran yang tersimpan di `tests/ksi/`: `putaran1_before_tanpa_data.json`, `putaran1_after_tanpa_data.json`, `putaran2_before.json`, `putaran2_after.json`. Catatan: `sqli_test.py` versi sekarang memuat C-TC-06 dan D-TC-06 (23 kasus, sama dengan file putaran 2), sedangkan file putaran 1 hanya berisi 21 kasus tanpa TC-06. Jadi file putaran 1 tidak bisa dibuat ulang persis dengan skrip versi sekarang.
 4. Screenshot: jalankan frontend di `127.0.0.1:3900` dengan `NEXT_PUBLIC_API_BASE_URL` diarahkan ke API lokal port 3901, lalu `node tests/ksi/ambil_screenshot.cjs <before|after> <sha256-binary-API>` (`before` hanya untuk screenshot 07, saat API versi asli yang berjalan).
+5. Screenshot 13–16: jalankan API versi asli di port 3901, lalu `node tests/ksi/ambil_screenshot.cjs before2 <sha256-binary-API>` (13, 14); ganti ke API versi perbaikan, lalu `node tests/ksi/ambil_screenshot.cjs after2 <sha256-binary-API>` (15, 16). Frontend tidak diperlukan. Jika `frontend/node_modules` belum terpasang, arahkan `PW_CORE` ke folder `playwright-core` yang ada.

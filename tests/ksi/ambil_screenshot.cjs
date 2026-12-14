@@ -1,21 +1,23 @@
 // Pengambil screenshot bukti KSI (BP-01, BP-05, BP-07). Hanya localhost.
-// Pakai: node ambil_screenshot.cjs <before|after> <sha256-binary-api>
+// Pakai: node ambil_screenshot.cjs <before|after|before2|after2> <sha256-binary-api>
 //   before : API versi asli  -> hanya bukti D sebelum fix (file 07)
 //   after  : API versi fix   -> semua bukti lain
+//   before2/after2 : bukti tambahan per test case fitur D (file 13-16), hanya API, tanpa frontend
 // Browser: Google Chrome terpasang, profil sementara (BUKAN profil Chrome milik pengguna).
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require(path.resolve(__dirname, '../../frontend/node_modules/playwright-core'));
+// PW_CORE: path playwright-core lain bila frontend/node_modules belum terpasang di checkout ini
+const { chromium } = require(process.env.PW_CORE || path.resolve(__dirname, '../../frontend/node_modules/playwright-core'));
 
 const FE = 'http://127.0.0.1:3900';
 const API = 'http://127.0.0.1:3901/api';
 const OUT = path.join(__dirname, 'screenshots');
 const phase = process.argv[2];
 const sha = (process.argv[3] || '').slice(0, 12);
-if (!['before', 'after'].includes(phase)) throw new Error('arg1 harus before|after');
+if (!['before', 'after', 'before2', 'after2'].includes(phase)) throw new Error('arg1 harus before|after|before2|after2');
 fs.mkdirSync(OUT, { recursive: true });
 
-const VERSI = phase === 'before' ? `SEBELUM fix (binary ${sha})` : `SESUDAH fix (binary ${sha})`;
+const VERSI = phase.startsWith('before') ? `SEBELUM fix (binary ${sha})` : `SESUDAH fix (binary ${sha})`;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const SEED_PW = new Set(['umkm123', 'admin123']);
 
@@ -75,7 +77,8 @@ ${Object.entries(r.headers).map(([k, v]) => esc(k) + ': ' + esc(v)).join('\n')}$
   const p = await ctx.newPage();
   await p.setContent(html);
   // fullPage pada dpr 2 menghasilkan gambar berubin/terpotong di headless Chrome -> samakan viewport dengan tinggi konten.
-  const h = await p.evaluate(() => Math.ceil(document.documentElement.scrollHeight));
+  // tinggi isi (bukan scrollHeight dokumen, yang minimal setinggi viewport 700 px)
+  const h = await p.evaluate(() => Math.ceil(document.body.getBoundingClientRect().bottom));
   await p.setViewportSize({ width: 1230, height: h });
   // tunggu raster selesai setelah resize (tanpa ini sebagian gambar keluar berubin/terpotong)
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -98,6 +101,28 @@ const PAYLOAD = "' OR '1'='1' --";
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-gpu'] });
   const newCtx = () => browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+
+  if (phase === 'before2' || phase === 'after2') {
+    // Halaman asal = API lokal itu sendiri (same-origin), jadi frontend tidak perlu dijalankan.
+    const ctx = await newCtx(); const page = await ctx.newPage();
+    await page.goto(`${API}/products/umkm/1`, { waitUntil: 'domcontentloaded' });
+    const ringkasD = (t) => { try { const j = JSON.parse(t); if (!Array.isArray(j)) return 'bukan daftar produk'; return `${j.length} produk; umkm_id pada respons: ${[...new Set(j.map((x) => x.umkm_id))].join(', ') || '-'}`; } catch { return 'bukan JSON daftar produk'; } };
+    const satu = async (file, judul, catatan, label, url) => {
+      const r = await rekam(page, { url }); r.label = label; r.ringkasan = ringkasD(r.text);
+      if (r.status === 200) r.text = ringkas(r.text, 260);
+      await simpanBukti(browser, file, judul, catatan, [r]);
+    };
+    const J = 'Fitur D — GET /api/products/umkm/:umkm_id';
+    const DB = 'DB dummy dibuat ulang 14 Des 2026 (seeder + data_dummy_fitur_c.sql + data_dummy_ui.sql)';
+    if (phase === 'before2') {
+      await satu('13_produk_TC-02_negatif_SEBELUM_fix.png', J, DB, 'D-TC-02 negative (umkm_id=999)', `${API}/products/umkm/999`);
+      await satu('14_produk_TC-03_kutip_SEBELUM_fix.png', J, DB, "D-TC-03 special character (umkm_id=')", `${API}/products/umkm/${Q("'")}`);
+    } else {
+      await satu('15_produk_RT-03_kutip_SESUDAH_fix.png', J, DB, "RT-03 special character (umkm_id=')", `${API}/products/umkm/${Q("'")}`);
+      await satu('16_produk_RT-01_normal_SESUDAH_fix.png', J, DB, 'RT-01 normal (umkm_id=1, input sama dengan D-TC-01)', `${API}/products/umkm/1`);
+    }
+    await ctx.close(); await browser.close(); return;
+  }
 
   if (phase === 'before') {
     // Hanya bukti D sebelum fix. Endpoint D publik, tidak perlu login.
