@@ -44,7 +44,7 @@ test("fetchRecommendedProducts mengirim city/lat/lon/k dan meneruskan ranker + r
   globalThis.fetch = async (u) => {
     url = new URL(u);
     return new Response(
-      JSON.stringify({ ranker: "acmfr", reason_code: "EMPTY_ELIGIBLE_SET", mode: "cold_start", user_status: "USER_COLD_START_BASE", products: [] }),
+      JSON.stringify({ ranker: "acmfr", reason_code: "EMPTY_ELIGIBLE_SET", block_codes: { OUT_OF_RADIUS: 2 }, mode: "cold_start", user_status: "USER_COLD_START_BASE", products: [] }),
       { headers: { "content-type": "application/json" } },
     );
   };
@@ -53,6 +53,7 @@ test("fetchRecommendedProducts mengirim city/lat/lon/k dan meneruskan ranker + r
     assert.deepEqual(Object.fromEntries(url.searchParams), { limit: "4", k: "4", city: "Cimahi", lat: "-6.88", lon: "107.54" });
     assert.equal(res.ranker, "acmfr");
     assert.equal(res.reasonCode, "EMPTY_ELIGIBLE_SET");
+    assert.deepEqual(res.blockCodes, { OUT_OF_RADIUS: 2 });
     assert.equal(res.userStatus, "USER_COLD_START_BASE");
     assert.deepEqual(res.products, []);
 

@@ -14,7 +14,7 @@ import {
   SlidersHorizontal,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, displayedRecommendations, acmfrLabels, acmfrChipLabel, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, displayedRecommendations, acmfrLabels, acmfrChipLabel, acmfrEmptyMessage, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
 import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
@@ -300,6 +300,7 @@ function MarketplaceContent() {
   // AC-MFR: tampil persis keluaran ranker; kosong berarti memang tidak ada yang layak (tanpa selector lokal).
   const recommendedProducts = displayedRecommendations(rec, { now, elapsedSeconds: elapsed, fallbackProducts: products });
   const needsCity = isAcmfr && Boolean(rec.reasonCode) && !city;
+  const emptyMsg = acmfrEmptyMessage(rec.blockCodes, city);
   const recModeLabel = isAcmfr
     ? acmfrChipLabel(rec.userStatus)
     : rec.mode === "personalized"
@@ -744,12 +745,12 @@ function MarketplaceContent() {
               ) : (
                 <>
                   <p style={{ fontSize: "16px", fontWeight: 600, color: "#1f2937", marginBottom: "8px" }}>
-                    {needsCity ? "Pilih kotamu dulu" : "Belum ada makanan yang bisa diambil tepat waktu di sekitarmu"}
+                    {needsCity ? "Pilih kotamu dulu" : emptyMsg.title}
                   </p>
                   <p style={{ fontSize: "14px", color: "#6b7280" }}>
                     {needsCity
                       ? "Rekomendasi hanya menampilkan makanan yang bisa diambil di kotamu."
-                      : "Coba ganti kota atau lokasimu."}
+                      : emptyMsg.hint}
                   </p>
                   <div className="buyer-location" style={{ justifyContent: "center", marginTop: "12px", marginBottom: 0 }}>
                     {SUPPORTED_CITIES.filter((c) => c !== city).map((c) => (

@@ -121,6 +121,29 @@ export function acmfrChipLabel(userStatus) {
   return userStatus === "USER_WARM_UP" || userStatus === "USER_ACTIVE" ? "Disesuaikan untukmu" : "Prioritas penyelamatan";
 }
 
+// Pesan rekomendasi AC-MFR kosong dari block_codes (Table II EMPTY_ELIGIBLE_SET). CITY_MISMATCH = produk
+// kota lain, jadi diabaikan bila ada kode lain; kode terbanyak menentukan pesan (seri: urutan di bawah).
+const ACMFR_EMPTY_ORDER = ["OUT_OF_RADIUS", "DEADLINE_UNREACHABLE", "NO_STOCK"];
+export function acmfrEmptyMessage(blockCodes, city) {
+  const where = city ? `di ${city}` : "di kotamu";
+  const counts = Object.entries(blockCodes || {}).filter(([code, n]) => code !== "CITY_MISMATCH" && n > 0);
+  if (counts.length === 0) {
+    return { title: `Belum ada makanan ${where} saat ini`, hint: "Coba lihat kota lain." };
+  }
+  const rank = (code) => (ACMFR_EMPTY_ORDER.includes(code) ? ACMFR_EMPTY_ORDER.indexOf(code) : ACMFR_EMPTY_ORDER.length);
+  const [top] = counts.sort((a, b) => b[1] - a[1] || rank(a[0]) - rank(b[0]))[0];
+  switch (top) {
+    case "OUT_OF_RADIUS":
+      return { title: "Belum ada makanan dalam jangkauan lokasimu", hint: "Coba matikan lokasi atau ganti kota." };
+    case "DEADLINE_UNREACHABLE":
+      return { title: "Belum ada makanan yang bisa diambil tepat waktu di sekitarmu", hint: "Coba ganti kota atau lokasimu." };
+    case "NO_STOCK":
+      return { title: `Stok makanan ${where} sedang habis`, hint: "Coba lagi nanti atau lihat kota lain." };
+    default:
+      return { title: `Belum ada makanan yang tersedia ${where} saat ini`, hint: "Coba lagi nanti atau lihat kota lain." };
+  }
+}
+
 /**
  * Hitung Food Score & sisa detik untuk sebuah produk terhadap waktu `now`.
  *
@@ -387,6 +410,7 @@ export async function fetchRecommendedProducts({
       source: "api",
       ranker: data.ranker || "legacy",
       reasonCode: data.reason_code || null,
+      blockCodes: data.block_codes || null,
       userStatus: data.user_status || null,
     };
   } catch {
@@ -396,7 +420,7 @@ export async function fetchRecommendedProducts({
 
 /**
  * Detail produk untuk pembeli: GET /api/products/marketplace/:id.
- * 404 -> { product: undefined, source: "api" }; 409 PRODUCT_SAFETY_BLOCKED (veto GAWAT) ->
+ * 404 -> { product: undefined, source: "api" }; 409 PRODUCT_SAFETY_BLOCKED (veto GAWAT) / DEADLINE_UNREACHABLE ->
  * { product: undefined, source: "api", unavailableCode }; gagal jaringan/5xx -> source "error".
  */
 export async function fetchMarketplaceProduct(id) {
@@ -410,7 +434,7 @@ export async function fetchMarketplaceProduct(id) {
       return { product: normalizeMarketplaceProduct(data), source: "api" };
     }
     if (response.status === 404) return { product: undefined, source: "api" };
-    if (response.status === 409 && data?.code === "PRODUCT_SAFETY_BLOCKED") {
+    if (response.status === 409 && (data?.code === "PRODUCT_SAFETY_BLOCKED" || data?.code === "DEADLINE_UNREACHABLE")) {
       return { product: undefined, source: "api", unavailableCode: data.code };
     }
     throw new Error("Detail produk tidak tersedia");

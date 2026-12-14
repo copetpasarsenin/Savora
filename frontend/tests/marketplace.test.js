@@ -435,3 +435,22 @@ test("displayedRecommendations keeps legacy Food Score filter and local fallback
   assert.deepEqual(displayedRecommendations({ source: "error", products: [] }, { now, fallbackProducts: products }), []);
   assert.deepEqual(displayedRecommendations({ source: "api", ranker: "acmfr", products: [] }, { now, fallbackProducts: products }), []);
 });
+
+import { acmfrEmptyMessage } from "../src/lib/marketplace.js";
+
+test("acmfrEmptyMessage memilih pesan dari block_codes (Table II EMPTY_ELIGIBLE_SET)", () => {
+  // Hanya produk kota lain / tanpa blokir -> belum ada produk di kota ini.
+  assert.match(acmfrEmptyMessage({ CITY_MISMATCH: 5 }, "Bandung").title, /di Bandung/);
+  assert.match(acmfrEmptyMessage(null, "").title, /di kotamu/);
+  assert.match(acmfrEmptyMessage({}, "Bandung").title, /Belum ada makanan di Bandung/);
+  // Kode terbanyak (selain CITY_MISMATCH) menentukan pesan.
+  assert.match(acmfrEmptyMessage({ CITY_MISMATCH: 9, OUT_OF_RADIUS: 3, NO_STOCK: 1 }, "Bandung").title, /jangkauan lokasimu/);
+  assert.match(acmfrEmptyMessage({ DEADLINE_UNREACHABLE: 2, NO_STOCK: 1 }, "Bandung").title, /tepat waktu/);
+  assert.match(acmfrEmptyMessage({ NO_STOCK: 4 }, "Bandung").title, /Stok makanan di Bandung/);
+  // Seri: urutan tetap (radius sebelum deadline).
+  assert.match(acmfrEmptyMessage({ DEADLINE_UNREACHABLE: 2, OUT_OF_RADIUS: 2 }, "Bandung").title, /jangkauan/);
+  // GAWAT / INACTIVE / quality floor -> pesan umum, tanpa menyebut alasan keamanan.
+  const g = acmfrEmptyMessage({ GAWAT: 3, LOW_QUALITY_BLOCKED: 1 }, "Bandung");
+  assert.match(g.title, /tersedia di Bandung/);
+  assert.doesNotMatch(g.title + g.hint, /GAWAT|keamanan/i);
+});

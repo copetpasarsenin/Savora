@@ -296,8 +296,18 @@ func acmfrResponse(r acmfrResult, prods map[uint]models.Product, names map[uint]
 	}
 	if len(r.Ranked) == 0 {
 		resp["reason_code"] = r.Status
+		resp["block_codes"] = acmfrBlockCounts(r.Blocked) // Table II: "Return empty list + block codes"
 	}
 	return resp
+}
+
+// acmfrBlockCounts = jumlah produk per kode blokir (tanpa id produk). Selalu non-nil agar JSON = {}.
+func acmfrBlockCounts(blocked []acmfrLogBlock) map[string]int {
+	out := map[string]int{}
+	for _, b := range blocked {
+		out[b.Code]++
+	}
+	return out
 }
 
 func recommendACMFR(c *fiber.Ctx) error {

@@ -214,6 +214,9 @@ func TestACMFRResponseContract(t *testing.T) {
 			t.Errorf("field top-level %q hilang", k)
 		}
 	}
+	if _, ok := m["block_codes"]; ok {
+		t.Errorf("block_codes tidak boleh ada di respons tidak kosong: %v", m)
+	}
 	if _, ok := m["reason_code"]; ok || m["ranker"] != "acmfr" || m["total"] != 2.0 || m["mode"] != "cold_start" {
 		t.Errorf("top-level: %v", m)
 	}
@@ -264,6 +267,34 @@ func TestACMFRResponseContract(t *testing.T) {
 	if s := string(b); !strings.Contains(s, `"products":[]`) || !strings.Contains(s, `"reason_code":"EMPTY_ELIGIBLE_SET"`) ||
 		!strings.Contains(s, `"user_status":"USER_COLD_START_BASE"`) {
 		t.Errorf("respons kosong: %s", s)
+	}
+	if s := string(b); !strings.Contains(s, `"block_codes":{}`) {
+		t.Errorf("respons kosong tanpa blokir: block_codes harus {}: %s", s)
+	}
+	// Kosong dengan blokir: hanya jumlah per kode, tanpa id produk / alasan.
+	empty := acmfrResult{Status: "EMPTY_ELIGIBLE_SET", Blocked: []acmfrLogBlock{
+		{ID: 11, Code: acmfr.BlockCity, Reason: "x"}, {ID: 12, Code: acmfr.BlockRadius, Reason: "y"}, {ID: 13, Code: acmfr.BlockRadius, Reason: "y"},
+	}}
+	b, _ = json.Marshal(acmfrResponse(empty, nil, nil, "", time.Now()))
+	if s := string(b); !strings.Contains(s, `"block_codes":{"CITY_MISMATCH":1,"OUT_OF_RADIUS":2}`) || strings.Contains(s, `"id":1`) || strings.Contains(s, "reason\":") {
+		t.Errorf("block_codes: %s", s)
+	}
+}
+
+// Respons tidak kosong identik dengan atau tanpa daftar blokir (Paket A hanya menambah field saat kosong).
+func TestACMFRResponseNonEmptyUnchangedByBlocked(t *testing.T) {
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	r := acmfrResult{
+		In:     services.ACMFRInput{Sellers: map[string]acmfr.Seller{"0000000007": {SafetyS: "AMAN"}}},
+		Ranked: []acmfr.RankedItem{{ProductID: "0000000001", SellerID: "0000000007", SFinal: 0.4, UrgencyLevel: "Normal"}},
+		Status: "USER_COLD_START_BASE", UserStatus: "USER_COLD_START_BASE",
+	}
+	prods := map[uint]models.Product{1: {ID: 1, UmkmID: 7, Name: "Roti", RescuePrice: 9000, OriginalPrice: 20000}}
+	a, _ := json.Marshal(acmfrResponse(r, prods, nil, "", now))
+	r.Blocked = []acmfrLogBlock{{ID: 2, Code: acmfr.BlockDeadline}}
+	b, _ := json.Marshal(acmfrResponse(r, prods, nil, "", now))
+	if string(a) != string(b) {
+		t.Errorf("respons tidak kosong berubah:\n%s\n%s", a, b)
 	}
 }
 
@@ -536,6 +567,9 @@ func TestRecommendedRankerDB(t *testing.T) {
 			m := decodeJSON(t, b)
 			if m["reason_code"] != "EMPTY_ELIGIBLE_SET" || m["total"] != 0.0 || m["user_status"] != "USER_COLD_START_BASE" {
 				t.Errorf("%s: %s", url, b)
+			}
+			if bc, ok := m["block_codes"].(map[string]any); !ok || bc["CITY_MISMATCH"] == nil {
+				t.Errorf("%s: block_codes: %s", url, b)
 			}
 		}
 		_, b := getRec(t, recApp(cust.ID), "/r") // kota dari customer_profiles, tanpa GPS
