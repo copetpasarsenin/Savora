@@ -220,15 +220,17 @@ func GetProductsByUMKM(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
-	return c.JSON(withSafetyStatus(products, levels))
+	return c.JSON(withSafetyStatus(products, levels, now))
 }
 
 // ProductSafetyStatus = produk + safety_s segar penjualnya (aturan & jendela sama dengan AC-MFR).
 // SafetyBlocked = true: tidak tampil ke pembeli dan tidak bisa dipesan (veto GAWAT, Pers. (1)).
+// DeadlineUnreachable = true: sama, karena sisa waktu ambil < t_buf (veto deadline Pers. (1), t_travel = 0).
 type ProductSafetyStatus struct {
 	models.Product
-	SafetyLevel   string `json:"safety_level"`
-	SafetyBlocked bool   `json:"safety_blocked"`
+	SafetyLevel         string `json:"safety_level"`
+	SafetyBlocked       bool   `json:"safety_blocked"`
+	DeadlineUnreachable bool   `json:"deadline_unreachable"`
 }
 
 func safetyStatusOf(umkmID uint, levels map[uint]string) (string, bool) {
@@ -239,11 +241,12 @@ func safetyStatusOf(umkmID uint, levels map[uint]string) (string, bool) {
 	return lvl, lvl == models.KeywordGawat
 }
 
-func withSafetyStatus(products []models.Product, levels map[uint]string) []ProductSafetyStatus {
+func withSafetyStatus(products []models.Product, levels map[uint]string, now time.Time) []ProductSafetyStatus {
 	out := make([]ProductSafetyStatus, 0, len(products))
 	for _, p := range products {
 		lvl, blocked := safetyStatusOf(p.UmkmID, levels)
-		out = append(out, ProductSafetyStatus{Product: p, SafetyLevel: lvl, SafetyBlocked: blocked})
+		out = append(out, ProductSafetyStatus{Product: p, SafetyLevel: lvl, SafetyBlocked: blocked,
+			DeadlineUnreachable: services.DeadlineUnreachable(p, now)})
 	}
 	return out
 }
@@ -330,6 +333,7 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	products = services.ExcludeGawatProducts(products, gawat, 0)
+	products = services.ExcludeDeadlineUnreachable(products, now, 0) // veto deadline Pers. (1), t_travel = 0
 
 	umkmNameByID := loadUMKMNameMap()
 	safetyByUMKM := loadUMKMSafetyMap()
@@ -354,7 +358,8 @@ func marketplaceItem(p models.Product, names, safety map[uint]string, priors acm
 
 // GetMarketplaceProduct - GET /api/products/marketplace/:id (detail untuk pembeli).
 // Aturan tayang sama dengan list: Aktif + batas ambil belum lewat -> selain itu 404 PRODUCT_NOT_FOUND;
-// penjual GAWAT -> 409 PRODUCT_SAFETY_BLOCKED (halaman detail menampilkan "tidak tersedia", bukan 500).
+// penjual GAWAT -> 409 PRODUCT_SAFETY_BLOCKED; sisa waktu < t_buf -> 409 DEADLINE_UNREACHABLE
+// (halaman detail menampilkan "tidak tersedia", bukan 500).
 func GetMarketplaceProduct(c *fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
 	if err != nil || id == 0 {
@@ -376,6 +381,9 @@ func GetMarketplaceProduct(c *fiber.Ctx) error {
 	}
 	if gawat {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrProductSafetyBlocked.Error(), "code": "PRODUCT_SAFETY_BLOCKED"})
+	}
+	if services.DeadlineUnreachable(p, now) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrDeadlineUnreachable.Error(), "code": "DEADLINE_UNREACHABLE"})
 	}
 	priors, err := services.LoadPricingPriors(db)
 	if err != nil {

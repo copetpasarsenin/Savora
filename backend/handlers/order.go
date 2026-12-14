@@ -128,6 +128,7 @@ var createOrderErrors = []struct {
 	{services.ErrProductInactive, fiber.StatusConflict, "PRODUCT_INACTIVE"},
 	{services.ErrProductExpired, fiber.StatusConflict, "PRODUCT_EXPIRED"},
 	{services.ErrPickupDeadlinePassed, fiber.StatusConflict, "PICKUP_DEADLINE_PASSED"},
+	{services.ErrDeadlineUnreachable, fiber.StatusConflict, "DEADLINE_UNREACHABLE"},
 	{services.ErrInsufficientStock, fiber.StatusConflict, "INSUFFICIENT_STOCK"},
 	{services.ErrProductWeightInvalid, fiber.StatusConflict, "PRODUCT_WEIGHT_INVALID"},
 	{services.ErrProductUnsafe, fiber.StatusConflict, "PRODUCT_UNSAFE"},

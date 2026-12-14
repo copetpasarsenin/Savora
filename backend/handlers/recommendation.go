@@ -44,6 +44,7 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 		})
 	}
 	products = services.ExcludeGawatProducts(products, gawat, uint(refProductID))
+	products = services.ExcludeDeadlineUnreachable(products, acmfrNow(), uint(refProductID))
 
 	safetyByUMKM := loadUMKMSafetyMap()
 	umkmNameByID := loadUMKMNameMap()

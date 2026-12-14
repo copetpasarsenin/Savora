@@ -92,6 +92,7 @@ var (
 	ErrProductInactive      = errors.New("produk tidak aktif")
 	ErrProductExpired       = errors.New("produk sudah kedaluwarsa")
 	ErrPickupDeadlinePassed = errors.New("batas waktu pengambilan produk sudah lewat, produk tidak bisa dipesan lagi")
+	ErrDeadlineUnreachable  = errors.New("batas waktu pengambilan produk sudah tidak terkejar, produk tidak bisa dipesan lagi")
 	ErrInsufficientStock    = errors.New("stok tidak mencukupi")
 	ErrProductWeightInvalid = errors.New("berat produk per porsi harus lebih dari 0 gram")
 	ErrProductUnsafe        = errors.New("produk tidak memenuhi standar keamanan pangan")
@@ -134,6 +135,11 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 
 		if product.PickupDeadline != nil && !product.PickupDeadline.After(now) {
 			return ErrPickupDeadlinePassed
+		}
+
+		// Veto deadline Pers. (1) dengan t_travel = 0: sisa waktu < t_buf tidak terkejar oleh pembeli mana pun.
+		if DeadlineUnreachable(product, now) {
+			return ErrDeadlineUnreachable
 		}
 
 		// Veto GAWAT (Pers. (1)) juga berlaku di checkout: sumber safety_s sama dengan ranker.

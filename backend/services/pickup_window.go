@@ -41,6 +41,27 @@ func ClosingSoonAt(p models.Product) *time.Time {
 	return &t
 }
 
+// DeadlineUnreachable = veto L1 DEADLINE_UNREACHABLE Pers. (1) tanpa lokasi pembeli: t_travel = 0
+// (cabang COARSE_LOCATION Table II), jadi now + t_buf > batas ambil. Karena t_travel >= 0, produk yang
+// lolos di sini belum tentu terkejar oleh pembeli jauh, tetapi yang gagal tidak terkejar oleh siapa pun.
+// Batas ambil sama dengan ranker (pickup_deadline, fallback expires_at); tanpa keduanya = tidak diveto.
+func DeadlineUnreachable(p models.Product, now time.Time) bool {
+	at := ClosingSoonAt(p)
+	return at != nil && now.After(*at)
+}
+
+// ExcludeDeadlineUnreachable membuang produk yang DeadlineUnreachable. keepID sama dengan ExcludeGawatProducts.
+func ExcludeDeadlineUnreachable(products []models.Product, now time.Time, keepID uint) []models.Product {
+	out := make([]models.Product, 0, len(products))
+	for _, p := range products {
+		if DeadlineUnreachable(p, now) && (keepID == 0 || p.ID != keepID) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // payWindow = max(minPayWindow, min(base, batas ambil − now)). Dipakai ReservedUntil dan kedaluwarsa invoice.
 // Pembayaran yang lunas setelah batas ambil tetap aman lewat lantai t_buf di OrderPickupDeadline.
 func payWindow(base time.Duration, dl *time.Time, now time.Time) time.Duration {

@@ -31,7 +31,8 @@ func (fakePayment) HandleWebhook(*gorm.DB, map[string]interface{}, string) error
 func (fakePayment) CheckPaymentStatus(*gorm.DB, uint) error                      { return nil }
 
 // pricingFixture: satu pembeli + satu produk Makanan Siap Saji (H_cat 4 jam), rescue 20000, min 12000.
-// Deadline 10 menit -> High Urgency (unit 12000); 30 menit -> Moderate (16000); 3 jam -> Normal (20000).
+// Deadline 18 menit -> High Urgency (unit 12000); 30 menit -> Moderate (16000); 3 jam -> Normal (20000).
+// Di bawah t_buf (15 menit) produk diveto DEADLINE_UNREACHABLE dan tidak bisa dipesan.
 func pricingFixture(t *testing.T, deadline time.Duration, mod func(*models.Product)) (models.User, models.Product) {
 	t.Helper()
 	requireTestDB(t)
@@ -85,7 +86,7 @@ func orderCount(t *testing.T, productID uint) int64 {
 }
 
 func TestCreateOrderLocksUnitPrice(t *testing.T) {
-	buyer, p := pricingFixture(t, 10*time.Minute, nil)
+	buyer, p := pricingFixture(t, 18*time.Minute, nil)
 
 	resp, err := services.CreateOrder(database.DB, buyer.ID, orderReq(p, 2, nil), fakePayment{})
 	if err != nil {
@@ -122,7 +123,7 @@ func TestCreateOrderLocksUnitPrice(t *testing.T) {
 }
 
 func TestCreateOrderInvalidMinSellsAtRescue(t *testing.T) {
-	buyer, p := pricingFixture(t, 10*time.Minute, func(p *models.Product) { p.MinPrice = 0 })
+	buyer, p := pricingFixture(t, 18*time.Minute, func(p *models.Product) { p.MinPrice = 0 })
 	resp, err := services.CreateOrder(database.DB, buyer.ID, orderReq(p, 1, nil), fakePayment{})
 	if err != nil {
 		t.Fatalf("min_price tidak valid harus tetap bisa order: %v", err)
@@ -141,10 +142,10 @@ func TestCreateOrderNoExpectedNever409(t *testing.T) {
 		mod  func(*models.Product)
 		unit float64
 	}{
-		{"High Urgency", 10 * time.Minute, nil, 12000},
+		{"High Urgency", 18 * time.Minute, nil, 12000},
 		{"Moderate", 30 * time.Minute, nil, 16000},
 		{"Normal", 3 * time.Hour, nil, 20000},
-		{"dimatikan produk", 10 * time.Minute, func(p *models.Product) { p.DynamicPricingEnabled = &off }, 20000},
+		{"dimatikan produk", 18 * time.Minute, func(p *models.Product) { p.DynamicPricingEnabled = &off }, 20000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			buyer, p := pricingFixture(t, c.dl, c.mod)
@@ -192,7 +193,7 @@ func TestCreateOrderPriceChanged409(t *testing.T) {
 
 // K8: gateway gagal -> ErrPaymentInitFailed (502 di handler), stok kembali, order tidak tersimpan.
 func TestCreateOrderPaymentFailRollsBack(t *testing.T) {
-	buyer, p := pricingFixture(t, 10*time.Minute, nil)
+	buyer, p := pricingFixture(t, 18*time.Minute, nil)
 	_, err := services.CreateOrder(database.DB, buyer.ID, orderReq(p, 3, nil), fakePayment{fail: true})
 	if !errors.Is(err, services.ErrPaymentInitFailed) {
 		t.Fatalf("err = %v, want ErrPaymentInitFailed", err)
@@ -210,8 +211,8 @@ func TestCreateOrderPaymentFailRollsBack(t *testing.T) {
 
 // Error CreateOrder dari DB nyata lewat handler (gagal sebelum payment, jadi xendit nil aman).
 func TestCreateOrderErrorCodesDB(t *testing.T) {
-	buyer, p := pricingFixture(t, 10*time.Minute, nil)
-	_, inactive := pricingFixture(t, 10*time.Minute, func(p *models.Product) { p.Status = models.ProductStatusHabis })
+	buyer, p := pricingFixture(t, 18*time.Minute, nil)
+	_, inactive := pricingFixture(t, 18*time.Minute, func(p *models.Product) { p.Status = models.ProductStatusHabis })
 	app := fiber.New()
 	app.Post("/orders", func(c *fiber.Ctx) error {
 		c.Locals("user", &JWTClaims{UserID: buyer.ID, Role: models.RoleCustomer})

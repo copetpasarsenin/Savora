@@ -76,13 +76,16 @@ func TestDevWebhookPaidPickupFollowsProduct(t *testing.T) {
 }
 
 func TestDevOrderNearDeadlinePayWindowAndFloor(t *testing.T) {
-	// Batas produk tinggal 10 detik: batas bayar = lantai 5 menit, batas ambil = paid_at + t_buf.
-	_, o, created := devOrderPaid(t, 10*time.Second)
+	// Produk paling mepet yang masih bisa dipesan: sisa sedikit di atas t_buf (di bawahnya DEADLINE_UNREACHABLE).
+	p, o, created := devOrderPaid(t, 16*time.Minute)
 
-	near(t, "reserved_until", o.ReservedUntil, created.Add(5*time.Minute))
+	near(t, "reserved_until", o.ReservedUntil, created.Add(15*time.Minute))
 	if o.Payment == nil || o.Payment.ExpiredAt == nil {
 		t.Fatal("payment dev tanpa expired_at")
 	}
-	near(t, "payment.expired_at", *o.Payment.ExpiredAt, created.Add(5*time.Minute))
-	near(t, "pickup_deadline order", *o.PickupDeadline, o.PaidAt.Add(15*time.Minute))
+	near(t, "payment.expired_at", *o.Payment.ExpiredAt, created.Add(15*time.Minute))
+	near(t, "pickup_deadline order", *o.PickupDeadline, *p.PickupDeadline)
+	// Lantai t_buf: pembayaran yang baru lunas sesudah batas produk tetap dapat batas ambil paid_at + t_buf.
+	late := p.PickupDeadline.Add(time.Minute)
+	near(t, "pickup_deadline lunas terlambat", services.OrderPickupDeadline(late, p), late.Add(15*time.Minute))
 }

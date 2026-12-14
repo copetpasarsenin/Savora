@@ -745,6 +745,8 @@ func GetProductsHandler(c *fiber.Ctx) error {
 		// safety_s segar penjual; safety_blocked = diveto GAWAT dari marketplace & checkout.
 		SafetyLevel   string `json:"safety_level" gorm:"-"`
 		SafetyBlocked bool   `json:"safety_blocked" gorm:"-"`
+		// deadline_unreachable = sisa waktu ambil < t_buf: disembunyikan dari pembeli & checkout (Pers. (1), t_travel = 0).
+		DeadlineUnreachable bool `json:"deadline_unreachable" gorm:"-"`
 	}
 
 	var products []ProductWithUMKM
@@ -755,7 +757,8 @@ func GetProductsHandler(c *fiber.Ctx) error {
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal mengambil data produk"},
 		})
 	}
-	levels, err := services.SellerSafetyLevels(database.DB, time.Now())
+	now := time.Now()
+	levels, err := services.SellerSafetyLevels(database.DB, now)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
@@ -765,6 +768,7 @@ func GetProductsHandler(c *fiber.Ctx) error {
 	}
 	for i := range products {
 		products[i].SafetyLevel, products[i].SafetyBlocked = safetyStatusOf(products[i].UmkmID, levels)
+		products[i].DeadlineUnreachable = services.DeadlineUnreachable(products[i].Product, now)
 	}
 
 	return c.JSON(APIResponse{

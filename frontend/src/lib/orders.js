@@ -46,6 +46,7 @@ export const ORDER_ERROR_MESSAGES = {
   PRODUCT_INACTIVE: 'Produk ini sudah tidak dijual oleh UMKM.',
   PRODUCT_EXPIRED: 'Produk ini sudah kedaluwarsa sehingga tidak bisa dipesan.',
   PICKUP_DEADLINE_PASSED: 'Batas waktu pengambilan produk ini sudah lewat sehingga tidak bisa dipesan lagi.',
+  DEADLINE_UNREACHABLE: 'Sisa waktu pengambilan produk ini sudah terlalu singkat sehingga tidak bisa dipesan lagi.',
   INSUFFICIENT_STOCK: 'Stok tidak mencukupi untuk jumlah yang dipilih. Kurangi jumlah porsi lalu coba lagi.',
   PRODUCT_WEIGHT_INVALID: 'Data berat produk belum lengkap sehingga produk ini belum bisa dipesan.',
   PRODUCT_UNSAFE: 'Produk ini tidak memenuhi standar keamanan pangan sehingga tidak bisa dipesan.',
@@ -55,7 +56,7 @@ export const ORDER_ERROR_MESSAGES = {
 };
 
 /** Code yang berarti produk tidak bisa dipesan lagi (tampilkan jalan kembali). */
-export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'PRODUCT_SAFETY_BLOCKED'];
+export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'DEADLINE_UNREACHABLE', 'PRODUCT_SAFETY_BLOCKED'];
 
 export function orderErrorMessage(err) {
   return ORDER_ERROR_MESSAGES[err?.code] || err?.message || 'Terjadi kesalahan saat membuat pesanan';

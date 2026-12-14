@@ -250,13 +250,13 @@ export default function ProductDetailPage() {
     );
   }
 
-  if (!product && unavailableCode === "PRODUCT_SAFETY_BLOCKED") {
+  if (!product && ORDER_ERROR_MESSAGES[unavailableCode]) {
     return (
       <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
         <SavePlateNavbar />
         <main role="status" style={{ maxWidth: '600px', margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
           <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#1d1d1d', marginBottom: '16px' }}>Produk tidak tersedia</h1>
-          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>{ORDER_ERROR_MESSAGES.PRODUCT_SAFETY_BLOCKED}</p>
+          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>{ORDER_ERROR_MESSAGES[unavailableCode]}</p>
           <Link href="/marketplace" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', borderRadius: '24px', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
             <ArrowLeft size={16} /> Kembali ke Marketplace
           </Link>
