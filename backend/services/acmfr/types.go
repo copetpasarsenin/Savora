@@ -99,6 +99,26 @@ type Options struct {
 	FixedWPref     *float64 `json:"fixed_w_pref"`
 	ForceNoProx    bool     `json:"force_no_prox"`
 	DiscountMode   string   `json:"discount_mode"` // "" = cfg.DiscountMode
+	// OnBlock, bila diisi, dipanggil untuk tiap produk yang diveto L1 (Eq. 1) atau quality floor,
+	// dengan salah satu kode Block*. Hanya untuk log audit; tidak memengaruhi skor maupun urutan.
+	OnBlock func(productID, code string) `json:"-"`
+}
+
+// Kode blokir per produk (Table II: "Return empty list + block codes"). Urutan L1 = urutan cek Rank.
+const (
+	BlockCity       = "CITY_MISMATCH"        // city_u ≠ city_s
+	BlockGawat      = "GAWAT"                // safety_s = GAWAT
+	BlockInactive   = "INACTIVE"             // is_active_i = 0
+	BlockNoStock    = "NO_STOCK"             // q_i ≤ 0
+	BlockRadius     = "OUT_OF_RADIUS"        // d(u,s) > R_max
+	BlockDeadline   = "DEADLINE_UNREACHABLE" // t_now + t_travel + t_buf > t_deadline
+	BlockLowQuality = "LOW_QUALITY_BLOCKED"  // v_s ≥ θ_min ∧ R̂_i < r_floor
+)
+
+func (o Options) block(productID, code string) {
+	if o.OnBlock != nil {
+		o.OnBlock(productID, code)
+	}
 }
 
 // DefaultOptions matches rank_query's keyword defaults (full AC-MFR).

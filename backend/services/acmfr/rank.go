@@ -57,6 +57,21 @@ func reviewFlag(vI, vS, thetaP int) string {
 	return "INSUFFICIENT_REVIEW_DATA"
 }
 
+// l1Block = kondisi veto non-spasial Eq. (1); "" = lolos. Sama dengan OR lama, hanya memberi nama kondisi pertama yang gagal.
+func l1Block(ctx QueryContext, s Seller, p *Product) string {
+	switch {
+	case ctx.CityU != s.CityS:
+		return BlockCity
+	case s.SafetyS == "GAWAT":
+		return BlockGawat
+	case p.IsActive != 1:
+		return BlockInactive
+	case p.Q <= 0:
+		return BlockNoStock
+	}
+	return ""
+}
+
 type candidate struct {
 	p     *Product
 	s     Seller
@@ -84,8 +99,9 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 		if !ok {
 			return nil, audit, "", fmt.Errorf("acmfr: product %q has unknown seller %q", p.ProductID, p.SellerID)
 		}
-		if ctx.CityU != s.CityS || s.SafetyS == "GAWAT" || p.IsActive != 1 || p.Q <= 0 {
+		if code := l1Block(ctx, s, p); code != "" {
 			audit.BlockedL1++
+			opts.block(p.ProductID, code)
 			continue
 		}
 		var flags []string
@@ -97,6 +113,7 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 			dUs = haversineKm(*ctx.LatU, *ctx.LonU, *s.LatS, *s.LonS)
 			if dUs > cfg.RMax {
 				audit.BlockedL1++
+				opts.block(p.ProductID, BlockRadius)
 				continue
 			}
 			tTravel = dUs / cfg.VAvg
@@ -108,6 +125,7 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 		}
 		if ctx.TNow+tTravel+cfg.TBuf > p.TDeadline {
 			audit.BlockedL1++
+			opts.block(p.ProductID, BlockDeadline)
 			continue
 		}
 		if s.SafetyS == "WASPADA" {
@@ -165,6 +183,7 @@ func Rank(ctx QueryContext, products []Product, sellers map[string]Seller, prior
 		}
 		if opts.UseSafetyFloor && floorVolOK && rHatI < cfg.RFloor {
 			audit.LowQualityBlocked++
+			opts.block(p.ProductID, BlockLowQuality)
 			continue
 		}
 		sRat := clip01((rHatI - 1.0) / 4.0)

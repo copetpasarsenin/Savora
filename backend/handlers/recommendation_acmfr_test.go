@@ -282,6 +282,68 @@ func TestACMFRLogLine(t *testing.T) {
 	}
 }
 
+// Log per item memuat komponen skor (Pers. 1–13) + status cold start; item terblokir memuat kode +
+// alasan; minat pembeli (food_interests / p_u^init) tidak pernah masuk log.
+func TestACMFRLogItemsAndBlocked(t *testing.T) {
+	cid := uint(4242)
+	p := acmfrParams{K: 2, Query: services.ACMFRQuery{City: "Bandung", CustomerID: &cid, FoodInterests: []string{"Vegan", "Organik"}}}
+	r := acmfrResult{
+		In: services.ACMFRInput{Ctx: acmfr.QueryContext{UserID: "0000004242", PInitU: []float64{0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1}}},
+		Ranked: []acmfr.RankedItem{{ProductID: "0000000005", SellerID: "0000000007", SFinal: 0.61, SBase: 0.55, SRep: 0.7,
+			SUrg: 0.8, SProx: 0.9, SPref: 0.95, RHatI: 4.1, EPPHatS: 0.88, PCurr: 12500.4, UnitPrice: 12501,
+			UrgencyLevel: "High Urgency", ReviewFlag: "INSUFFICIENT_REVIEW_DATA", DUs: 1.2,
+			StatusFlags: []string{"NEW_SELLER_NEUTRAL_EPP", "ESTIMATED_STOCK_RATIO"}}},
+		UserStatus: "USER_COLD_START_ONBOARDING", WPref: 0.15,
+		Blocked: []acmfrLogBlock{
+			{ID: 6, Code: acmfr.BlockGawat, Reason: acmfrBlockReasons[acmfr.BlockGawat]},
+			{ID: 9, Code: acmfr.BlockLowQuality, Reason: acmfrBlockReasons[acmfr.BlockLowQuality]},
+		},
+	}
+	for _, event := range []string{"acmfr_rank", "acmfr_shadow"} {
+		b, _ := json.Marshal(newACMFRLogLine(event, p, r, nil))
+		s := string(b)
+		for _, bad := range []string{"food_interests", "p_init", "Vegan", "Organik", "4242"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%s: log memuat %q: %s", event, bad, s)
+			}
+		}
+		l := decodeJSON(t, s)
+		if l["user_status"] != "USER_COLD_START_ONBOARDING" {
+			t.Errorf("%s: user_status %v", event, l["user_status"])
+		}
+		items := l["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("%s: items %v", event, items)
+		}
+		it := items[0].(map[string]any)
+		want := map[string]any{"id": 5.0, "S_final": 0.61, "S_base": 0.55, "S_rep": 0.7, "S_urg": 0.8, "S_prox": 0.9,
+			"S_pref": 0.95, "w_pref": 0.15, "R_hat_i": 4.1, "EPP_hat_s": 0.88, "P_curr": 12500.4, "unit_price": 12501.0,
+			"urgency_level": "High Urgency", "review_flag": "INSUFFICIENT_REVIEW_DATA", "d_us": 1.2}
+		for k, v := range want {
+			if it[k] != v {
+				t.Errorf("%s: item.%s = %v, want %v", event, k, it[k], v)
+			}
+		}
+		if fl := it["status_flags"].([]any); len(fl) != 2 || fl[0] != "NEW_SELLER_NEUTRAL_EPP" {
+			t.Errorf("%s: status_flags %v", event, fl)
+		}
+		bl := l["blocked"].([]any)
+		if len(bl) != 2 {
+			t.Fatalf("%s: blocked %v", event, bl)
+		}
+		b0 := bl[0].(map[string]any)
+		if b0["id"] != 6.0 || b0["code"] != "GAWAT" || b0["reason"] == "" || bl[1].(map[string]any)["code"] != "LOW_QUALITY_BLOCKED" {
+			t.Errorf("%s: blocked %v", event, bl)
+		}
+	}
+
+	// Hasil kosong: items/blocked tetap array (bukan null) supaya parser log tidak perlu kasus khusus.
+	b, _ := json.Marshal(newACMFRLogLine("acmfr_rank", p, acmfrResult{Status: "EMPTY_ELIGIBLE_SET"}, nil))
+	if s := string(b); !strings.Contains(s, `"items":[]`) || !strings.Contains(s, `"blocked":[]`) {
+		t.Errorf("log kosong: %s", s)
+	}
+}
+
 // ---- integrasi (DB lokal) ----
 
 func TestRecommendedRankerDB(t *testing.T) {
@@ -335,7 +397,7 @@ func TestRecommendedRankerDB(t *testing.T) {
 		ExpiresAt: at(3 * time.Hour), OriginalPrice: 15000, RescuePrice: 9000, MinPrice: 6000})
 	newProduct(models.Product{UmkmID: sa.ID, Name: "Brownies", Category: "Snack & Camilan", Stock: 4, InitialStock: 8,
 		ExpiresAt: at(10 * time.Hour), OriginalPrice: 12000, RescuePrice: 6000, MinPrice: 6000})
-	newProduct(models.Product{UmkmID: sb.ID, Name: "Roti Cimahi", Category: "Bakery & Roti", Stock: 2, InitialStock: 4,
+	pCimahi := newProduct(models.Product{UmkmID: sb.ID, Name: "Roti Cimahi", Category: "Bakery & Roti", Stock: 2, InitialStock: 4,
 		ExpiresAt: at(6 * time.Hour), OriginalPrice: 18000, RescuePrice: 9000, MinPrice: 7000})
 
 	app := recApp(0)
@@ -372,6 +434,15 @@ func TestRecommendedRankerDB(t *testing.T) {
 			len(l["acmfr_top_k"].([]any)) != 3 || l["overlap_at_k"] != 3.0/8 || l["user_status"] != "USER_COLD_START_BASE" ||
 			l["p_curr"] == nil || l["meta"] == nil {
 			t.Errorf("log shadow: %s", (*logs)[0])
+		}
+		// Komponen skor per item + kode blokir ikut di log shadow (G8–G10).
+		items, blocked := l["items"].([]any), l["blocked"].([]any)
+		if len(items) != 3 || items[0].(map[string]any)["w_pref"] != 0.0 || items[0].(map[string]any)["S_base"] == nil {
+			t.Errorf("items shadow: %v", items)
+		}
+		if len(blocked) != 1 || blocked[0].(map[string]any)["code"] != acmfr.BlockCity ||
+			uint(blocked[0].(map[string]any)["id"].(float64)) != pCimahi.ID {
+			t.Errorf("blocked shadow: %v", blocked)
 		}
 	})
 
@@ -470,6 +541,19 @@ func TestRecommendedRankerDB(t *testing.T) {
 		_, b := getRec(t, recApp(cust.ID), "/r") // kota dari customer_profiles, tanpa GPS
 		if m := decodeJSON(t, b); m["total"] != 3.0 || m["reason_code"] != nil {
 			t.Errorf("kota profil: %s", b)
+		}
+		// Pembeli onboarding tanpa riwayat + hasil kosong: status tetap terhitung (bukan 500), w_pref = 0.15 di log.
+		if err := db.Model(cp).Select("food_interests").Updates(models.CustomerProfile{FoodInterests: []string{"Vegan"}}).Error; err != nil {
+			t.Fatal(err)
+		}
+		*logs = nil
+		code, b := getRec(t, recApp(cust.ID), "/r?city=Jakarta")
+		if m := decodeJSON(t, b); code != 200 || m["reason_code"] != "EMPTY_ELIGIBLE_SET" || m["user_status"] != "USER_COLD_START_ONBOARDING" {
+			t.Errorf("onboarding kosong: %d %s", code, b)
+		}
+		_, b = getRec(t, recApp(cust.ID), "/r")
+		if len(*logs) != 2 || strings.Contains((*logs)[1], "Vegan") || !strings.Contains((*logs)[1], `"w_pref":0.15`) {
+			t.Errorf("log onboarding: %v", *logs)
 		}
 	})
 
