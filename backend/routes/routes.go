@@ -17,6 +17,9 @@ func SetupRoutes(app *fiber.App) {
 	// Profile Routes (protected) - Added by Alia (admin module, BUG 2 fix)
 	api.Get("/me", middleware.AuthMiddleware, handlers.GetProfileHandler)
 	api.Patch("/me", middleware.AuthMiddleware, handlers.UpdateProfileHandler)
+	// Onboarding minat pembeli (p_u^init AC-MFR)
+	api.Get("/me/preferences", middleware.AuthMiddleware, middleware.RequireRole(models.RoleCustomer), handlers.GetFoodPreferencesHandler)
+	api.Put("/me/preferences", middleware.AuthMiddleware, middleware.RequireRole(models.RoleCustomer), handlers.UpdateFoodPreferencesHandler)
 
 	// Product, Order, Review, Redistribution, Waste Log & Analytics Insight routes live in main.go
 

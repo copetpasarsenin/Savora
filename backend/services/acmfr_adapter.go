@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ type ACMFRQuery struct {
 	CustomerID *uint
 	Category   string // pre-filter K6, "" = semua
 	Query      string // pre-filter K6: setiap token (huruf kecil, >=2 karakter) harus ada di name+category+description
+	// Onboarding p_u^init (nama atribut x_i). BuildACMFRInput mengisinya dari customer_profiles bila
+	// CustomerID ada; kosong = tanpa onboarding (Table II: USER_COLD_START_BASE).
+	FoodInterests []string `json:"-"` // dari DB, bukan parameter query; tidak masuk log/hash
 }
 
 // ACMFRMeta mencatat koreksi/penyaringan adapter (bukan bagian algoritma).
@@ -86,8 +90,19 @@ func BuildACMFRInput(db *gorm.DB, q ACMFRQuery, now time.Time) (ACMFRInput, erro
 		if hist, err = LoadPurchaseHistory(db, *q.CustomerID); err != nil {
 			return ACMFRInput{}, err
 		}
+		if q.FoodInterests, err = loadFoodInterests(db, *q.CustomerID); err != nil {
+			return ACMFRInput{}, err
+		}
 	}
 	return buildACMFRInput(d, q, hist, now)
+}
+
+func loadFoodInterests(db *gorm.DB, customerID uint) ([]string, error) {
+	var cp models.CustomerProfile
+	if err := db.Select("food_interests").Where("user_id = ?", customerID).Limit(1).Find(&cp).Error; err != nil {
+		return nil, fmt.Errorf("acmfr adapter: food_interests: %w", err)
+	}
+	return cp.FoodInterests, nil
 }
 
 // ---- baris mentah DB ----
@@ -267,6 +282,49 @@ func acmfrFeatVec(category string, tags []string) []float64 {
 	return v
 }
 
+// acmfrAttrs = nama dimensi x_i, urutan sama dengan acmfrFeatVec.
+func acmfrAttrs() []string {
+	return append(slices.Clone(acmfrClusters), models.AllowedProductTags...)
+}
+
+// NormalizeFoodInterests memvalidasi pilihan onboarding: tiap nilai harus nama klaster atau tag
+// (case-insensitive, spasi dirapatkan). Hasil kanonik, tanpa duplikat, urutan dimensi x_i, tidak pernah nil.
+func NormalizeFoodInterests(raw []string) ([]string, error) {
+	attrs := acmfrAttrs()
+	picked := make([]bool, len(attrs))
+	for _, r := range raw {
+		key := strings.Join(strings.Fields(strings.ToLower(r)), " ")
+		i := slices.IndexFunc(attrs, func(a string) bool { return strings.ToLower(a) == key })
+		if i < 0 {
+			return nil, fmt.Errorf("Minat tidak valid: %q. Pilih dari: %s", strings.TrimSpace(r), strings.Join(attrs, ", "))
+		}
+		picked[i] = true
+	}
+	out := []string{}
+	for i, a := range attrs {
+		if picked[i] {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// acmfrInitVec = p_u^init di ruang x_i: 1 untuk atribut yang dipilih pembeli. Tanpa pilihan -> nil
+// (cabang non-onboarding Pers. 11). Normalisasi p_init/‖p_init‖ dilakukan acmfr.BuildUserProfile.
+func acmfrInitVec(interests []string) []float64 {
+	if len(interests) == 0 {
+		return nil
+	}
+	attrs := acmfrAttrs()
+	v := make([]float64, len(attrs))
+	for _, s := range interests {
+		if i := slices.Index(attrs, s); i >= 0 {
+			v[i] = 1
+		}
+	}
+	return v
+}
+
 // acmfrSafety: safety_s segar (§6 butir 2) dengan aturan KeywordSafetyLevel; WARNING -> WASPADA.
 func acmfrSafety(k acmfrKeywords) string {
 	lvl := KeywordSafetyLevel(k.Aman, k.Warning, k.Gawat, k.GawatCustomers)
@@ -422,7 +480,7 @@ func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.T
 	}
 	in.Ctx = acmfr.QueryContext{
 		UserID: userID, CityU: city, LatU: q.Lat, LonU: q.Lon,
-		TNow: 0, TNowDays: 0, PInitU: nil, History: events, // K10: tanpa onboarding
+		TNow: 0, TNowDays: 0, PInitU: acmfrInitVec(q.FoodInterests), History: events,
 	}
 	return in, nil
 }

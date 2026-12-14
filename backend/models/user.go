@@ -40,6 +40,10 @@ type CustomerProfile struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
+	// Onboarding p_u^init (AC-MFR Pers. 11): nil/NULL = belum menjawab, [] = dilewati.
+	// Isi = nama atribut x_i (klaster + tag), divalidasi services.NormalizeFoodInterests.
+	FoodInterests []string `gorm:"type:jsonb;serializer:json" json:"food_interests"`
+
 	// Relations
 	User User `json:"user,omitempty" gorm:"foreignKey:UserID"`
 }

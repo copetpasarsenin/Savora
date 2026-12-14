@@ -355,3 +355,93 @@ func TestBuildACMFRInputQueryFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeFoodInterests(t *testing.T) {
+	got, err := NormalizeFoodInterests([]string{" pedas ", "bakery  &  pastry", "Halal", "PEDAS", "Main Course / Staples"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Kanonik, tanpa duplikat, urutan dimensi x_i (klaster dulu, lalu tag).
+	if want := []string{"Main Course / Staples", "Bakery & Pastry", "Halal", "Pedas"}; !slices.Equal(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+	if got, err := NormalizeFoodInterests([]string{}); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("kosong (lewati) harus [] non-nil: %v %v", got, err)
+	}
+	for _, bad := range [][]string{{"Sushi"}, {"Halal", ""}, {"Makanan Sehat"}} { // kategori form bukan atribut x_i
+		if _, err := NormalizeFoodInterests(bad); err == nil {
+			t.Errorf("%q harus ditolak", bad)
+		}
+	}
+	if len(acmfrAttrs()) != len(acmfrFeatVec("", nil)) {
+		t.Errorf("acmfrAttrs dan acmfrFeatVec beda dimensi")
+	}
+}
+
+// Cabang onboarding Pers. (11)/(13) dan Table II lewat adapter: p_init -> USER_COLD_START_ONBOARDING, w_pref = 0.15.
+func TestBuildACMFRInputOnboarding(t *testing.T) {
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	d := pureData(now)
+	cfg := acmfr.DefaultConfig()
+	cid := uint(77)
+	gps := ACMFRQuery{City: "Bandung", Lat: adPtr(-6.8735), Lon: adPtr(107.5775), CustomerID: &cid}
+	dim := len(acmfrAttrs())
+
+	profile := func(q ACMFRQuery, hist []PurchaseEvent) (ACMFRInput, acmfr.UserProfile) {
+		t.Helper()
+		in, err := buildACMFRInput(d, q, hist, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, err := acmfr.BuildUserProfile(in.Ctx, dim, cfg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in, up
+	}
+
+	// Tanpa p_init (belum menjawab = nil, dilewati = []): USER_COLD_START_BASE, w_pref = 0.
+	for _, fi := range [][]string{nil, {}} {
+		q := gps
+		q.FoodInterests = fi
+		in, up := profile(q, nil)
+		if in.Ctx.PInitU != nil || up.Status != "USER_COLD_START_BASE" || up.WPref != 0 {
+			t.Errorf("tanpa onboarding %v: p_init=%v status=%s w_pref=%v", fi, in.Ctx.PInitU, up.Status, up.WPref)
+		}
+	}
+
+	// Dengan p_init, n_u = 0: vektor biner D=11, status onboarding, w_pref = w_init onboarding = 0.15.
+	q := gps
+	q.FoodInterests = []string{"Main Course / Staples", "Pedas"}
+	in, up := profile(q, nil)
+	if want := []float64{1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0}; !slices.Equal(in.Ctx.PInitU, want) {
+		t.Errorf("p_init = %v want %v", in.Ctx.PInitU, want)
+	}
+	if up.Status != "USER_COLD_START_ONBOARDING" || up.WPref != 0.15 || cfg.WInitOnboard != 0.15 {
+		t.Errorf("onboarding: status=%s w_pref=%v", up.Status, up.WPref)
+	}
+	ranked, _, status, err := acmfr.Rank(in.Ctx, in.Products, in.Sellers, in.Priors, cfg, acmfr.DefaultOptions())
+	if err != nil || status != "USER_COLD_START_ONBOARDING" || len(ranked) == 0 {
+		t.Fatalf("rank: status=%s n=%d err=%v", status, len(ranked), err)
+	}
+	for _, r := range ranked { // Pers. (13): S_final = 0.85·S_base + 0.15·S_pref
+		if diff := r.SFinal - (0.85*r.SBase + 0.15*r.SPref); diff > 1e-12 || diff < -1e-12 {
+			t.Errorf("%s: S_final=%v S_base=%v S_pref=%v", r.ProductID, r.SFinal, r.SBase, r.SPref)
+		}
+		if r.ProductID == "0000000002" && r.SPref <= 0 { // produk 2 = Nasi (Main Course), cocok dengan minat
+			t.Errorf("produk Main Course harus S_pref > 0, got %v", r.SPref)
+		}
+	}
+
+	// n_u = 1 < κ dengan p_init: USER_WARM_UP, w_pref = 0.15 + (0.50-0.15)·α, α = 1/(1+5).
+	hist := []PurchaseEvent{{OrderID: 1, TE: now.Add(-48 * time.Hour), Product: models.Product{Category: "Bakery", Tags: []string{"Halal"}}}}
+	_, up = profile(q, hist)
+	if want := 0.15 + 0.35*(1.0/6.0); up.Status != "USER_WARM_UP" || up.WPref-want > 1e-12 || want-up.WPref > 1e-12 {
+		t.Errorf("warm-up: status=%s w_pref=%v want %v", up.Status, up.WPref, want)
+	}
+	q.FoodInterests = nil
+	_, up = profile(q, hist)
+	if want := 0.50 * (1.0 / 6.0); up.Status != "USER_WARM_UP" || up.WPref-want > 1e-12 || want-up.WPref > 1e-12 {
+		t.Errorf("warm-up tanpa onboarding: w_pref=%v want %v", up.WPref, want)
+	}
+}

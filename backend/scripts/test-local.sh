@@ -32,6 +32,12 @@ price_check() {
   psql_c -d "$1" -Atc "SELECT count(*) FROM pg_constraint WHERE conname='products_min_price_check' AND convalidated"
 }
 
+onboarding_cols() {
+  psql_c -d "$1" -Atc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+      AND table_name='customer_profiles' AND column_name='food_interests' AND is_nullable='YES' AND data_type='jsonb')
+    + (SELECT count(*) FROM pg_constraint WHERE conname='customer_profiles_food_interests_check')"
+}
+
 allergen_cols() {
   psql_c -d "$1" -Atc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
       AND table_name='products' AND column_name='allergens' AND is_nullable='NO' AND data_type='jsonb')
@@ -48,7 +54,8 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   migrate "$SCRATCH" donation_columns_up.sql # sesudah F7; idempoten
   migrate "$SCRATCH" allergens_up.sql # sesudah donation_columns; idempoten
   migrate "$SCRATCH" price_check_up.sql # sesudah allergens; idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check."
+  migrate "$SCRATCH" customer_onboarding_up.sql # sesudah price_check; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check + customer_onboarding."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -91,6 +98,21 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   if migrate "$MIGDB" price_check_up.sql 2>/dev/null; then echo "price_check_up lolos padahal ada baris melanggar"; exit 1; fi
   [ "$(price_check "$MIGDB")" = 0 ] || { echo "price_check gagal tapi constraint terpasang"; exit 1; }
   echo "Migrasi price_check bersih:$got; baris melanggar -> gagal keras"
+
+  # Migrasi customer_onboarding down -> up -> up (idempoten) -> down -> up; nilai di luar atribut x_i ditolak CHECK.
+  got=""
+  for step in down up up down up; do
+    migrate "$MIGDB" "customer_onboarding_$step.sql"
+    got="$got $step=$(onboarding_cols "$MIGDB")"
+  done
+  [ "$got" = " down=0 up=2 up=2 down=0 up=2" ] || { echo "Migrasi customer_onboarding tidak bersih:$got"; exit 1; }
+  # CHECK dievaluasi sebelum FK (trigger AFTER), jadi error harus menyebut nama constraint-nya.
+  err="$(psql_c -d "$MIGDB" -c "INSERT INTO customer_profiles (user_id, food_interests) VALUES (0, '[\"Sushi\"]')" 2>&1 || true)"
+  case "$err" in
+    *customer_profiles_food_interests_check*) ;;
+    *) echo "CHECK food_interests tidak menolak nilai di luar atribut x_i: $err"; exit 1 ;;
+  esac
+  echo "Migrasi customer_onboarding bersih:$got; nilai tak dikenal -> ditolak CHECK"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi

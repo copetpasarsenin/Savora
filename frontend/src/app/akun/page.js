@@ -677,6 +677,9 @@ export default function AkunPage() {
         <p className="beranda-akun-subtitle">
           Pantau kontribusimu dalam menyelamatkan makanan surplus dari UMKM lokal.
         </p>
+        <p style={{ margin: "-8px 0 24px", fontSize: 14 }}>
+          <Link href="/akun/preferensi" style={{ color: "#16a34a", fontWeight: 600 }}>Ubah minat makanan</Link>
+        </p>
 
         {!isLoading && <ImpactCards impact={impact} />}
 

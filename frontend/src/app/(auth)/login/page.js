@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { apiPost } from '@/lib/api';
 import { setToken, setUser, getRedirectAfterLogin, isAuthenticated, getUser } from '@/lib/auth';
+import { pathAfterLogin } from '@/lib/preferences';
 import Button from '@/components/atoms/Button';
 import Input from '@/components/atoms/Input';
 import { useHydrated } from '@/lib/useHydrated';
@@ -75,7 +76,8 @@ export default function LoginPage() {
           verification_status: response.data.verification_status
         });
 
-        const redirectUrl = getRedirectAfterLogin(response.data);
+        // Pembeli yang belum pernah mengisi minat (onboarding p_u^init) diarahkan ke /akun/preferensi dulu.
+        const redirectUrl = await pathAfterLogin(response.data.user?.role, getRedirectAfterLogin(response.data));
         router.push(redirectUrl);
       } else {
         setError(response.error?.message || 'Login gagal');
