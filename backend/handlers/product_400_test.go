@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 )
 
@@ -73,5 +74,17 @@ func TestUpdateProduct400CodesDB(t *testing.T) {
 				t.Errorf("400 tapi produk berubah: %+v", got)
 			}
 		})
+	}
+}
+
+// umkm_id bukan bilangan bulat tak bertanda ditolak 400 sebelum akses DB; payload modul KSI SQLi (TC-03/04/05/06).
+func TestGetProductsByUMKMInvalidID(t *testing.T) {
+	app := fiber.New()
+	app.Get("/products/umkm/:umkm_id", GetProductsByUMKM)
+	for _, id := range []string{"%27", "%27%20OR%20%271%27%3D%271%27%20--", "1;SELECT%20pg_sleep(3)--", "1'OR'1'='1'--", "-1", "abc"} {
+		status, raw := gateRequest(t, app, "GET", "/products/umkm/"+id, "")
+		if status != 400 || string(raw) != `{"error":"umkm_id tidak valid"}` {
+			t.Errorf("%s: status=%d body=%s, mau 400 umkm_id tidak valid", id, status, raw)
+		}
 	}
 }

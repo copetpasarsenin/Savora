@@ -205,7 +205,10 @@ func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 // GetProductsByUMKM returns all products for a UMKM excluding Limbah status
 // (Kedaluwarsa products are returned so the UMKM Kedaluwarsa tab can display them)
 func GetProductsByUMKM(c *fiber.Ctx) error {
-	umkmID := c.Params("umkm_id")
+	umkmID, err := strconv.ParseUint(c.Params("umkm_id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "umkm_id tidak valid"})
+	}
 	var products []models.Product
 	db, now := services.GetDB(), time.Now()
 
@@ -213,12 +216,15 @@ func GetProductsByUMKM(c *fiber.Ctx) error {
 		Where("umkm_id = ? AND status != ?", umkmID, models.ProductStatusLimbah).
 		Order("created_at desc").
 		Find(&products).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		// Detail error DB hanya ke log server, jangan ke klien (CWE-209)
+		log.Printf("GetProductsByUMKM: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
 	}
 	// Pemilik tetap melihat semua produknya, termasuk yang sedang diveto GAWAT, beserta statusnya.
 	levels, err := services.SellerSafetyLevels(db, now)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		log.Printf("GetProductsByUMKM safety levels: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
 	}
 	return c.JSON(withSafetyStatus(products, levels, now))
 }
