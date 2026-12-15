@@ -5,11 +5,13 @@
 -- Hapus: scripts/seed-smoketest-down.sql (cara jalan sama). Backend harus RANKER=acmfr.
 --
 -- ID tetap 910001..910005 (di luar seed demo 9000xx). Semua nama berawalan [UJI].
---   users 910001 pembeli (login), 910002 UMKM A (normal), 910003 UMKM B (GAWAT),
+--   users 910001 pembeli (login), 910002 UMKM A (normal, login), 910003 UMKM B (GAWAT),
 --         910004/910005 pengulas (password '!' = tidak bisa login)
 --   products 910001 (a) normal, 910002 (b) GAWAT, 910003 (c) batas ambil +10 menit
 -- Veto GAWAT berlaku per PENJUAL (reviews.target_id = users.id UMKM), dan detail memeriksa GAWAT
 -- sebelum deadline, jadi (b) harus di UMKM terpisah; kalau tidak, (a) dan (c) ikut terblokir.
+-- Login (password UjiSavora123): pembeli@smoketest.savora.local, umkm-a@smoketest.savora.local.
+-- UMKM A bisa dibuat GAWAT dengan scripts/smoketest-make-gawat.sql; jalankan ulang seed ini untuk mengembalikannya.
 BEGIN;
 
 DO $$
@@ -27,7 +29,7 @@ END $$;
 -- Hash bcrypt cost 10 = bcrypt.DefaultCost di models.User.SetPassword ($2a$ diterima golang bcrypt).
 INSERT INTO users (id, name, email, password, role, status, created_at, updated_at) VALUES
   (910001, '[UJI] Pembeli Baru',  'pembeli@smoketest.savora.local',  extensions.crypt('UjiSavora123', extensions.gen_salt('bf', 10)), 'CUSTOMER', 'ACTIVE', now(), now()),
-  (910002, '[UJI] UMKM Normal',   'umkm-a@smoketest.savora.local',   '!', 'UMKM',     'ACTIVE', now(), now()),
+  (910002, '[UJI] UMKM Normal',   'umkm-a@smoketest.savora.local',   extensions.crypt('UjiSavora123', extensions.gen_salt('bf', 10)), 'UMKM',     'ACTIVE', now(), now()),
   (910003, '[UJI] UMKM Gawat',    'umkm-b@smoketest.savora.local',   '!', 'UMKM',     'ACTIVE', now(), now()),
   (910004, '[UJI] Pengulas 1',    'pengulas1@smoketest.savora.local','!', 'CUSTOMER', 'ACTIVE', now(), now()),
   (910005, '[UJI] Pengulas 2',    'pengulas2@smoketest.savora.local','!', 'CUSTOMER', 'ACTIVE', now(), now())
@@ -80,6 +82,10 @@ INSERT INTO review_keywords (id, review_id, keyword, level, created_at) VALUES
   (910002, 910001, 'berjamur',    'GAWAT', now()),
   (910003, 910002, 'sakit perut', 'GAWAT', now())
 ON CONFLICT (id) DO UPDATE SET review_id = EXCLUDED.review_id, keyword = EXCLUDED.keyword, level = 'GAWAT', created_at = now();
+
+-- Reset hasil smoketest-make-gawat.sql: UMKM A kembali normal.
+DELETE FROM review_keywords WHERE id BETWEEN 910004 AND 910006 OR review_id IN (910003, 910004);
+DELETE FROM reviews WHERE id IN (910003, 910004);
 
 -- Self-check: hasil seed sesuai aturan gerbang.
 DO $$
