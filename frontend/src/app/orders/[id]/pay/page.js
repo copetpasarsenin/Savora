@@ -127,9 +127,17 @@ function PaymentPendingState({ order, onRefresh }) {
         <Clock size={48} aria-hidden="true" />
       </div>
       <h2>Menunggu Pembayaran</h2>
-      <p>Silakan selesaikan pembayaran melalui Xendit untuk melanjutkan.</p>
+      {order.paymentProvider === "dev" ? (
+        // payment_url mode dev menunjuk ke halaman ini sendiri; jangan tampilkan tombol yang loop.
+        <p role="status">
+          <strong>Mode simulasi pembayaran (lokal).</strong> Tidak ada tagihan Xendit; status
+          berubah saat pembayaran disimulasikan.
+        </p>
+      ) : (
+        <p>Silakan selesaikan pembayaran melalui Xendit untuk melanjutkan.</p>
+      )}
 
-      {order.paymentUrl && (
+      {order.paymentUrl && order.paymentProvider !== "dev" && (
         <a
           href={order.paymentUrl}
           target="_blank"

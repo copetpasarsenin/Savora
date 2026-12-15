@@ -201,3 +201,9 @@ test('normalizeUMKMOrder exposes stored subtotal (UMKM revenue) apart from servi
   assert.strictEqual(n.service_fee, 2500);
   assert.strictEqual(n.total, 52500, 'total = yang dibayar pembeli');
 });
+
+test("normalizeOrder: paymentProvider dari payment.provider (dev vs xendit)", () => {
+  assert.strictEqual(normalizeOrder({ id: 1, payment: { provider: "dev", payment_url: "x" } }).paymentProvider, "dev");
+  assert.strictEqual(normalizeOrder({ id: 1, payment: { provider: "xendit" } }).paymentProvider, "xendit");
+  assert.strictEqual(normalizeOrder({ id: 1 }).paymentProvider, "");
+});

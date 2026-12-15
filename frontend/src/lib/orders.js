@@ -82,6 +82,7 @@ export function normalizeOrder(order) {
     status: order.status,
     paymentStatus: order.payment_status,
     paymentUrl: order.payment?.payment_url || order.payment_url || order.invoice_url,
+    paymentProvider: order.payment?.provider || "",
     pickupCode: order.pickup_code,
     pickupDeadline: order.pickup_deadline,
     reservedUntil: order.reserved_until,
