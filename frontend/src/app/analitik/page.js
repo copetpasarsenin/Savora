@@ -9,11 +9,17 @@ import {
 } from "lucide-react";
 import TopHeader from "@/components/organisms/TopHeader";
 import SummaryCard from "@/components/molecules/SummaryCard";
-import ProgressTargetBar from "@/components/molecules/ProgressTargetBar";
 import RecommendationCard from "@/components/molecules/RecommendationCard";
 import Badge from "@/components/atoms/Badge";
 import { fetchWasteLogs, createWasteLog, fetchUmkmInsight, fetchListingMetrics } from "@/lib/analytics";
 import { getUser } from "@/lib/auth";
+import { fetchUMKMOrders } from "@/lib/orders";
+import { fetchUMKMProducts } from "@/lib/products";
+import {
+  jakartaMonthKey, previousMonthKey, monthLabel, inMonth, anyTime, salesTotals, trendPercent,
+  productSales, categoryShare, customerStats, peakOrderHour, wasteLogKg, dailyRevenue, dayLabel,
+  weeklyRescueVsWaste,
+} from "@/lib/umkmStats";
 
 // Sub-tab masing-masing section.
 const ANALITIK_TABS = ["Penjualan", "Produk", "Food Waste", "Customer", "Sustainability", "Visualisasi"];
@@ -25,7 +31,8 @@ export default function AnalitikPage() {
   const [view, setView] = useState("Analitik");
   const [activeTab, setActiveTab] = useState("Penjualan");
   const [insightTab, setInsightTab] = useState("Evaluasi Stok");
-  const [dateFilter, setDateFilter] = useState("Juni 2025");
+  const [now] = useState(() => new Date());
+  const [period, setPeriod] = useState(() => jakartaMonthKey(new Date()));
   const [showDateDropdown, setShowDateDropdown] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
   const [wasteLogs, setWasteLogs] = useState([]);
@@ -34,6 +41,9 @@ export default function AnalitikPage() {
   const [wasteLoading, setWasteLoading] = useState(false);
   const [insightData, setInsightData] = useState(null);
   const [listingMetrics, setListingMetrics] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [loadedAt, setLoadedAt] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -46,6 +56,12 @@ export default function AnalitikPage() {
     });
     fetchListingMetrics(umkmId).then((data) => {
       if (active) setListingMetrics(data);
+    });
+    Promise.all([fetchUMKMOrders().catch(() => []), fetchUMKMProducts(umkmId).catch(() => [])]).then(([o, p]) => {
+      if (!active) return;
+      setOrders(o);
+      setProducts(p);
+      setLoadedAt(new Date());
     });
     return () => {
       active = false;
@@ -76,21 +92,61 @@ export default function AnalitikPage() {
     }).format(number);
   };
 
-  const mockChartData = [
-    { name: '1/6', value: 850 }, { name: '7/6', value: 1200 }, { name: '13/6', value: 1800 },
-    { name: '19/6', value: 1500 }, { name: '25/6', value: 2400 }, { name: '30/6', value: 2900 }
+  // Periode: bulan ini, bulan lalu, atau semua waktu (kalender Asia/Jakarta, dari completed_at).
+  const thisMonth = jakartaMonthKey(now);
+  const periodOptions = [
+    { key: thisMonth, label: monthLabel(thisMonth) },
+    { key: previousMonthKey(thisMonth), label: monthLabel(previousMonthKey(thisMonth)) },
+    { key: "all", label: "Semua Waktu" },
   ];
+  const periodLabel = periodOptions.find((o) => o.key === period)?.label || "Semua Waktu";
+  const inPeriod = period === "all" ? anyTime : inMonth(period);
+  const prevPeriod = period === "all" ? null : inMonth(previousMonthKey(period));
 
-  const wasteData = [
-    { name: 'Mg 1', terjual: 300, donasi: 50, waste: 120 }, { name: 'Mg 2', terjual: 400, donasi: 60, waste: 100 },
-    { name: 'Mg 3', terjual: 500, donasi: 70, waste: 90 }, { name: 'Mg 4', terjual: 550, donasi: 80, waste: 80 },
-    { name: 'Mg 5', terjual: 600, donasi: 90, waste: 70 }, { name: 'Mg 6', terjual: 650, donasi: 100, waste: 60 },
-  ];
+  // Semua angka dari pesanan terverifikasi UMKM login; pendapatan = Σ subtotal.
+  const totals = salesTotals(orders, inPeriod);
+  const prevTotals = prevPeriod ? salesTotals(orders, prevPeriod) : null;
+  const trendOf = (field) => (prevTotals ? trendPercent(totals[field], prevTotals[field]) : null);
+  const avgTicket = totals.orders > 0 ? totals.revenue / totals.orders : null;
+  const prevAvgTicket = prevTotals && prevTotals.orders > 0 ? prevTotals.revenue / prevTotals.orders : 0;
+  const avgTicketTrend = avgTicket != null ? trendPercent(avgTicket, prevAvgTicket) : null;
+  const revenueGrowth = trendOf("revenue");
+  const trendProps = (pct) => (pct == null ? {} : { trend: `${pct > 0 ? "+" : ""}${pct}%`, trendLabel: "vs bulan lalu", trendUp: pct >= 0 });
 
-  const customerData = [
-    { name: 'Repeat Customer', value: 65 },
-    { name: 'Customer Baru', value: 35 },
-  ];
+  const soldInPeriod = productSales(orders, inPeriod);
+  const activeProducts = products.filter((p) => p.status === "Aktif");
+  const inStockCount = activeProducts.filter((p) => p.stock > 0).length;
+  const stockAvailability = activeProducts.length > 0 ? Math.round((inStockCount / activeProducts.length) * 100) : null;
+  const unitsByProduct = new Map(soldInPeriod.map((p) => [p.product_id, p.units]));
+  const slowProducts = activeProducts
+    .map((p) => ({ ...p, units: unitsByProduct.get(p.id) || 0 }))
+    .sort((a, b) => a.units - b.units)
+    .slice(0, 3);
+
+  const rescuedKg = totals.grams / 1000;
+  const wasteKg = wasteLogKg(wasteLogs, inPeriod);
+  const totalKg = rescuedKg + wasteKg;
+  const wastePct = totalKg > 0 ? (wasteKg / totalKg) * 100 : null;
+  const fmtKg = (kg) => `${(Math.round(kg * 100) / 100).toLocaleString("id-ID")} kg`;
+  const fmtPct = (v) => `${(Math.round(v * 100) / 100).toLocaleString("id-ID")}%`;
+
+  const customers = customerStats(orders, inPeriod);
+  const customerData = customers.total > 0
+    ? [{ name: "Repeat Customer", value: customers.repeat }, { name: "Sekali Beli", value: customers.total - customers.repeat }]
+    : [];
+
+  const salesChart = dailyRevenue(orders, 30, now).map((d) => ({ name: dayLabel(d.date), value: d.value }));
+  const hasSalesChart = salesChart.some((d) => d.value > 0);
+  const wasteChart = weeklyRescueVsWaste(orders, wasteLogs, 6, now);
+  const hasWasteChart = wasteChart.some((w) => w.terselamatkan > 0 || w.limbah > 0);
+  const emptyText = { fontSize: '0.875rem', color: '#6B7280' };
+  const naCard = (title, note = "Belum ada data") => (
+    <div className="card">
+      <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>{title}</h3>
+      <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#9CA3AF' }}>—</div>
+      <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>{note}</div>
+    </div>
+  );
 
   const COLORS = ['#10B981', '#FCD34D'];
 
@@ -99,66 +155,73 @@ export default function AnalitikPage() {
       case "Penjualan":
         return (
           <div className="grid-3">
-            <SummaryCard title="Total Penjualan" value={insightData ? formatRupiah(insightData.total_revenue) : "Loading..."} icon={<DollarSign size={20} color="#10B981" />} trend="+12.4%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
-            <SummaryCard title="Total Pendapatan" value={insightData ? formatRupiah(insightData.total_revenue) : "Loading..."} icon={<TrendingUp size={20} color="#10B981" />} trend="+8.2%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
-            <SummaryCard title="Jumlah Pesanan" value={insightData ? insightData.total_units : "Loading..."} icon={<Package size={20} color="#10B981" />} trend="+15.1%" trendLabel="vs bulan lalu" trendUp={true} chartData={mockChartData} />
+            <SummaryCard title="Total Penjualan" value={`${totals.units.toLocaleString('id-ID')} porsi`} icon={<DollarSign size={20} color="#10B981" />} {...trendProps(trendOf("units"))} />
+            <SummaryCard title="Total Pendapatan" value={formatRupiah(totals.revenue)} icon={<TrendingUp size={20} color="#10B981" />} {...trendProps(trendOf("revenue"))} />
+            <SummaryCard title="Jumlah Pesanan" value={totals.orders.toLocaleString('id-ID')} icon={<Package size={20} color="#10B981" />} {...trendProps(trendOf("orders"))} />
             <div className="card">
               <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Rata-rata Nilai Transaksi</h3>
-              <div style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '5px' }}>{insightData ? formatRupiah(insightData.total_revenue / (insightData.total_units || 1)) : "Rp 0"}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', color: '#10B981' }}><ArrowUpRight size={14} /> +2.5% vs bulan lalu</div>
+              <div style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '5px' }}>{avgTicket != null ? formatRupiah(Math.round(avgTicket)) : "—"}</div>
+              {avgTicketTrend != null && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', color: avgTicketTrend >= 0 ? '#10B981' : '#EF4444' }}><ArrowUpRight size={14} /> {avgTicketTrend > 0 ? '+' : ''}{avgTicketTrend}% vs bulan lalu</div>
+              )}
             </div>
             <div className="card">
-              <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Pertumbuhan Penjualan</h3>
-              <div style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '5px' }}>12.4%</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', color: '#10B981' }}>Di atas target (10%)</div>
+              <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Pertumbuhan Pendapatan</h3>
+              <div style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '5px' }}>{revenueGrowth != null ? `${revenueGrowth > 0 ? '+' : ''}${revenueGrowth}%` : "—"}</div>
+              <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+                {period === "all" ? "Pilih periode bulanan untuk melihat pertumbuhan" : revenueGrowth != null ? "Dibanding bulan sebelumnya" : "Belum ada pendapatan bulan sebelumnya sebagai pembanding"}
+              </div>
             </div>
           </div>
         );
 
-      case "Produk": {
-        const effectiveTopProducts = insightData?.top_products || [];
+      case "Produk":
         return (
           <div className="grid-2">
             <div className="card">
               <h3 style={{ marginBottom: '15px' }}>Produk Terlaris</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                {effectiveTopProducts.length > 0 ? effectiveTopProducts.map((product, index) => (
-                  <div key={product.product_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                {soldInPeriod.length > 0 ? soldInPeriod.slice(0, 5).map((product, index) => (
+                  <div key={product.product_id ?? product.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontWeight: 600 }}>{product.name}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{product.units_sold} terjual</div>
+                      <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{product.units} terjual</div>
                     </div>
                     <Badge type="success">Peringkat {index + 1}</Badge>
                   </div>
                 )) : (
-                  <div style={{ fontSize: '0.875rem', color: '#6B7280' }}>Belum ada produk terjual terverifikasi.</div>
+                  <div style={emptyText}>Belum ada produk terjual terverifikasi.</div>
                 )}
               </div>
             </div>
             <div className="card">
               <h3 style={{ marginBottom: '15px' }}>Produk Kurang Laku</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div><div style={{ fontWeight: 600 }}>Kue Tart Spesial</div><div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Hanya 2 terjual bulan ini</div></div>
-                  <Badge type="critical">Perlu Tindakan</Badge>
-                </div>
+                {slowProducts.length > 0 ? slowProducts.map((p) => (
+                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div><div style={{ fontWeight: 600 }}>{p.name}</div><div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{p.units} terjual ({periodLabel})</div></div>
+                    {p.units === 0 && <Badge type="critical">Belum Terjual</Badge>}
+                  </div>
+                )) : (
+                  <div style={emptyText}>Belum ada produk aktif.</div>
+                )}
               </div>
             </div>
             <div className="card">
               <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Produk Aktif</h3>
-              <div style={{ fontSize: '1.75rem', fontWeight: 700 }}>24 Produk</div>
-              <div style={{ fontSize: '0.75rem', color: '#10B981', marginTop: '5px' }}>Semua ready stock</div>
+              <div style={{ fontSize: '1.75rem', fontWeight: 700 }}>{activeProducts.length} Produk</div>
+              <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>{inStockCount} masih ada stok</div>
             </div>
             <div className="card">
               <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Tingkat Ketersediaan Stok</h3>
-              <div style={{ fontSize: '1.75rem', fontWeight: 700 }}>88%</div>
+              <div style={{ fontSize: '1.75rem', fontWeight: 700 }}>{stockAvailability != null ? `${stockAvailability}%` : "—"}</div>
               <div style={{ width: '100%', height: '6px', backgroundColor: '#F3F4F6', borderRadius: '3px', marginTop: '10px' }}>
-                <div style={{ width: '88%', height: '100%', backgroundColor: '#10B981', borderRadius: '3px' }}></div>
+                <div style={{ width: `${stockAvailability ?? 0}%`, height: '100%', backgroundColor: '#10B981', borderRadius: '3px' }}></div>
               </div>
+              <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>Produk aktif yang stoknya {'>'} 0</div>
             </div>
           </div>
         );
-      }
 
       case "Food Waste":
         return (
@@ -166,26 +229,29 @@ export default function AnalitikPage() {
             <div className="grid-3">
               <div className="card">
                 <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Total Makanan Terjual</h3>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#10B981' }}>1.847 porsi</div>
+                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#10B981' }}>{totals.units.toLocaleString('id-ID')} porsi</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>{fmtKg(rescuedKg)} terverifikasi pickup</div>
               </div>
-              <div className="card">
-                <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Total Makanan Didonasikan</h3>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#3B82F6' }}>142 porsi</div>
-              </div>
+              {naCard("Total Makanan Didonasikan", "Belum ada data donasi yang tercatat untuk toko ini")}
               <div className="card">
                 <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Total Makanan Menjadi Limbah</h3>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#EF4444' }}>84 porsi</div>
+                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#EF4444' }}>{fmtKg(wasteKg)}</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>Dari catatan Waste Log</div>
               </div>
-              <div className="card">
-                <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Persentase Food Waste</h3>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#EF4444' }}>4.05%</div>
-                <div style={{ fontSize: '0.75rem', color: '#10B981', marginTop: '5px' }}>Menurun 1.2% dari bulan lalu</div>
-              </div>
-              <div className="card">
-                <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Food Rescue Rate</h3>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#10B981' }}>95.95%</div>
-                <div style={{ fontSize: '0.75rem', color: '#10B981', marginTop: '5px' }}>Tingkat penyelamatan sangat baik</div>
-              </div>
+              {wastePct == null ? naCard("Persentase Food Waste") : (
+                <div className="card">
+                  <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Persentase Food Waste</h3>
+                  <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#EF4444' }}>{fmtPct(wastePct)}</div>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>Limbah ÷ (terselamatkan + limbah), dalam kg</div>
+                </div>
+              )}
+              {wastePct == null ? naCard("Food Rescue Rate") : (
+                <div className="card">
+                  <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '10px' }}>Food Rescue Rate</h3>
+                  <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#10B981' }}>{fmtPct(100 - wastePct)}</div>
+                  <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '5px' }}>Terselamatkan ÷ (terselamatkan + limbah), dalam kg</div>
+                </div>
+              )}
             </div>
 
             <div className="card">
@@ -335,26 +401,30 @@ export default function AnalitikPage() {
         return (
           <div className="grid-2">
             <div className="grid-2">
-              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Jumlah Customer</h3><div style={{ fontSize: '1.5rem', fontWeight: 700 }}>854</div></div>
-              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Customer Baru</h3><div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>298</div></div>
-              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Customer Aktif</h3><div style={{ fontSize: '1.5rem', fontWeight: 700 }}>512</div></div>
-              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Repeat Customer</h3><div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#3B82F6' }}>556</div></div>
+              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Jumlah Customer</h3><div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{customers.total}</div><div style={{ fontSize: '0.7rem', color: '#9CA3AF' }}>Semua waktu</div></div>
+              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Customer Baru</h3><div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>{customers.new}</div><div style={{ fontSize: '0.7rem', color: '#9CA3AF' }}>Pembelian pertama · {periodLabel}</div></div>
+              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Customer Aktif</h3><div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{customers.active}</div><div style={{ fontSize: '0.7rem', color: '#9CA3AF' }}>Membeli · {periodLabel}</div></div>
+              <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Repeat Customer</h3><div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#3B82F6' }}>{customers.repeat}</div><div style={{ fontSize: '0.7rem', color: '#9CA3AF' }}>≥ 2 pesanan, semua waktu</div></div>
               <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Rating Rata-rata</h3><div style={{ fontSize: '1.5rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px' }}>{insightData ? (insightData.review_count > 0 ? insightData.avg_rating.toFixed(1) : '—') : '—'} <Star size={16} color="#F59E0B" fill="#F59E0B" /></div></div>
               <div className="card"><h3 style={{ fontSize: '0.75rem', color: '#6B7280' }}>Jumlah Ulasan</h3><div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{insightData ? insightData.review_count.toLocaleString('id-ID') : '0'}</div></div>
             </div>
             <div className="card">
-              <h3 style={{ marginBottom: '10px' }}>Rasio Customer Baru vs Repeat</h3>
-              <div style={{ height: '200px' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={customerData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                      {customerData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
-                    </Pie>
-                    <Tooltip />
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+              <h3 style={{ marginBottom: '10px' }}>Rasio Repeat Customer vs Sekali Beli</h3>
+              {customerData.length === 0 ? (
+                <div style={{ ...emptyText, textAlign: 'center', padding: '80px 0' }}>Belum ada customer dengan pesanan terverifikasi.</div>
+              ) : (
+                <div style={{ height: '200px' }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={customerData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                        {customerData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
+                      </Pie>
+                      <Tooltip />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </div>
           </div>
         );
@@ -366,20 +436,21 @@ export default function AnalitikPage() {
               <div style={{ width: '60px', height: '60px', backgroundColor: '#ECFDF5', color: '#10B981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Package size={30} /></div>
               <div>
                 <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '5px' }}>Total Makanan Terselamatkan</h3>
-                <div style={{ fontSize: '2rem', fontWeight: 700 }}>1.989 porsi</div>
+                <div style={{ fontSize: '2rem', fontWeight: 700 }}>{totals.units.toLocaleString('id-ID')} porsi</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>{fmtKg(rescuedKg)} terverifikasi · {periodLabel}</div>
               </div>
             </div>
             <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <div style={{ width: '60px', height: '60px', backgroundColor: '#F0FDF4', color: '#10B981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Leaf size={30} /></div>
+              <div style={{ width: '60px', height: '60px', backgroundColor: '#F3F4F6', color: '#9CA3AF', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Leaf size={30} /></div>
               <div>
                 <h3 style={{ fontSize: '0.875rem', color: '#6B7280', marginBottom: '5px' }}>Estimasi Pengurangan Emisi Karbon</h3>
-                <div style={{ fontSize: '2rem', fontWeight: 700 }}>284 kg CO₂</div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, color: '#9CA3AF' }}>—</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Belum ada data: faktor emisi belum ditetapkan</div>
               </div>
             </div>
             <div className="card" style={{ gridColumn: '1 / -1' }}>
               <h3 style={{ marginBottom: '15px' }}>Sustainability Score</h3>
-              <ProgressTargetBar title="Score Keberlanjutan SavePlate" current="A+" target="Max" percentage={95} color="#10B981" statusText="Sangat Baik" />
-              <p style={{ fontSize: '0.875rem', color: '#6B7280', marginTop: '10px' }}>Skor ini dihitung berdasarkan rasio makanan terselamatkan dibandingkan limbah, serta dampaknya terhadap pengurangan jejak karbon.</p>
+              <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: 0 }}>Belum ada data. Rumus skor keberlanjutan belum ditetapkan, jadi skor belum ditampilkan.</p>
             </div>
           </div>
         );
@@ -388,39 +459,46 @@ export default function AnalitikPage() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div className="card">
-              <h3 style={{ marginBottom: '15px' }}>Grafik Penjualan & Pendapatan</h3>
+              <h3 style={{ marginBottom: '15px' }}>Grafik Pendapatan Harian (30 Hari Terakhir)</h3>
               <div style={{ height: '250px' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={mockChartData} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                    <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="value" stroke="#10B981" strokeWidth={3} fillOpacity={1} fill="url(#colorSales)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+                {hasSalesChart ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={salesChart} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
+                          <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
+                        </linearGradient>
+                      </defs>
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                      <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                      <Tooltip formatter={(value) => formatRupiah(value)} />
+                      <Area type="monotone" dataKey="value" stroke="#10B981" strokeWidth={3} fillOpacity={1} fill="url(#colorSales)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div style={{ ...emptyText, textAlign: 'center', paddingTop: '100px' }}>Belum ada penjualan terverifikasi dalam 30 hari terakhir.</div>
+                )}
               </div>
             </div>
 
             <div className="card">
-              <h3 style={{ marginBottom: '15px' }}>Grafik Food Waste, Donasi & Carbon Impact</h3>
+              <h3 style={{ marginBottom: '15px' }}>Grafik Makanan Terselamatkan vs Food Waste (kg, 6 Minggu Terakhir)</h3>
               <div style={{ height: '250px' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={wasteData} margin={{ top: 10, right: 0, left: -25, bottom: 0 }}>
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                    <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                    <Tooltip cursor={{fill: '#F3F4F6'}} />
-                    <Legend />
-                    <Bar dataKey="terjual" name="Terselamatkan (Terjual)" stackId="a" fill="#10B981" radius={[0, 0, 4, 4]} barSize={20} />
-                    <Bar dataKey="donasi" name="Didonasikan" stackId="a" fill="#3B82F6" />
-                    <Bar dataKey="waste" name="Food Waste" stackId="a" fill="#EF4444" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                {hasWasteChart ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={wasteChart} margin={{ top: 10, right: 0, left: -25, bottom: 0 }}>
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                      <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                      <Tooltip cursor={{fill: '#F3F4F6'}} formatter={(value) => `${value} kg`} />
+                      <Legend />
+                      <Bar dataKey="terselamatkan" name="Terselamatkan (Terjual)" fill="#10B981" radius={[4, 4, 0, 0]} barSize={20} />
+                      <Bar dataKey="limbah" name="Food Waste (Waste Log)" fill="#EF4444" radius={[4, 4, 0, 0]} barSize={20} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div style={{ ...emptyText, textAlign: 'center', paddingTop: '100px' }}>Belum ada data terselamatkan maupun Waste Log dalam 6 minggu terakhir.</div>
+                )}
               </div>
             </div>
           </div>
@@ -431,6 +509,25 @@ export default function AnalitikPage() {
     }
   };
 
+  // Insight diturunkan dari Waste Log, produk, dan pesanan nyata (tanpa angka karangan).
+  const wasteByCategory = new Map();
+  const wasteByFood = new Map();
+  for (const l of wasteLogs) {
+    const kg = Number(l.estimated_weight) || 0;
+    wasteByCategory.set(l.category || "Lainnya", (wasteByCategory.get(l.category || "Lainnya") || 0) + kg);
+    wasteByFood.set(l.food_name || "-", (wasteByFood.get(l.food_name || "-") || 0) + kg);
+  }
+  const wasteTotalKg = wasteLogKg(wasteLogs);
+  const topOf = (m) => [...m].sort((a, b) => b[1] - a[1])[0] || null;
+  const topWasteCategory = topOf(wasteByCategory);
+  const topWasteFood = topOf(wasteByFood);
+  const urgentProducts = activeProducts.filter((p) => p.stock > 0 && p.score > 0 && p.score < 30).sort((a, b) => a.score - b.score).slice(0, 3);
+  const topCategory = categoryShare(orders)[0] || null;
+  const peak = peakOrderHour(orders);
+  const allCustomers = customerStats(orders);
+  const repeatShare = allCustomers.total > 0 ? Math.round((allCustomers.repeat / allCustomers.total) * 100) : null;
+  const pad2 = (n) => String(n).padStart(2, "0");
+
   const renderInsightContent = () => {
     switch(insightTab) {
       case "Evaluasi Stok":
@@ -438,12 +535,19 @@ export default function AnalitikPage() {
           <div className="grid-2">
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Evaluasi Stok (Berdasarkan Waste Log)</h3>
-              <RecommendationCard type="warning" icon={<TrendingDown size={20} />} title="Produksi Berlebih pada Akhir Minggu" description="Berdasarkan riwayat Waste Log, Nasi Kotak Ayam Bakar sering menjadi limbah di hari Minggu. Kurangi porsi produksi sebesar 10% di akhir pekan." actionText="Lihat Riwayat Log" onClick={() => setActiveTab("Food Waste")} />
-              <RecommendationCard type="info" icon={<Zap size={20} />} title="Evaluasi Waktu Publish Listing" description="Produk yang dipublish setelah jam 19:00 lebih sering tidak terjual. Coba jadwalkan listing food rescue di jam 17:00." />
+              {topWasteFood ? (
+                <RecommendationCard type="warning" icon={<TrendingDown size={20} />} title={`Limbah terbanyak: ${topWasteFood[0]}`} description={`${fmtKg(topWasteFood[1])} dari total ${fmtKg(wasteTotalKg)} yang tercatat di Waste Log. Evaluasi jumlah produksinya.`} actionText="Lihat Riwayat Log" onClick={() => { setView("Analitik"); setActiveTab("Food Waste"); }} />
+              ) : (
+                <div style={emptyText}>Belum ada catatan Waste Log untuk dievaluasi.</div>
+              )}
             </div>
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Evaluasi Kategori</h3>
-              <RecommendationCard type="critical" icon={<AlertTriangle size={20} />} title="Peringatan Kue Basah" description="Kategori 'Kue & Jajanan' menyumbang 65% total Waste Log Anda. Evaluasi kembali jumlah produksi harian untuk kategori ini." />
+              {topWasteCategory && wasteTotalKg > 0 ? (
+                <RecommendationCard type="critical" icon={<AlertTriangle size={20} />} title={`Kategori ${topWasteCategory[0]}`} description={`Menyumbang ${Math.round((topWasteCategory[1] / wasteTotalKg) * 100)}% berat Waste Log Anda (${fmtKg(topWasteCategory[1])}).`} />
+              ) : (
+                <div style={emptyText}>Belum ada catatan Waste Log untuk dievaluasi.</div>
+              )}
             </div>
           </div>
         );
@@ -453,7 +557,7 @@ export default function AnalitikPage() {
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h3 style={{ margin: 0 }}>Analitik Pelacakan & Konversi</h3>
-              <Badge type="info">30 Hari Terakhir</Badge>
+              <Badge type="info">Semua Waktu</Badge>
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -473,9 +577,9 @@ export default function AnalitikPage() {
                     listingMetrics.map((item) => (
                       <tr key={item.product_id} style={{ borderBottom: '1px solid #E5E7EB' }}>
                         <td style={{ padding: '12px 16px', fontWeight: 500, fontSize: '0.875rem' }}>{item.name}</td>
-                        <td style={{ padding: '12px 16px', fontSize: '0.875rem' }}>{item.views ?? 0}</td>
-                        <td style={{ padding: '12px 16px', fontSize: '0.875rem' }}>{item.ctr != null ? (item.ctr * 100).toFixed(1) : '0.0'}%</td>
-                        <td style={{ padding: '12px 16px', fontSize: '0.875rem', color: '#10B981' }}>{item.conversion_rate != null ? (item.conversion_rate * 100).toFixed(1) : '0.0'}%</td>
+                        <td style={{ padding: '12px 16px', fontSize: '0.875rem', color: '#9CA3AF' }}>—</td>
+                        <td style={{ padding: '12px 16px', fontSize: '0.875rem', color: '#9CA3AF' }}>—</td>
+                        <td style={{ padding: '12px 16px', fontSize: '0.875rem', color: '#9CA3AF' }}>—</td>
                         <td style={{ padding: '12px 16px', fontSize: '0.875rem' }}>{item.units_sold}</td>
                         <td style={{ padding: '12px 16px', fontSize: '0.875rem', color: '#EF4444' }}>{item.stock_left}</td>
                         <td style={{ padding: '12px 16px', fontSize: '0.875rem', fontWeight: 600 }}>{(item.sell_through * 100).toFixed(0)}%</td>
@@ -487,20 +591,15 @@ export default function AnalitikPage() {
                 </tbody>
               </table>
             </div>
+            <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '12px 0 0 0' }}>Views, CTR, dan Conv. Rate belum dilacak sistem, jadi ditampilkan &quot;—&quot;. Terjual & Sell Through dari pesanan terverifikasi.</p>
           </div>
         );
 
       case "Harga":
         return (
-          <div className="grid-2">
           <div className="card">
-            <h3 style={{ marginBottom: '20px' }}>Rekomendasi Dynamic Pricing</h3>
-            <div className="grid-3">
-              <RecommendationCard type="info" icon={<DollarSign size={20} />} title="Diskon 50% untuk Salad Bowl" description="Sisa 4 jam kelayakan. Turunkan harga menjadi Rp 14.000 untuk memicu impulse buying." actionText="Terapkan Diskon" onClick={() => alert("Simulasi SavePlate MVP: Harga produk Salad Bowl berhasil diturunkan menjadi Rp 14.000!")} />
-              <RecommendationCard type="success" icon={<TrendingUp size={20} />} title="Harga Normal Mystery Box" description="Permintaan sangat tinggi. Pertahankan harga Rp 25.000 tanpa perlu tambahan diskon ekstra." />
-              <RecommendationCard type="critical" icon={<DollarSign size={20} />} title="Flash Sale Sore Hari" description="Banyak user aktif jam 16.00-18.00. Aktifkan diskon 30% pada jam tersebut khusus untuk Roti." actionText="Jadwalkan Flash Sale" onClick={() => alert("Simulasi SavePlate MVP: Flash Sale berhasil dijadwalkan!")} />
-            </div>
-          </div>
+            <h3 style={{ marginBottom: '10px' }}>Rekomendasi Dynamic Pricing</h3>
+            <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: 0 }}>Belum ada rekomendasi harga manual. Harga produk dengan harga dinamis aktif sudah turun otomatis sesuai urgensi (bisa diatur per produk di Kelola Produk).</p>
           </div>
         );
 
@@ -509,13 +608,19 @@ export default function AnalitikPage() {
           <div className="grid-2">
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Peringatan Food Waste</h3>
-              <RecommendationCard type="info" icon={<AlertTriangle size={20} />} title="Sandwich Tuna Segera Basi" description="Rescue Score sisa 14%. Sisa 1 jam kelayakan konsumsi. Sangat disarankan untuk segera didonasikan atau turun harga 80%." actionText="Ambil Tindakan Cepat" onClick={() => setActiveTab("Produk")} />
-              <RecommendationCard type="critical" icon={<Clock size={20} />} title="Periksa Suhu Penyimpanan Kue" description="Kue Tart lebih cepat basi minggu ini. Pastikan showcase berada di bawah 4°C." />
+              {urgentProducts.length > 0 ? urgentProducts.map((p) => (
+                <RecommendationCard key={p.id} type="critical" icon={<AlertTriangle size={20} />} title={`${p.name} segera habis masa layaknya`} description={`Rescue Score ${p.score}%, sisa ${p.timer}, stok ${p.stock} porsi.`} />
+              )) : (
+                <div style={emptyText}>Tidak ada produk aktif dengan Rescue Score di bawah 30%.</div>
+              )}
             </div>
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Rekomendasi Kategori</h3>
-              <RecommendationCard type="success" icon={<Package size={20} />} title="Performa Terbaik: Nasi & Lauk" description="Kategori ini mendominasi 65% penyelamatan food waste. Pertahankan kualitas." />
-              <RecommendationCard type="info" icon={<Lightbulb size={20} />} title="Eksperimen Kategori Baru" description="Peminat Makanan Sehat (Vegan) meningkat. Anda mungkin bisa menambah produk salad." />
+              {topCategory ? (
+                <RecommendationCard type="success" icon={<Package size={20} />} title={`Performa Terbaik: ${topCategory.name}`} description={`Kategori ini menyumbang ${topCategory.pct}% porsi terjual terverifikasi (${topCategory.units} porsi).`} />
+              ) : (
+                <div style={emptyText}>Belum ada penjualan terverifikasi.</div>
+              )}
             </div>
           </div>
         );
@@ -534,8 +639,14 @@ export default function AnalitikPage() {
           <div className="grid-2">
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Insight Perilaku & Loyalitas</h3>
-              <RecommendationCard type="info" icon={<Clock size={20} />} title="Jam Pembelian Terbaik: 18.00 - 19.00" description="Sebagian besar pembelian food rescue terjadi pada jam pulang kerja. Pasang notifikasi promo di jam 17.30." />
-              <RecommendationCard type="success" icon={<Users size={20} />} title="Sapa Repeat Customer Anda" description="65% pembeli adalah pelanggan tetap. Tawarkan 'Loyalty Badge' agar mereka makin rajin berbelanja." actionText="Buat Program Loyalitas" onClick={() => alert("Simulasi SavePlate MVP: Fitur Program Loyalitas akan segera hadir!")} />
+              {peak ? (
+                <RecommendationCard type="info" icon={<Clock size={20} />} title={`Jam Pemesanan Terbanyak: ${pad2(peak.hour)}.00 - ${pad2((peak.hour + 1) % 24)}.00`} description={`${peak.count} pesanan terverifikasi dibuat pada jam ini (WIB).`} />
+              ) : (
+                <div style={emptyText}>Belum ada pesanan terverifikasi untuk dianalisis.</div>
+              )}
+              {repeatShare != null && (
+                <RecommendationCard type="success" icon={<Users size={20} />} title="Repeat Customer" description={`${repeatShare}% pembeli (${allCustomers.repeat} dari ${allCustomers.total}) memesan lebih dari sekali.`} />
+              )}
             </div>
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
@@ -586,15 +697,11 @@ export default function AnalitikPage() {
           <div className="grid-sidebar-left">
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Target Bulanan</h3>
-              <ProgressTargetBar title="Target Pengurangan Food Waste" current="73%" target="85%" percentage={85} color="#F59E0B" statusText="On Progress" />
-              <ProgressTargetBar title="SavePlate Rescue Score" current="92" target="95" percentage={96} color="#10B981" statusText="Hampir Tercapai" />
-              <div style={{ marginTop: '20px', padding: '15px', backgroundColor: '#F9FAFB', borderRadius: '8px', fontSize: '0.875rem' }}>
-                Ayo tingkatkan donasi produk H-1 basi untuk langsung mendapatkan lonjakan poin *Rescue Score*!
-              </div>
+              <p style={{ fontSize: '0.875rem', color: '#6B7280', margin: 0 }}>Belum ada target. Fitur pengaturan target bulanan belum tersedia, jadi progres target belum bisa dihitung.</p>
             </div>
             <div className="card">
               <h3 style={{ marginBottom: '20px' }}>Rekomendasi Keberlanjutan (Eco-Insight)</h3>
-              <RecommendationCard type="success" icon={<Leaf size={20} />} title="Strategi Mengurangi Food Waste 15%" description="Gunakan sistem First In First Out (FIFO) dengan ketat di kulkas penyimpanan Anda." />
+              <RecommendationCard type="success" icon={<Leaf size={20} />} title="Strategi Mengurangi Food Waste" description="Gunakan sistem First In First Out (FIFO) dengan ketat di kulkas penyimpanan Anda." />
               <RecommendationCard type="info" icon={<Zap size={20} />} title="Percepat Penyelamatan Surplus Sore Hari" description="Aktifkan diskon dinamis pada produk dengan masa layak di bawah 40% agar stok cepat terserap pelanggan sebelum tutup." actionText="Kelola Produk Surplus" onClick={() => setActiveTab("Produk")} />
             </div>
           </div>
@@ -640,12 +747,12 @@ export default function AnalitikPage() {
           <div style={{ display: 'flex', gap: '10px' }}>
             <div style={{ position: 'relative' }}>
               <button onClick={() => { setShowDateDropdown(!showDateDropdown); setShowExportDropdown(false); }} style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 15px', borderRadius: '20px', border: '1px solid #D1D5DB', background: 'white', cursor: 'pointer', fontSize: '0.875rem' }}>
-                <Calendar size={16} /> {dateFilter}
+                <Calendar size={16} /> {periodLabel}
               </button>
               {showDateDropdown && (
                 <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '5px', background: 'white', border: '1px solid #D1D5DB', borderRadius: '8px', padding: '10px', zIndex: 10, minWidth: '150px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
-                  {["Juni 2025", "Mei 2025", "April 2025", "Tahun 2025", "Semua Waktu"].map(d => (
-                    <div key={d} style={{ padding: '5px', cursor: 'pointer', color: dateFilter === d ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter(d); setShowDateDropdown(false); }}>{d}</div>
+                  {periodOptions.map(o => (
+                    <div key={o.key} style={{ padding: '5px', cursor: 'pointer', color: period === o.key ? '#10B981' : 'inherit' }} onClick={() => { setPeriod(o.key); setShowDateDropdown(false); }}>{o.label}</div>
                   ))}
                 </div>
               )}
@@ -665,7 +772,7 @@ export default function AnalitikPage() {
           </div>
         ) : (
           <div style={{ display: 'flex', gap: '10px' }}>
-            <Badge type="info" customStyle={{ padding: '8px 12px', fontSize: '0.875rem' }}><Lightbulb size={16} style={{marginRight: '5px'}}/> Diperbarui: 5 menit lalu</Badge>
+            <Badge type="info" customStyle={{ padding: '8px 12px', fontSize: '0.875rem' }}><Lightbulb size={16} style={{marginRight: '5px'}}/> {loadedAt ? `Dimuat: ${loadedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'Memuat data...'}</Badge>
           </div>
         )}
       </TopHeader>
@@ -710,7 +817,7 @@ export default function AnalitikPage() {
         </div>
 
         {/* AI Insight Operasional (tampil di atas sub-tab Insight) */}
-        {view === "Insight" && insightData?.ai_insight && (
+        {view === "Insight" && insightData?.ai_insight?.summary && (
           <div className="card" style={{ marginBottom: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
               <div>

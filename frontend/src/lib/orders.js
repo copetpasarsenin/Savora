@@ -56,7 +56,7 @@ export const ORDER_ERROR_MESSAGES = {
 };
 
 /** Code yang berarti produk tidak bisa dipesan lagi (tampilkan jalan kembali). */
-export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'DEADLINE_UNREACHABLE', 'PRODUCT_SAFETY_BLOCKED'];
+export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'DEADLINE_UNREACHABLE', 'PRODUCT_SAFETY_BLOCKED', 'PRODUCT_UNSAFE'];
 
 export function orderErrorMessage(err) {
   return ORDER_ERROR_MESSAGES[err?.code] || err?.message || 'Terjadi kesalahan saat membuat pesanan';
@@ -143,8 +143,8 @@ export function normalizeUMKMOrder(raw) {
   const base = raw || {};
   
   // Format waktu dan tanggal sederhana dari created_at
-  let timeStr = "12:00";
-  let dateStr = "9 Jul 2026";
+  let timeStr = "-";
+  let dateStr = "-";
   if (base.created_at) {
     const d = new Date(base.created_at);
     timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -179,6 +179,10 @@ export function normalizeUMKMOrder(raw) {
   return {
     id: `SVR-${String(base.id || 0).padStart(4, '0')}`,
     original_id: base.id, // simpan ID asli untuk update
+    created_at: base.created_at || null,
+    customer_id: base.customer_id ?? customerObj?.id ?? null,
+    product_id: base.product_id ?? base.product?.id ?? null,
+    category: base.product?.category || null,
     backend_status: base.status, // simpan status backend asli
     payment_status: base.payment_status || "",
     weight_per_portion_snapshot: Number(base.weight_per_portion_snapshot ?? 0),
@@ -187,7 +191,7 @@ export function normalizeUMKMOrder(raw) {
     pickup_deadline: base.pickup_deadline || null,
     pickupLabel,
     customer: customerObj?.name || "Pelanggan Guest",
-    phone: customerObj?.phone || "0812-XXXX-XXXX",
+    phone: customerObj?.phone || "-",
     items: [{ name: productName, qty: base.quantity || 1, price: productPrice }],
     // Pendapatan UMKM = subtotal tersimpan; service_fee 5% milik platform; total = yang dibayar pembeli.
     subtotal: Number(base.subtotal ?? 0),

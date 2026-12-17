@@ -4,41 +4,43 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
-import { TrendingUp, ShoppingBag, Package, FileText, BarChart2, Plus, Users, MessageSquare, ShieldCheck, Star, Award, Leaf, Wind, Sprout } from "lucide-react";
+import { TrendingUp, ShoppingBag, Package, FileText, BarChart2, Plus, Users, MessageSquare, ShieldCheck, Award, Leaf } from "lucide-react";
 
 import TopHeader from "@/components/organisms/TopHeader";
 import SummaryCard from "@/components/molecules/SummaryCard";
 import Badge from "@/components/atoms/Badge";
-import ProgressTargetBar from "@/components/molecules/ProgressTargetBar";
 import { useUmkm } from '@/context/UmkmContext';
 import { useAuthGuard } from '@/lib/useAuthGuard';
 import { getUser } from '@/lib/auth';
 import { apiGet } from '@/lib/api';
 import { umkmLocationComplete } from '@/lib/umkmLocation';
 
-import { fetchUmkmInsight, fetchSalesTrend } from "@/lib/analytics";
+import { fetchUmkmInsight } from "@/lib/analytics";
 import { fetchUMKMProducts } from "@/lib/products";
 import { fetchUMKMOrders } from "@/lib/orders";
+import {
+  dailyRevenue, salesTotals, trendPercent, categoryShare, onDay, inMonth,
+  jakartaDayKey, jakartaMonthKey, previousMonthKey, formatJakartaDate, dayLabel,
+} from "@/lib/umkmStats";
 
 const COLORS = ['#10B981', '#34D399', '#6EE7B7', '#A7F3D0', '#D1D5DB'];
+const ACTIVE_ORDER_STATUSES = ["Menunggu Pembayaran", "Diproses", "Siap Diambil"];
+const LOW_STOCK = 5; // sama dengan kartu "Hampir Habis" di /produk
+const RANGES = [7, 30, 90];
+
+// Badge tren hanya bila persentase dihitung dari data nyata (pembanding > 0).
+const trendProps = (pct, label) => (pct == null ? {} : { trend: `${pct > 0 ? '+' : ''}${pct}%`, trendLabel: label, trendUp: pct >= 0 });
+
+const emptyText = { fontSize: '0.875rem', color: '#6B7280', textAlign: 'center', padding: '30px 10px' };
 
 export default function DashboardPage() {
   const router = useRouter();
   const { umkmData } = useUmkm();
   const { loading: authLoading } = useAuthGuard(['UMKM'], { checkVerification: true });
-  const [data, setData] = useState({
-    sales_today: 0,
-    sales_trend: 0,
-    active_orders: 0,
-    active_orders_trend: 0,
-    active_products: 0,
-    active_products_trend: 0,
-    monthly_revenue: 0,
-    monthly_revenue_trend: 0,
-    food_rescue_score: 94,
-    trust_score: 4.8,
-    rating: 4.9,
-  });
+  const [now] = useState(() => new Date());
+  const [orders, setOrders] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [range, setRange] = useState(7);
   const [redistReport, setRedistReport] = useState(null);
   const [insight, setInsight] = useState(null);
   const [missingLocation, setMissingLocation] = useState(false);
@@ -47,8 +49,8 @@ export default function DashboardPage() {
     async function loadDashboardData() {
       try {
         const umkmId = getUser()?.id || 1;
-        const [insightRes, products, orders, reportRes] = await Promise.all([
-          fetchUmkmInsight(umkmId).catch(() => ({ total_revenue: 0, avg_rating: 0, review_count: 0, ai_insight: null, keyword_safety: null, source: "fallback" })),
+        const [insightRes, productList, orderList, reportRes] = await Promise.all([
+          fetchUmkmInsight(umkmId),
           fetchUMKMProducts(umkmId).catch(() => []),
           fetchUMKMOrders().catch(() => []),
           apiGet('/redistribution/report').catch(() => null),
@@ -60,19 +62,9 @@ export default function DashboardPage() {
           setMissingLocation(Boolean(p) && !umkmLocationComplete(p));
         }).catch(() => {});
 
-        const activeOrders = orders.filter(o => ["Menunggu", "Menunggu Pembayaran", "Diproses", "Siap Diambil"].includes(o.status)).length;
-        const activeProducts = products.filter(p => p.status === "Aktif").length;
-
         setInsight(insightRes);
-        setData(prev => ({
-          ...prev,
-          sales_today: insightRes.total_revenue > 0 ? insightRes.total_revenue / 30 : 0,
-          active_orders: activeOrders,
-          active_products: activeProducts,
-          monthly_revenue: insightRes.total_revenue || 0,
-          trust_score: insightRes.review_count > 0 ? insightRes.avg_rating : 0,
-          rating: insightRes.review_count > 0 ? insightRes.avg_rating : 0,
-        }));
+        setOrders(orderList);
+        setProducts(productList);
 
         if (reportRes?.success && reportRes?.data) {
           setRedistReport(reportRes.data);
@@ -97,34 +89,26 @@ export default function DashboardPage() {
   };
 
   if (authLoading) return null;
-  if (!data) return <div>Loading...</div>;
 
-  const mockChartData = [
-    { name: 'Sen', value: 1500000 },
-    { name: 'Sel', value: 2100000 },
-    { name: 'Rab', value: 1800000 },
-    { name: 'Kam', value: 2500000 },
-    { name: 'Jum', value: 3100000 },
-    { name: 'Sab', value: 3800000 },
-    { name: 'Min', value: 2900000 },
-  ];
-  
-  const mockTrendData1 = [{value: 10}, {value: 12}, {value: 11}, {value: 14}, {value: 15}, {value: 18}];
-  const mockTrendData2 = [{value: 5}, {value: 6}, {value: 8}, {value: 7}, {value: 10}, {value: 12}];
-  const mockTrendData3 = [{value: 40}, {value: 38}, {value: 36}, {value: 37}, {value: 35}, {value: 34}];
-  const mockTrendData4 = [{value: 30}, {value: 32}, {value: 35}, {value: 40}, {value: 45}, {value: 48}];
-
-  const categoryData = [
-    { name: 'Makanan Berat', value: 35 },
-    { name: 'Minuman', value: 25 },
-    { name: 'Snack', value: 20 },
-    { name: 'Kue & Roti', value: 12 },
-    { name: 'Lainnya', value: 8 },
-  ];
+  // Semua angka dari order & produk asli UMKM login (penjualan terverifikasi, pendapatan = Σ subtotal).
+  const today = jakartaDayKey(now);
+  const yesterday = jakartaDayKey(now.getTime() - 86400000);
+  const month = jakartaMonthKey(now);
+  const salesToday = salesTotals(orders, onDay(today)).revenue;
+  const salesYesterday = salesTotals(orders, onDay(yesterday)).revenue;
+  const monthRevenue = salesTotals(orders, inMonth(month)).revenue;
+  const lastMonthRevenue = salesTotals(orders, inMonth(previousMonthKey(month))).revenue;
+  const activeOrders = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status));
+  const activeProducts = products.filter((p) => p.status === "Aktif");
+  const lowStock = activeProducts.filter((p) => p.stock > 0 && p.stock < LOW_STOCK).sort((a, b) => a.stock - b.stock);
+  const spark7 = dailyRevenue(orders, 7, now);
+  const chartData = dailyRevenue(orders, range, now).map((d) => ({ name: dayLabel(d.date, range === 7), value: d.value }));
+  const hasSalesInRange = chartData.some((d) => d.value > 0);
+  const categoryData = categoryShare(orders);
 
   return (
     <>
-      <TopHeader title={`Halo, ${umkmData?.umkm_profiles?.business_name} 👋`} subtitle="Kamis, 9 Juli 2026" />
+      <TopHeader title={`Halo, ${umkmData?.umkm_profiles?.business_name} 👋`} subtitle={formatJakartaDate(now)} />
 
       <div className="content-area">
         {missingLocation && (
@@ -137,38 +121,26 @@ export default function DashboardPage() {
         <div className="grid-4" style={{ marginBottom: '25px' }}>
           <SummaryCard 
             title="Total Penjualan Hari Ini" 
-            value={formatRupiah(data.sales_today)} 
+            value={formatRupiah(salesToday)} 
             icon={<TrendingUp size={20} color="#046C4E" />} 
-            trend={`${data.sales_trend}%`} 
-            trendUp={true} 
-            chartData={mockTrendData1}
+            {...trendProps(trendPercent(salesToday, salesYesterday), "vs kemarin")}
+            chartData={spark7}
           />
           <SummaryCard 
             title="Pesanan Aktif" 
-            value={`${data.active_orders} pesanan`} 
+            value={`${activeOrders.length} pesanan`} 
             icon={<ShoppingBag size={20} color="#1E429F" />} 
-            trend={`+${data.active_orders_trend} dari kemarin`} 
-            trendUp={true}
-            chartData={mockTrendData2}
-            chartColor="#3B82F6"
           />
           <SummaryCard 
             title="Produk Aktif" 
-            value={`${data.active_products} produk`} 
+            value={`${activeProducts.length} produk`} 
             icon={<Package size={20} color="#B43403" />} 
-            trend={`${Math.abs(data.active_products_trend)}% turun`} 
-            trendUp={false} 
-            chartData={mockTrendData3}
-            chartColor="#F59E0B"
           />
           <SummaryCard 
             title="Pendapatan Bulan Ini" 
-            value={formatRupiah(data.monthly_revenue)} 
+            value={formatRupiah(monthRevenue)} 
             icon={<TrendingUp size={20} color="#6366F1" />} 
-            trend={`${data.monthly_revenue_trend}%`} 
-            trendUp={true} 
-            chartData={mockTrendData4}
-            chartColor="#6366F1"
+            {...trendProps(trendPercent(monthRevenue, lastMonthRevenue), "vs bulan lalu")}
           />
         </div>
 
@@ -178,63 +150,75 @@ export default function DashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <div>
                 <h3 style={{ marginBottom: '5px' }}>Grafik Penjualan</h3>
-                <p style={{ color: '#6B7280', fontSize: '0.875rem' }}>Tren pendapatan harian {umkmData?.umkm_profiles?.business_name}</p>
+                <p style={{ color: '#6B7280', fontSize: '0.875rem' }}>Pendapatan harian (pesanan selesai terverifikasi) {umkmData?.umkm_profiles?.business_name}</p>
               </div>
               <div style={{ display: 'flex', gap: '10px' }}>
-                <Badge status="Aktif" customStyle={{ borderRadius: '20px' }}>7 Hari</Badge>
-                <Badge status="Draft" customStyle={{ borderRadius: '20px' }}>30 Hari</Badge>
-                <Badge status="Draft" customStyle={{ borderRadius: '20px' }}>90 Hari</Badge>
+                {RANGES.map((r) => (
+                  <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+                    <Badge status={range === r ? "Aktif" : "Draft"} customStyle={{ borderRadius: '20px' }}>{r} Hari</Badge>
+                  </button>
+                ))}
               </div>
             </div>
             <div style={{ height: '250px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={mockChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 12, fill: '#6B7280'}} />
-                  <Tooltip formatter={(value) => formatRupiah(value)} />
-                  <Area type="monotone" dataKey="value" stroke="#10B981" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" />
-                </AreaChart>
-              </ResponsiveContainer>
+              {hasSalesInRange ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
+                        <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 12, fill: '#6B7280'}} />
+                    <Tooltip formatter={(value) => formatRupiah(value)} />
+                    <Area type="monotone" dataKey="value" stroke="#10B981" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <div style={{ ...emptyText, paddingTop: '100px' }}>Belum ada penjualan terverifikasi dalam {range} hari terakhir.</div>
+              )}
             </div>
           </div>
 
           <div className="card">
             <h3 style={{ marginBottom: '5px' }}>Kategori Terlaris</h3>
-            <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '20px' }}>Distribusi per kategori produk</p>
-            <div style={{ height: '150px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categoryData}
-                    innerRadius={50}
-                    outerRadius={70}
-                    paddingAngle={5}
-                    dataKey="value"
-                  >
-                    {categoryData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <ul style={{ listStyle: 'none', padding: 0, margin: '15px 0 0 0', fontSize: '0.875rem' }}>
-              {categoryData.map((item, index) => (
-                <li key={index} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ display: 'flex', alignItems: 'center' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: COLORS[index], marginRight: '8px' }}></span>
-                    {item.name}
-                  </span>
-                  <span style={{ fontWeight: 600 }}>{item.value}%</span>
-                </li>
-              ))}
-            </ul>
+            <p style={{ color: '#6B7280', fontSize: '0.875rem', marginBottom: '20px' }}>Distribusi porsi terjual per kategori produk</p>
+            {categoryData.length === 0 ? (
+              <div style={emptyText}>Belum ada penjualan terverifikasi.</div>
+            ) : (
+              <>
+                <div style={{ height: '150px' }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={categoryData}
+                        innerRadius={50}
+                        outerRadius={70}
+                        paddingAngle={5}
+                        dataKey="units"
+                      >
+                        {categoryData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(value) => `${value} porsi`} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <ul style={{ listStyle: 'none', padding: 0, margin: '15px 0 0 0', fontSize: '0.875rem' }}>
+                  {categoryData.map((item, index) => (
+                    <li key={item.name} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ display: 'flex', alignItems: 'center' }}>
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: COLORS[index % COLORS.length], marginRight: '8px' }}></span>
+                        {item.name}
+                      </span>
+                      <span style={{ fontWeight: 600 }}>{item.pct}%</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </div>
 
@@ -256,27 +240,18 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#10B981' }}>#SVR-0892</td>
-                  <td>Rina Marlina</td>
-                  <td><Badge status="Menunggu" /></td>
-                  <td>13:45</td>
-                  <td><button className="btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem' }}>Detail</button></td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#10B981' }}>#SVR-0891</td>
-                  <td>Budi Santoso</td>
-                  <td><Badge status="Diproses" /></td>
-                  <td>13:20</td>
-                  <td><button className="btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem' }}>Detail</button></td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 600, color: '#10B981' }}>#SVR-0890</td>
-                  <td>Dewi Rahayu</td>
-                  <td><Badge status="Siap Diambil" /></td>
-                  <td>12:55</td>
-                  <td><button className="btn-secondary" style={{ padding: '4px 8px', fontSize: '0.75rem' }}>Detail</button></td>
-                </tr>
+                {activeOrders.slice(0, 5).map((o) => (
+                  <tr key={o.id}>
+                    <td style={{ fontWeight: 600, color: '#10B981' }}>#{o.id}</td>
+                    <td>{o.customer}</td>
+                    <td><Badge status={o.status} /></td>
+                    <td>{o.pickupLabel?.time || '-'}</td>
+                    <td><button className="btn-secondary" onClick={() => router.push('/pesanan')} style={{ padding: '4px 8px', fontSize: '0.75rem' }}>Detail</button></td>
+                  </tr>
+                ))}
+                {activeOrders.length === 0 && (
+                  <tr><td colSpan={5} style={emptyText}>Tidak ada pesanan aktif.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -288,28 +263,30 @@ export default function DashboardPage() {
             </div>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-              {[
-                { name: 'Nasi Padang Box', stock: 3, timer: '02:15', status: 'critical', price: 'Rp 25.000' },
-                { name: 'Mie Ayam Spesial', stock: 5, timer: '01:30', status: 'warning', price: 'Rp 24.000' },
-                { name: 'Kue Lapis Legit', stock: 8, timer: '03:00', status: 'warning', price: 'Rp 18.000' },
-              ].map((item, idx) => (
-                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '15px', borderBottom: idx !== 2 ? '1px solid #E5E7EB' : 'none' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{ width: '40px', height: '40px', backgroundColor: '#F3F4F6', borderRadius: '8px' }}></div>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{item.name}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Sisa stok: {item.stock} porsi</div>
+              {lowStock.length === 0 && (
+                <div style={emptyText}>Tidak ada produk aktif dengan stok di bawah {LOW_STOCK} porsi.</div>
+              )}
+              {lowStock.slice(0, 3).map((item, idx, shown) => {
+                const critical = item.stock <= 2;
+                return (
+                  <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '15px', borderBottom: idx !== shown.length - 1 ? '1px solid #E5E7EB' : 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ width: '40px', height: '40px', backgroundColor: '#F3F4F6', borderRadius: '8px' }}></div>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{item.name}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Sisa stok: {item.stock} porsi</div>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: '15px' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.875rem', color: critical ? '#EF4444' : '#F59E0B' }}>{item.timer}</div>
+                        <div style={{ fontSize: '0.65rem', color: '#6B7280' }}>Rescue Timer</div>
+                      </div>
+                      <Badge type={critical ? 'critical' : 'warning'}>{critical ? 'Kritis' : 'Hampir Habis'}</Badge>
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: '15px' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.875rem', color: item.status === 'critical' ? '#EF4444' : '#F59E0B' }}>{item.timer}</div>
-                      <div style={{ fontSize: '0.65rem', color: '#6B7280' }}>Rescue Timer</div>
-                    </div>
-                    <Badge type={item.status}>{item.status === 'critical' ? 'Kritis' : 'Hampir Habis'}</Badge>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -424,7 +401,7 @@ export default function DashboardPage() {
         </div>
 
         {/* AI Insight Operasional (Hybrid LLM + Metrik DB Terverifikasi) */}
-        {insight?.ai_insight && (
+        {insight?.ai_insight?.summary && (
           <div className="card" style={{ marginTop: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
               <div>
@@ -460,12 +437,10 @@ export default function DashboardPage() {
             <h3 style={{ marginBottom: '20px' }}>Reputasi Toko</h3>
             <div className="grid-3" style={{ marginBottom: '20px' }}>
               <div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>94</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#6B7280' }}>—</div>
                 <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>Food Rescue Score</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Sangat Baik</div>
-                <div style={{ width: '100%', height: '4px', backgroundColor: '#E5E7EB', borderRadius: '2px', marginTop: '8px' }}>
-                  <div style={{ width: '94%', height: '100%', backgroundColor: '#10B981' }}></div>
-                </div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Belum ada data</div>
+                <div style={{ width: '100%', height: '4px', backgroundColor: '#E5E7EB', borderRadius: '2px', marginTop: '8px' }}></div>
               </div>
               <div>
                 {(() => {
@@ -485,7 +460,7 @@ export default function DashboardPage() {
               </div>
               <div>
                 <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#10B981' }}>
-                  {insight ? (insight.review_count > 0 ? insight.avg_rating.toFixed(1) : '—') : data.rating}
+                  {insight && insight.review_count > 0 ? insight.avg_rating.toFixed(1) : '—'}
                 </div>
                 <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>Rating Pelanggan</div>
                 <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
@@ -497,21 +472,13 @@ export default function DashboardPage() {
               </div>
             </div>
             
-            <div style={{ padding: '15px', backgroundColor: '#F0FDF4', border: '1px solid #10B981', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                <div style={{ width: '40px', height: '40px', backgroundColor: '#10B981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
-                  <Award size={24} />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    Badge UMKM Gold Rescuer <Badge type="warning" customStyle={{ fontSize: '0.65rem', padding: '2px 6px' }}>Gold</Badge>
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: '#4B5563' }}>Excellent Partner - Bergabung sejak Maret 2024</div>
-                </div>
+            <div style={{ padding: '15px', backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '15px' }}>
+              <div style={{ width: '40px', height: '40px', backgroundColor: '#E5E7EB', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6B7280' }}>
+                <Award size={24} />
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontWeight: 700, color: '#10B981' }}>Excellent</div>
-                <div style={{ fontSize: '0.75rem', color: '#4B5563' }}>Partner Status</div>
+              <div>
+                <div style={{ fontWeight: 700 }}>Badge UMKM belum tersedia</div>
+                <div style={{ fontSize: '0.75rem', color: '#4B5563' }}>Program badge & level mitra belum aktif, jadi belum ada badge yang diberikan.</div>
               </div>
             </div>
           </div>
@@ -567,12 +534,7 @@ export default function DashboardPage() {
         {/* Target & Pencapaian */}
         <div className="card" style={{ marginTop: '20px' }}>
           <h3 style={{ marginBottom: '20px' }}>Target Bulan Ini</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '20px' }}>
-            <ProgressTargetBar title="Target Penjualan" current="Rp 48,8jt" target="Rp 60,0jt" percentage={81} color="#10B981" statusText="On Track" />
-            <ProgressTargetBar title="Target Food Rescue" current="1.847 produk" target="2.000 produk" percentage={78} color="#10B981" statusText="Almost Target" />
-            <ProgressTargetBar title="Target Pelanggan Baru" current="87 org" target="120 org" percentage={73} color="#6366F1" />
-            <ProgressTargetBar title="Target Pendapatan Bersih" current="Rp 38,2jt" target="Rp 55,0jt" percentage={69} color="#F59E0B" />
-          </div>
+          <div style={emptyText}>Target bulanan belum diatur. Fitur pengaturan target belum tersedia, jadi progres target belum bisa dihitung.</div>
         </div>
 
       </div>

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http/httptest"
@@ -340,6 +341,106 @@ func TestLegacyRecommendationsExcludeGawat(t *testing.T) {
 		}
 		if path != fmt.Sprintf("/products/recommended?limit=30&product_id=%d", f.pS.ID) && !ids[f.pS.ID] {
 			t.Errorf("%s: produk aman hilang", path)
+		}
+	}
+}
+
+func TestRecommendationsExcludeFTIBlocked(t *testing.T) {
+	f := newSafetyGateFixture(t)
+	add := func(label string) uint {
+		p := *f.pS
+		p.ID, p.FoodTrustStatus, p.Name = 0, label, f.pS.Name+" "+label
+		if err := database.DB.Create(&p).Error; err != nil {
+			t.Fatalf("seed %q: %v", label, err)
+		}
+		cleanupSQL(t, "DELETE FROM products WHERE id = ?", p.ID)
+		return p.ID
+	}
+	blocked := []uint{add("Tidak Disarankan Dijual"), add("Tidak Layak Konsumsi")}
+	layak, noLabel := add("Layak Dijual"), add("")
+
+	app := fiber.New()
+	app.Get("/products/recommended", GetRecommendedProducts)
+	const path = "/products/recommended?city=Bandung&limit=30&k=30"
+	check := func(name string, ids map[uint]bool, wantNoLabel bool) {
+		t.Helper()
+		if ids[blocked[0]] || ids[blocked[1]] {
+			t.Errorf("%s: produk berlabel FTI ikut: %v", name, ids)
+		}
+		if !ids[f.pS.ID] || !ids[layak] || ids[noLabel] != wantNoLabel {
+			t.Errorf("%s: Fresh=%v Layak=%v tanpaLabel=%v", name, ids[f.pS.ID], ids[layak], ids[noLabel])
+		}
+	}
+	get := func(url string) []byte {
+		t.Helper()
+		status, raw := gateRequest(t, app, "GET", url, "")
+		if status != 200 {
+			t.Fatalf("%s: %d %s", url, status, raw)
+		}
+		return raw
+	}
+
+	// Ranker legacy sejak dulu menolak produk tanpa label (InitialFoodScore); tidak diubah.
+	setRanker(t, rankerLegacy, false)
+	check("legacy", productIDsIn(t, get(path), "products"), false)
+	check("similar", productIDsIn(t, get(fmt.Sprintf("%s&product_id=%d", path, f.pO.ID)), "products"), false)
+	setRanker(t, rankerACMFR, false)
+	check("acmfr", productIDsIn(t, get(path), "products"), true)
+
+	setRanker(t, rankerShadow, false)
+	logs := captureACMFRLog(t)
+	check("shadow respons", productIDsIn(t, get(path), "products"), false)
+	if len(*logs) != 1 {
+		t.Fatalf("log shadow: %v", *logs)
+	}
+	var line struct {
+		Top []uint `json:"acmfr_top_k"`
+	}
+	if err := json.Unmarshal([]byte((*logs)[0]), &line); err != nil {
+		t.Fatal(err)
+	}
+	top := map[uint]bool{}
+	for _, id := range line.Top {
+		top[id] = true
+	}
+	check("shadow sisi AC-MFR", top, true)
+
+	for _, id := range blocked {
+		p := *f.pS
+		p.ID = id
+		if _, err := services.CreateOrder(database.DB, f.buyer.ID, orderReq(p, 1, nil), fakePayment{}); !errors.Is(err, services.ErrProductUnsafe) {
+			t.Errorf("checkout produk %d: %v, want ErrProductUnsafe", id, err)
+		}
+	}
+}
+
+func TestMarketplaceDetailFTIBlocked(t *testing.T) {
+	f := newSafetyGateFixture(t)
+	app := fiber.New()
+	app.Get("/products/marketplace/:id", GetMarketplaceProduct)
+	for label, want := range map[string]int{
+		"Tidak Disarankan Dijual": 409, "Tidak Layak Konsumsi": 409,
+		"Fresh": 200, "Layak Dijual": 200, "": 200,
+	} {
+		p := *f.pS
+		p.ID, p.FoodTrustStatus, p.Name = 0, label, f.pS.Name+" detail "+label
+		if err := database.DB.Create(&p).Error; err != nil {
+			t.Fatalf("seed %q: %v", label, err)
+		}
+		cleanupSQL(t, "DELETE FROM products WHERE id = ?", p.ID)
+		status, body := gateRequest(t, app, "GET", fmt.Sprintf("/products/marketplace/%d", p.ID), "")
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("%q: decode %s", label, body)
+		}
+		if status != want {
+			t.Errorf("label %q: %d %v, want %d", label, status, got, want)
+		}
+		if want == 409 && (got["code"] != "PRODUCT_UNSAFE" || got["error"] != services.ErrProductUnsafe.Error()) {
+			t.Errorf("label %q: body %v, want PRODUCT_UNSAFE", label, got)
+		}
+		if want == 200 && got["pricing"] == nil {
+			t.Errorf("label %q: detail tanpa pricing: %v", label, got)
 		}
 	}
 }

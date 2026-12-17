@@ -445,3 +445,46 @@ func TestBuildACMFRInputOnboarding(t *testing.T) {
 		t.Errorf("warm-up tanpa onboarding: w_pref=%v want %v", up.WPref, want)
 	}
 }
+
+func TestFTIBlockedFilter(t *testing.T) {
+	for status, want := range map[string]bool{
+		"Tidak Disarankan Dijual": true, "Tidak Layak Konsumsi": true,
+		"": false, "Fresh": false, "Layak Dijual": false, "Segera Dijual": false,
+		" Tidak Layak Konsumsi": false, // perbandingan persis, sama dengan checkout lama
+	} {
+		if got := IsFTIBlocked(status); got != want {
+			t.Errorf("IsFTIBlocked(%q) = %v", status, got)
+		}
+	}
+
+	ps := []models.Product{{ID: 1, FoodTrustStatus: "Tidak Disarankan Dijual"}, {ID: 2}, {ID: 3, FoodTrustStatus: "Fresh"}, {ID: 4, FoodTrustStatus: "Tidak Layak Konsumsi"}}
+	ids := func(in []models.Product) (out []uint) {
+		for _, p := range in {
+			out = append(out, p.ID)
+		}
+		return
+	}
+	if got := ids(ExcludeFTIBlocked(ps, 0)); !slices.Equal(got, []uint{2, 3}) {
+		t.Errorf("ExcludeFTIBlocked: %v", got)
+	}
+	if got := ids(ExcludeFTIBlocked(ps, 4)); !slices.Equal(got, []uint{2, 3, 4}) {
+		t.Errorf("ExcludeFTIBlocked keepID: %v", got)
+	}
+
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	d := pureData(now)
+	d.Products[0].FoodTrustStatus = "Tidak Disarankan Dijual"
+	d.Products[1].FoodTrustStatus = "Tidak Layak Konsumsi"
+	d.Products[2].FoodTrustStatus = "Fresh" // d.Products[3] tanpa label
+	in, err := buildACMFRInput(d, ACMFRQuery{City: "Bandung"}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range in.Products {
+		got = append(got, p.ProductID)
+	}
+	if !slices.Equal(got, []string{acmfrID(3), acmfrID(4)}) || in.Meta.Excluded[ExcludedFTIBlocked] != 2 {
+		t.Errorf("adapter: %v excluded=%v", got, in.Meta.Excluded)
+	}
+}

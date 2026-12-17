@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   displayedRecommendations,
+  fetchMarketplaceProduct,
   fetchRecommendedProducts,
   filterMarketplaceProducts,
   normalizeMarketplaceProduct,
@@ -453,4 +454,18 @@ test("acmfrEmptyMessage memilih pesan dari block_codes (Table II EMPTY_ELIGIBLE_
   const g = acmfrEmptyMessage({ GAWAT: 3, LOW_QUALITY_BLOCKED: 1 }, "Bandung");
   assert.match(g.title, /tersedia di Bandung/);
   assert.doesNotMatch(g.title + g.hint, /GAWAT|keamanan/i);
+});
+
+import { ORDER_ERROR_MESSAGES, ORDER_UNAVAILABLE_CODES } from "../src/lib/orders.js";
+
+test("fetchMarketplaceProduct: 409 PRODUCT_UNSAFE (label FTI) -> tidak tersedia dengan pesan keamanan pangan", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: "PRODUCT_UNSAFE", error: "produk tidak memenuhi standar keamanan pangan" }), { status: 409, headers: { "content-type": "application/json" } });
+  try {
+    assert.deepEqual(await fetchMarketplaceProduct(4), { product: undefined, source: "api", unavailableCode: "PRODUCT_UNSAFE" });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.match(ORDER_ERROR_MESSAGES.PRODUCT_UNSAFE, /keamanan pangan/);
+  assert.ok(ORDER_UNAVAILABLE_CODES.includes("PRODUCT_UNSAFE"));
 });

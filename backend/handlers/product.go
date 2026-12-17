@@ -364,8 +364,9 @@ func marketplaceItem(p models.Product, names, safety map[uint]string, priors acm
 
 // GetMarketplaceProduct - GET /api/products/marketplace/:id (detail untuk pembeli).
 // Aturan tayang sama dengan list: Aktif + batas ambil belum lewat -> selain itu 404 PRODUCT_NOT_FOUND;
+// label FTI terblokir (IsFTIBlocked, sama dengan checkout) -> 409 PRODUCT_UNSAFE;
 // penjual GAWAT -> 409 PRODUCT_SAFETY_BLOCKED; sisa waktu < t_buf -> 409 DEADLINE_UNREACHABLE
-// (halaman detail menampilkan "tidak tersedia", bukan 500).
+// (halaman detail menampilkan "tidak tersedia", bukan 500). Grid (GetActiveMarketplaceProducts) tidak menyaring FTI.
 func GetMarketplaceProduct(c *fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
 	if err != nil || id == 0 {
@@ -380,6 +381,9 @@ func GetMarketplaceProduct(c *fiber.Ctx) error {
 	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	if services.IsFTIBlocked(p.FoodTrustStatus) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrProductUnsafe.Error(), "code": "PRODUCT_UNSAFE"})
 	}
 	gawat, err := services.SellerIsGawat(db, p.UmkmID, now)
 	if err != nil {

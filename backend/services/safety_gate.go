@@ -108,3 +108,20 @@ func ExcludeGawatProducts(products []models.Product, gawat map[uint]bool, keepID
 	}
 	return out
 }
+
+// IsFTIBlocked: label Food Trust Index yang tidak boleh dipesan (checkout) maupun direkomendasikan.
+func IsFTIBlocked(status string) bool {
+	return status == "Tidak Disarankan Dijual" || status == "Tidak Layak Konsumsi"
+}
+
+// ExcludeFTIBlocked membuang produk berlabel FTI terblokir. keepID sama dengan ExcludeGawatProducts.
+func ExcludeFTIBlocked(products []models.Product, keepID uint) []models.Product {
+	out := make([]models.Product, 0, len(products))
+	for _, p := range products {
+		if IsFTIBlocked(p.FoodTrustStatus) && (keepID == 0 || p.ID != keepID) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}

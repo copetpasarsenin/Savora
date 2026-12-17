@@ -6,6 +6,7 @@ import { Search, Filter, Calendar, MapPin, Phone, MessageSquare, AlertTriangle, 
 import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
 import { fetchUMKMOrders, updateOrderStatus, validatePickupCode } from "@/lib/orders";
+import { jakartaDayKey, lastNDays } from "@/lib/umkmStats";
 
 export default function PesananPage() {
   const { loading: authLoading } = useAuthGuard(['UMKM'], { checkVerification: true });
@@ -41,7 +42,8 @@ export default function PesananPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
-  const [dateFilter, setDateFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("Semua Waktu");
+  const [now] = useState(() => new Date());
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const [showDateDropdown, setShowDateDropdown] = useState(false);
 
@@ -131,6 +133,10 @@ export default function PesananPage() {
     'Dibatalkan': orders.filter(o => ['Dibatalkan', 'No-Show', 'Kedaluwarsa'].includes(mapOrderStatus(o))).length,
   };
 
+  // Filter tanggal dari created_at pesanan, kalender Asia/Jakarta.
+  const today = jakartaDayKey(now);
+  const last7 = lastNDays(7, now);
+
   const filteredOrders = orders.filter(o => {
     const mappedStatus = mapOrderStatus(o);
     let matchesTab = true;
@@ -141,7 +147,11 @@ export default function PesananPage() {
 
     const matchesSearch = o.id.toLowerCase().includes(searchQuery.toLowerCase()) || o.customer.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesFilter = filterStatus ? o.status === filterStatus : true;
-    const matchesDate = dateFilter === "Hari Ini" ? o.date === "9 Jul 2026" : true;
+    const day = o.created_at ? jakartaDayKey(o.created_at) : null;
+    const matchesDate = dateFilter === "Hari Ini" ? day === today
+      : dateFilter === "7 Hari Terakhir" ? last7.includes(day)
+      : dateFilter === "Bulan Ini" ? day?.slice(0, 7) === today.slice(0, 7)
+      : true;
 
     return matchesTab && matchesSearch && matchesFilter && matchesDate;
   });
@@ -176,7 +186,7 @@ export default function PesananPage() {
             {showDateDropdown && (
               <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '5px', background: 'white', border: '1px solid #D1D5DB', borderRadius: '8px', padding: '10px', zIndex: 10, minWidth: '150px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
                 <div style={{ padding: '5px', cursor: 'pointer', color: dateFilter === 'Hari Ini' ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter("Hari Ini"); setShowDateDropdown(false); }}>Hari Ini</div>
-                <div style={{ padding: '5px', cursor: 'pointer', color: dateFilter === 'Minggu Ini' ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter("Minggu Ini"); setShowDateDropdown(false); }}>Minggu Ini</div>
+                <div style={{ padding: '5px', cursor: 'pointer', color: dateFilter === '7 Hari Terakhir' ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter("7 Hari Terakhir"); setShowDateDropdown(false); }}>7 Hari Terakhir</div>
                 <div style={{ padding: '5px', cursor: 'pointer', color: dateFilter === 'Bulan Ini' ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter("Bulan Ini"); setShowDateDropdown(false); }}>Bulan Ini</div>
                 <div style={{ padding: '5px', cursor: 'pointer', color: dateFilter === 'Semua Waktu' ? '#10B981' : 'inherit' }} onClick={() => { setDateFilter("Semua Waktu"); setShowDateDropdown(false); }}>Semua Waktu</div>
               </div>

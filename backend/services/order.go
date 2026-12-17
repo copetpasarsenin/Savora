@@ -159,7 +159,7 @@ func CreateOrder(db *gorm.DB, customerID uint, req CreateOrderRequest, paymentSe
 		}
 
 		// Validasi food trust status (guardrail 13.3)
-		if product.FoodTrustStatus == "Tidak Disarankan Dijual" || product.FoodTrustStatus == "Tidak Layak Konsumsi" {
+		if IsFTIBlocked(product.FoodTrustStatus) {
 			return ErrProductUnsafe
 		}
 

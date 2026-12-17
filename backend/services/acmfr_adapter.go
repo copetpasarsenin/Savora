@@ -27,6 +27,7 @@ const (
 	ExcludedNoDeadline     = "NO_DEADLINE"     // tanpa pickup_deadline maupun expires_at
 	ExcludedCategoryFilter = "CATEGORY_FILTER" // pre-filter kategori K6
 	ExcludedQueryFilter    = "QUERY_FILTER"    // pre-filter q K6
+	ExcludedFTIBlocked     = "FTI_BLOCKED"     // label Food Trust Index, sama dengan checkout
 )
 
 // acmfrClusters: urutan tetap = CLUSTERS di experiments/src/config.py (indeks one-hot x_i).
@@ -108,25 +109,26 @@ func loadFoodInterests(db *gorm.DB, customerID uint) ([]string, error) {
 // ---- baris mentah DB ----
 
 type acmfrProductRow struct {
-	ID             uint
-	UmkmID         uint
-	Name           string
-	Description    string
-	Category       string
-	Status         string
-	Stock          int
-	InitialStock   int
-	PickupDeadline *time.Time
-	ExpiresAt      *time.Time
-	RescuePrice    float64 // = P_orig (bukan original_price, lihat acmfrPricing)
-	MinPrice       float64
-	DynamicPricing bool     `gorm:"column:dynamic_pricing_enabled"`
-	Tags           []string `gorm:"serializer:json"`
-	ProfileStatus  string   // '' = tanpa profil UMKM
-	UserStatus     string
-	City           string
-	Latitude       *float64
-	Longitude      *float64
+	ID              uint
+	UmkmID          uint
+	Name            string
+	Description     string
+	Category        string
+	Status          string
+	FoodTrustStatus string
+	Stock           int
+	InitialStock    int
+	PickupDeadline  *time.Time
+	ExpiresAt       *time.Time
+	RescuePrice     float64 // = P_orig (bukan original_price, lihat acmfrPricing)
+	MinPrice        float64
+	DynamicPricing  bool     `gorm:"column:dynamic_pricing_enabled"`
+	Tags            []string `gorm:"serializer:json"`
+	ProfileStatus   string   // '' = tanpa profil UMKM
+	UserStatus      string
+	City            string
+	Latitude        *float64
+	Longitude       *float64
 }
 
 type acmfrRating struct {
@@ -159,7 +161,7 @@ func loadACMFRData(db *gorm.DB, safetySince time.Time) (acmfrData, error) {
 	// shortcut: seluruh tabel products dibaca tiap query (status non-Aktif ikut, jadi is_active=0);
 	// batasi ke status Aktif bila katalog sudah ribuan baris.
 	if err := db.Raw(`
-		SELECT p.id, p.umkm_id, p.name, p.description, p.category, p.status, p.stock, p.initial_stock,
+		SELECT p.id, p.umkm_id, p.name, p.description, p.category, p.status, p.food_trust_status, p.stock, p.initial_stock,
 		       p.pickup_deadline, p.expires_at, p.rescue_price, p.min_price, p.dynamic_pricing_enabled, p.tags,
 		       COALESCE(up.verification_status, '') AS profile_status,
 		       COALESCE(u.status, '') AS user_status,
@@ -443,6 +445,10 @@ func buildACMFRInput(d acmfrData, q ACMFRQuery, hist []PurchaseEvent, now time.T
 		}
 		if !containsAllTokens(strings.ToLower(r.Name+" "+r.Category+" "+r.Description), qTokens) {
 			in.Meta.Excluded[ExcludedQueryFilter]++
+			continue
+		}
+		if IsFTIBlocked(r.FoodTrustStatus) {
+			in.Meta.Excluded[ExcludedFTIBlocked]++
 			continue
 		}
 		p, fixed, ok := acmfrProduct(r, d.ProductRating[r.ID], now)

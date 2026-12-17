@@ -420,8 +420,9 @@ export async function fetchRecommendedProducts({
 
 /**
  * Detail produk untuk pembeli: GET /api/products/marketplace/:id.
- * 404 -> { product: undefined, source: "api" }; 409 PRODUCT_SAFETY_BLOCKED (veto GAWAT) / DEADLINE_UNREACHABLE ->
- * { product: undefined, source: "api", unavailableCode }; gagal jaringan/5xx -> source "error".
+ * 404 -> { product: undefined, source: "api" }; 409 PRODUCT_UNSAFE (label FTI terblokir) / PRODUCT_SAFETY_BLOCKED
+ * (veto GAWAT) / DEADLINE_UNREACHABLE -> { product: undefined, source: "api", unavailableCode };
+ * gagal jaringan/5xx -> source "error".
  */
 export async function fetchMarketplaceProduct(id) {
   try {
@@ -434,7 +435,7 @@ export async function fetchMarketplaceProduct(id) {
       return { product: normalizeMarketplaceProduct(data), source: "api" };
     }
     if (response.status === 404) return { product: undefined, source: "api" };
-    if (response.status === 409 && (data?.code === "PRODUCT_SAFETY_BLOCKED" || data?.code === "DEADLINE_UNREACHABLE")) {
+    if (response.status === 409 && ["PRODUCT_UNSAFE", "PRODUCT_SAFETY_BLOCKED", "DEADLINE_UNREACHABLE"].includes(data?.code)) {
       return { product: undefined, source: "api", unavailableCode: data.code };
     }
     throw new Error("Detail produk tidak tersedia");
