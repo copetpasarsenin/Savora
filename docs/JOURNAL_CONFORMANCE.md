@@ -257,9 +257,9 @@ Urutan disarankan: WP-1 → WP-2 → WP-3 → WP-4 → sisanya. Setiap WP berdir
 
 ---
 
-## 8. Konflik jurnal vs `docs/CLAUDE.md` / PRD (perlu keputusan tim)
+## 8. Konflik jurnal vs `CLAUDE.md` / PRD (perlu keputusan tim)
 
-`docs/CLAUDE.md` §10 meminta konflik PRD vs kode ditandai sebagai pertanyaan. Dengan aturan baru "jurnal = spesifikasi", konflik berikut perlu diputuskan dan PRD/CLAUDE.md diperbarui:
+`CLAUDE.md` §10 meminta konflik PRD vs kode ditandai sebagai pertanyaan. Dengan aturan baru "jurnal = spesifikasi", konflik berikut perlu diputuskan dan PRD/CLAUDE.md diperbarui:
 
 | Aturan PRD / CLAUDE.md | Jurnal | Kode sekarang |
 |---|---|---|
