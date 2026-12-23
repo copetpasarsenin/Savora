@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
@@ -200,6 +201,8 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	var warnedOrder *models.Order // terisi kalau WARN_UMKM punya penerima
+
 	// Handle aksi penanganan sesuai PRD Section 14.8
 	switch req.Action {
 	case "WARN_UMKM":
@@ -216,6 +219,7 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 			if err := database.DB.Preload("Product").First(&order, *ticket.OrderID).Error; err == nil {
 				// Catat ke audit_logs dengan target UMKM
 				createAuditLog(claims.UserID, "WARN_UMKM", "UMKM", order.Product.UmkmID, req.AdminNote)
+				warnedOrder = &order
 			}
 		}
 		// Update ticket status ke RESOLVED
@@ -291,6 +295,13 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal memperbarui ticket"},
 		})
+	}
+
+	// Dikirim setelah ticket tersimpan, supaya Admin yang mengulang karena gagal simpan tidak mengirim dua kali.
+	if warnedOrder != nil {
+		notifyUser(warnedOrder.Product.UmkmID, models.RoleUmkm, "Peringatan dari Admin",
+			fmt.Sprintf("Admin memberi peringatan terkait laporan pada pesanan #%d (%s). Catatan: %s",
+				warnedOrder.ID, warnedOrder.Product.Name, req.AdminNote))
 	}
 
 	return c.JSON(APIResponse{

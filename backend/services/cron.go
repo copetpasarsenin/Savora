@@ -52,15 +52,8 @@ func processExpiredProducts() {
 			}
 
 			// Create Notification for UMKM
-			notification := models.Notification{
-				UserRole: "umkm",
-				UserID:   product.UmkmID,
-				Title:    "Produk Menjadi Limbah",
-				Message:  "Produk \"" + product.Name + "\" telah melewati batas waktu konsumsi dan tercatat sebagai limbah makanan.",
-				IsRead:   false,
-			}
-
-			if err := db.Create(&notification).Error; err != nil {
+			message := "Produk \"" + product.Name + "\" telah melewati batas waktu konsumsi dan tercatat sebagai limbah makanan."
+			if err := CreateNotification(product.UmkmID, models.RoleUmkm, "Produk Menjadi Limbah", message); err != nil {
 				log.Printf("❌ Error creating notification for UMKM %d: %v", product.UmkmID, err)
 			} else {
 				log.Printf("✅ Created notification for UMKM %d about product %s", product.UmkmID, product.Name)

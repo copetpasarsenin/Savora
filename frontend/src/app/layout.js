@@ -27,7 +27,7 @@ export default function RootLayout({ children }) {
       <body>
         <CartProvider>
           <UmkmProvider>
-            <NotificationProvider userId={1} userRole="umkm">
+            <NotificationProvider>
               <LayoutWrapper>
                 {children}
               </LayoutWrapper>

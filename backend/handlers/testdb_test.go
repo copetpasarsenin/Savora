@@ -61,13 +61,14 @@ func cleanupSQL(t testing.TB, query string, args ...interface{}) {
 	})
 }
 
-// cleanupUser menghapus user beserta audit_logs yang menunjuknya (FK actor_id, atau target USER).
+// cleanupUser menghapus user beserta notifikasinya dan audit_logs yang menunjuknya (FK actor_id, atau target USER).
 // Panggil tepat setelah user dibuat, sebelum baris turunan lain.
 func cleanupUser(t testing.TB, id uint) {
 	t.Helper()
 	cleanupSQL(t, "DELETE FROM users WHERE id = ?", id)
 	// didaftarkan belakangan → jalan lebih dulu
 	cleanupSQL(t, "DELETE FROM audit_logs WHERE actor_id = ? OR (target_type = 'USER' AND target_id = ?)", id, id)
+	cleanupSQL(t, "DELETE FROM notifications WHERE user_id = ?", id)
 }
 
 func TestLocalTestDSN(t *testing.T) {

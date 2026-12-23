@@ -499,13 +499,8 @@ func CreateProduct(c *fiber.Ctx) error {
 		}
 		services.GetDB().Create(&wasteLog)
 
-		notification := models.Notification{
-			UserID:   product.UmkmID,
-			UserRole: "umkm",
-			Title:    "Produk Ditolak Sistem",
-			Message:  "Produk " + product.Name + " terdeteksi Tidak Layak Konsumsi dan otomatis dialihkan ke Waste Log.",
-		}
-		services.GetDB().Create(&notification)
+		notifyUser(product.UmkmID, models.RoleUmkm, "Produk Ditolak Sistem",
+			"Produk "+product.Name+" terdeteksi Tidak Layak Konsumsi dan otomatis dialihkan ke Waste Log.")
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(product)
@@ -647,13 +642,8 @@ func UpdateProduct(c *fiber.Ctx) error {
 		}
 		services.GetDB().Create(&wasteLog)
 
-		notification := models.Notification{
-			UserID:   product.UmkmID,
-			UserRole: "umkm",
-			Title:    "Produk Menjadi Limbah",
-			Message:  "Produk " + product.Name + " telah diubah menjadi Tidak Layak Konsumsi dan masuk ke Waste Log.",
-		}
-		services.GetDB().Create(&notification)
+		notifyUser(product.UmkmID, models.RoleUmkm, "Produk Menjadi Limbah",
+			"Produk "+product.Name+" telah diubah menjadi Tidak Layak Konsumsi dan masuk ke Waste Log.")
 	}
 
 	return c.JSON(product)

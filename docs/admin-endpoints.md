@@ -297,7 +297,7 @@ Authorization: Bearer <token>
 ```
 
 **Valid Action Values:**
-- `warning` - Beri peringatan (status tidak berubah, hanya audit log)
+- `warning` - Beri peringatan (status tidak berubah; dicatat di audit log dan dikirim sebagai notifikasi in-app beserta catatannya)
 - `suspend` - Suspend akun (status → SUSPENDED)
 - `approve` - Aktifkan kembali akun suspended (status → ACTIVE)
 - `reject` - Tolak pendaftaran (status → PENDING)

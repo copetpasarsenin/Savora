@@ -122,6 +122,11 @@ echo "▶ Migrasi allergens_up.sql"
 docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
   psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/allergens_up.sql"
 
+# Migrasi notifications tiap start (idempoten): kolom lama umkm_id NOT NULL menolak semua notifikasi.
+echo "▶ Migrasi notifications_umkm_id_nullable_up.sql"
+docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
+  psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/notifications_umkm_id_nullable_up.sql"
+
 # 5. Seed opsional
 if [ "$seed" = 1 ]; then
   echo "▶ Memasang data demo AC-MFR…"

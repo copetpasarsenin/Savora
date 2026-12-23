@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"time"
 
@@ -174,6 +175,7 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 		action = "VERIFY_UMKM_REJECTED"
 	}
 	createAuditLog(claims.UserID, action, "UMKM", uint(umkmID), req.Note)
+	notifyUMKMVerification(umkmProfile, req.Status, req.Note)
 
 	return c.JSON(APIResponse{
 		Success: true,
@@ -183,6 +185,23 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 		},
 		Error: nil,
 	})
+}
+
+// notifyUMKMVerification memberi tahu pemilik profil (UserID, bukan id profil) hasil verifikasi beserta catatannya.
+func notifyUMKMVerification(profile models.UMKMProfile, status, note string) {
+	if status == models.VerificationApproved {
+		notifyUser(profile.UserID, models.RoleUmkm, "Pendaftaran UMKM Disetujui",
+			fmt.Sprintf("Pendaftaran %q disetujui Admin. Catatan: %s", profile.NamaBisnis, note))
+		return
+	}
+	// Penolakan tidak mengubah role, jadi penerimanya bisa CUSTOMER (pendaftar) atau UMKM (verifikasi dicabut).
+	var owner models.User
+	if err := database.DB.Select("role").First(&owner, profile.UserID).Error; err != nil {
+		log.Printf("❌ Notifikasi penolakan UMKM: akun user %d tidak terbaca: %v", profile.UserID, err)
+		return
+	}
+	notifyUser(profile.UserID, owner.Role, "Pendaftaran UMKM Ditolak",
+		fmt.Sprintf("Pendaftaran %q ditolak Admin. Catatan: %s", profile.NamaBisnis, note))
 }
 
 // GetUsersHandler - GET /api/admin/users
@@ -323,7 +342,7 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 		auditAction = "REJECT_USER"
 		message = "User berhasil ditolak"
 	case "warning":
-		// Warning tidak mengubah status, hanya mencatat di audit log
+		// Warning tidak mengubah status, hanya dicatat di audit log dan dikirim sebagai notifikasi
 		auditAction = "WARNING_USER"
 		message = "Warning berhasil diberikan kepada user"
 	case "suspend":
@@ -345,6 +364,10 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 
 	// Create audit log
 	createAuditLog(claims.UserID, auditAction, "USER", uint(userID), req.Note)
+	if req.Action == "warning" {
+		notifyUser(user.ID, user.Role, "Peringatan dari Admin",
+			"Akun Anda mendapat peringatan dari Admin. Catatan: "+req.Note)
+	}
 
 	return c.JSON(APIResponse{
 		Success: true,
@@ -908,6 +931,16 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 
 	// Create audit log
 	createAuditLog(claims.UserID, action, "PRODUCT", uint(productID), req.Note)
+
+	// product.UmkmID = users.id pemilik listing
+	switch normalizedStatus {
+	case "Warning":
+		notifyUser(product.UmkmID, models.RoleUmkm, "Peringatan untuk Listing",
+			fmt.Sprintf("Listing %q mendapat peringatan dari Admin. Catatan: %s", product.Name, req.Note))
+	case models.ProductStatusSuspended:
+		notifyUser(product.UmkmID, models.RoleUmkm, "Listing Ditangguhkan",
+			fmt.Sprintf("Listing %q ditangguhkan Admin. Catatan: %s", product.Name, req.Note))
+	}
 
 	return c.JSON(APIResponse{
 		Success: true,

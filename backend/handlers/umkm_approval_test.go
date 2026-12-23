@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,9 +20,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// approvalUserSeq membuat email uji tetap unik walau UnixNano kembar (resolusi jam Windows kasar).
+var approvalUserSeq atomic.Uint64
+
 func createApprovalUser(t *testing.T, role, status string) models.User {
 	t.Helper()
-	u := models.User{Name: "Uji Approval", Email: fmt.Sprintf("approval_%d@test.com", time.Now().UnixNano()),
+	u := models.User{Name: "Uji Approval", Email: fmt.Sprintf("approval_%d_%d@test.com", time.Now().UnixNano(), approvalUserSeq.Add(1)),
 		Password: "x", Role: role, Status: status}
 	if err := database.DB.Create(&u).Error; err != nil {
 		t.Fatal(err)

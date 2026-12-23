@@ -2,7 +2,7 @@
 // Role ikut tersimpan di token, jadi perubahan role di database (mis. pendaftaran UMKM disetujui)
 // baru terasa di browser sesudah token diganti. Backend mengirim token baru hanya saat role berubah.
 
-import { getToken, getUser, setToken, setUser } from './auth.js';
+import { USER_CHANGED_EVENT, getToken, getUser, setToken, setUser } from './auth.js';
 import { apiFetch } from './api.js';
 
 const AUTO_REFRESH_MS = 60_000;
@@ -79,4 +79,29 @@ export function umkmApplicationView(data) {
     return data.user?.status === 'SUSPENDED' ? 'suspended' : 'approved';
   }
   return 'form';
+}
+
+/**
+ * Id akun yang sedang login, atau null untuk tamu.
+ * @returns {number|null}
+ */
+export function getSessionUserId() {
+  return getToken() ? getUser()?.id ?? null : null;
+}
+
+/**
+ * Panggil callback setiap sesi berubah: login, logout, atau 401 di tab ini, dan perubahan dari tab lain.
+ * @param {() => void} callback
+ * @returns {() => void} berhenti mengikuti
+ */
+export function subscribeSession(callback) {
+  const onStorage = (e) => {
+    if (e.key === null || e.key === 'saveplate_user') callback();
+  };
+  window.addEventListener(USER_CHANGED_EVENT, callback);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(USER_CHANGED_EVENT, callback);
+    window.removeEventListener('storage', onStorage);
+  };
 }

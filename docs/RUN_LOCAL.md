@@ -66,6 +66,10 @@ Setiap start, `run-local.sh` juga menjalankan `f7_dynamic_pricing_up.sql` (idemp
 `products.dynamic_pricing_enabled` dan snapshot harga di `orders`. Harga dinamis aktif secara default; matikan
 dengan `DYNAMIC_PRICING=off scripts/dev/run-local.sh` (variabel ini diteruskan ke backend).
 
+Migrasi lain yang ikut dijalankan tiap start: `donation_columns_up.sql`, `allergens_up.sql`, dan
+`notifications_umkm_id_nullable_up.sql`. Yang terakhir melepas `NOT NULL` pada kolom lama `notifications.umkm_id`;
+tanpa itu setiap notifikasi in-app ditolak database.
+
 Karena override diizinkan, satu request bisa memaksa ranker dengan `?ranker=legacy` atau `?ranker=acmfr`.
 Contoh:
 
@@ -165,6 +169,10 @@ docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f 
 
 ```bash
 docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/allergens_up.sql
+```
+
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/notifications_umkm_id_nullable_up.sql
 ```
 
 Cek hasilnya (harus mencetak `initial_stock`):
