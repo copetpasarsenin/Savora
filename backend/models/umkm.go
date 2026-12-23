@@ -10,7 +10,7 @@ type UMKMProfile struct {
 	ID                   uint       `gorm:"primaryKey" json:"id"`
 	UserID               uint       `gorm:"not null;uniqueIndex" json:"user_id"`
 	NamaBisnis           string     `gorm:"size:255;not null" json:"nama_bisnis"`
-	JenisBisnis          string     `gorm:"size:100;not null" json:"jenis_bisnis"` // restoran, cafe, bakery, hotel, katering, lainnya
+	JenisBisnis          string     `gorm:"size:100;not null" json:"jenis_bisnis"` // salah satu ValidJenisBisnis
 	AlamatOperasional    string     `gorm:"type:text;not null" json:"alamat_operasional"`
 	KontakTelepon        string     `gorm:"size:20;not null" json:"kontak_telepon"`
 	EstimasiVolumeSampah string     `gorm:"size:255;not null" json:"estimasi_volume_sampah"`    // e.g. "50 kg/hari"
@@ -34,13 +34,14 @@ func (UMKMProfile) TableName() string {
 	return "umkm_profiles"
 }
 
-// ValidJenisBisnis adalah daftar jenis bisnis yang valid
+// ValidJenisBisnis adalah daftar jenis bisnis yang valid (samakan dengan pilihan di /gabung-umkm)
 var ValidJenisBisnis = []string{
 	"restoran",
 	"cafe",
 	"bakery",
 	"hotel",
 	"katering",
+	"warteg",
 	"lainnya",
 }
 

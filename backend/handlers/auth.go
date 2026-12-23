@@ -274,6 +274,7 @@ func GetProfileHandler(c *fiber.Ctx) error {
 	var customerProfile *models.CustomerProfile
 	var umkmProfile *models.UMKMProfile
 	var mitraProfileResponse interface{}
+	var verificationStatus string // hanya untuk role UMKM & MITRA_DONASI, sama seperti respons login
 
 	switch user.Role {
 	case models.RoleCustomer:
@@ -281,14 +282,17 @@ func GetProfileHandler(c *fiber.Ctx) error {
 		if err := database.DB.Where("user_id = ?", user.ID).First(&cp).Error; err == nil {
 			customerProfile = &cp
 		}
+		// Pendaftaran UMKM yang belum disetujui: dipakai /gabung-umkm untuk menampilkan statusnya.
+		umkmProfile = findUMKMProfile(user.ID)
 	case models.RoleUmkm:
-		var up models.UMKMProfile
-		if err := database.DB.Where("user_id = ?", user.ID).First(&up).Error; err == nil {
-			umkmProfile = &up
+		umkmProfile = findUMKMProfile(user.ID)
+		if umkmProfile != nil {
+			verificationStatus = umkmProfile.VerificationStatus
 		}
 	case models.RoleMitraDonasi:
 		var mp models.MitraDonasiProfile
 		if err := database.DB.Where("user_id = ?", user.ID).First(&mp).Error; err == nil {
+			verificationStatus = mp.VerificationStatus
 			// Query audit_logs untuk mendapatkan catatan admin terbaru (dari audit_logs, bukan kolom tabel)
 			var auditLog struct {
 				Note string
@@ -318,16 +322,44 @@ func GetProfileHandler(c *fiber.Ctx) error {
 		}
 	}
 
+	responseData := fiber.Map{
+		"user":             sanitizeUser(user),
+		"customer_profile": customerProfile,
+		"umkm_profile":     umkmProfile,
+		"mitra_profile":    mitraProfileResponse,
+	}
+	if verificationStatus != "" {
+		responseData["verification_status"] = verificationStatus
+	}
+
+	// Role berubah sejak token dibuat (mis. pendaftaran UMKM disetujui): RBAC membaca role dari token,
+	// jadi kirim token baru supaya tidak perlu login ulang. Akun SUSPENDED tidak diberi token.
+	if user.Role != claims.Role && user.Status != models.StatusSuspended {
+		token, err := generateJWT(user)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
+				Success: false,
+				Data:    nil,
+				Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal membuat token"},
+			})
+		}
+		responseData["token"] = token
+	}
+
 	return c.JSON(APIResponse{
 		Success: true,
-		Data: fiber.Map{
-			"user":             sanitizeUser(user),
-			"customer_profile": customerProfile,
-			"umkm_profile":     umkmProfile,
-			"mitra_profile":    mitraProfileResponse,
-		},
-		Error: nil,
+		Data:    responseData,
+		Error:   nil,
 	})
+}
+
+// findUMKMProfile mengembalikan profil/pendaftaran UMKM milik user, atau nil kalau tidak ada.
+func findUMKMProfile(userID uint) *models.UMKMProfile {
+	var profile models.UMKMProfile
+	if err := database.DB.Where("user_id = ?", userID).First(&profile).Error; err != nil {
+		return nil
+	}
+	return &profile
 }
 
 // UpdateProfileHandler - PATCH /api/me (protected)

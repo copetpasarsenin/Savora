@@ -40,6 +40,7 @@ export function apiUrl(path) {
  * Fetch wrapper dengan error handling standar dan JWT token otomatis
  * @param {string} path - Path endpoint TANPA prefix /api
  * @param {object} options - Fetch options (method, headers, body, dll.)
+ * @param {boolean} [options.redirectOn401=true] - false: sesi tetap dihapus saat 401, tanpa pindah ke /login
  * @returns {Promise<object>} Parsed JSON response
  * @throws {Error} Jika response tidak OK atau network error
  *
@@ -59,7 +60,7 @@ export function apiUrl(path) {
  *   body: { status: 'READY_FOR_PICKUP' }
  * });
  */
-export async function apiFetch(path, options = {}) {
+export async function apiFetch(path, { redirectOn401 = true, ...options } = {}) {
   const token = getToken();
   const headers = {
     'Content-Type': 'application/json',
@@ -98,7 +99,7 @@ export async function apiFetch(path, options = {}) {
       // Handle 401 Unauthorized - auto logout
       if (response.status === 401) {
         removeToken();
-        if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        if (redirectOn401 && typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
           window.location.href = '/login';
         }
       }

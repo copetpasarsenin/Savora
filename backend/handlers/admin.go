@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -8,6 +10,8 @@ import (
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // VerifyUMKMRequest body
@@ -48,6 +52,47 @@ func createAuditLog(actorID uint, action, targetType string, targetID uint, note
 	go func() {
 		database.DB.Table("audit_logs").Create(&auditLog)
 	}()
+}
+
+// errRoleNotUpgradable: pemilik profil bukan CUSTOMER/UMKM (mis. ADMIN), role-nya tidak boleh tertimpa.
+var errRoleNotUpgradable = errors.New("role akun tidak bisa diubah menjadi UMKM")
+
+// applyUMKMVerification menyimpan keputusan Admin dalam satu transaksi (PRD REVISI #33):
+// APPROVED mengubah profil dan role akun bersamaan, REJECTED hanya menyimpan alasan di profil.
+func applyUMKMVerification(profileID uint, status, note string) (models.UMKMProfile, error) {
+	var profile models.UMKMProfile
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&profile, profileID).Error; err != nil {
+			return err
+		}
+		if status == models.VerificationRejected {
+			return tx.Model(&profile).Updates(map[string]interface{}{
+				"verification_status": status,
+				"rejection_reason":    note,
+			}).Error
+		}
+
+		var user models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, profile.UserID).Error; err != nil {
+			return fmt.Errorf("akun pemilik profil UMKM %d: %v", profileID, err)
+		}
+		if user.Role != models.RoleCustomer && user.Role != models.RoleUmkm {
+			return errRoleNotUpgradable
+		}
+		userChanges := map[string]interface{}{"role": models.RoleUmkm}
+		if user.Status != models.StatusSuspended {
+			userChanges["status"] = models.StatusActive
+		}
+		if err := tx.Model(&user).Updates(userChanges).Error; err != nil {
+			return err
+		}
+		return tx.Model(&profile).Updates(map[string]interface{}{
+			"verification_status": status,
+			"rejection_reason":    "",
+			"verified_at":         time.Now(),
+		}).Error
+	})
+	return profile, err
 }
 
 // VerifyUMKMHandler - PATCH /api/admin/umkm/{id}/verification
@@ -101,33 +146,26 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 		})
 	}
 
-	// Query UMKM profile
-	var umkmProfile models.UMKMProfile
-	if err := database.DB.First(&umkmProfile, umkmID).Error; err != nil {
+	umkmProfile, err := applyUMKMVerification(uint(umkmID), req.Status, req.Note)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		return c.Status(fiber.StatusNotFound).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "UMKM_NOT_FOUND", Message: "UMKM tidak ditemukan"},
 		})
-	}
-
-	// Update verification status
-	umkmProfile.VerificationStatus = req.Status
-	if err := database.DB.Save(&umkmProfile).Error; err != nil {
+	case errors.Is(err, errRoleNotUpgradable):
+		return c.Status(fiber.StatusConflict).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "ROLE_NOT_UPGRADABLE", Message: "Hanya akun Customer yang bisa dijadikan UMKM"},
+		})
+	case err != nil:
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal memperbarui status verifikasi"},
 		})
-	}
-
-	// Jika APPROVED, update user status menjadi ACTIVE
-	if req.Status == "APPROVED" {
-		var user models.User
-		if err := database.DB.First(&user, umkmProfile.UserID).Error; err == nil {
-			user.Status = models.StatusActive
-			database.DB.Save(&user)
-		}
 	}
 
 	// Create audit log

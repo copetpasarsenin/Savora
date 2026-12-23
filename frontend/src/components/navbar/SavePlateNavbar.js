@@ -11,7 +11,8 @@ import {
   User,
   LogOut,
 } from "lucide-react";
-import { getUser, isAuthenticated, logout, confirmLogout, getRedirectAfterLogin } from "@/lib/auth";
+import { getUser, isAuthenticated, logout, confirmLogout, getRedirectAfterLogin, USER_CHANGED_EVENT } from "@/lib/auth";
+import { refreshSessionIfStale } from "@/lib/session";
 import { useCart } from "@/lib/CartContext";
 import { readUserData, writeUserData, migrateOldData } from "@/lib/userStorage.js";
 import NotificationBell from "@/components/organisms/NotificationBell";
@@ -53,19 +54,28 @@ export default function SavePlateNavbar() {
   const dropdownRef = useRef(null);
   const addressDropdownRef = useRef(null);
 
-  // Mount: cek auth & get user (C5a)
+  // Mount: cek auth & get user (C5a), lalu ikuti perubahan sesi (role baru, logout, tab lain).
+  // Handler hanya membaca localStorage; request /me dipicu sekali di sini, jadi tidak berputar.
   useEffect(() => {
     let active = true;
-    const loggedIn = isAuthenticated();
-    const userData = loggedIn ? getUser() : null;
-    queueMicrotask(() => {
+    const syncUser = () => queueMicrotask(() => {
       if (!active) return;
+      const loggedIn = isAuthenticated();
       setMounted(true);
       setIsLoggedIn(loggedIn);
-      if (userData) setUser(userData);
+      setUser(loggedIn ? getUser() : null);
     });
+    const onStorage = (e) => {
+      if (e.key === null || e.key === "saveplate_user") syncUser();
+    };
+    syncUser();
+    window.addEventListener(USER_CHANGED_EVENT, syncUser);
+    window.addEventListener("storage", onStorage);
+    refreshSessionIfStale();
     return () => {
       active = false;
+      window.removeEventListener(USER_CHANGED_EVENT, syncUser);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
