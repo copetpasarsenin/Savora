@@ -398,28 +398,52 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 }
 
 // GetUMKMListHandler - GET /api/admin/umkm
-// Return list umkm_profiles dengan data user (join)
+// Return list umkm_profiles dengan data user (join) dan jumlah produk serta pesanannya
 func GetUMKMListHandler(c *fiber.Ctx) error {
-	// Parse query params
-	statusFilter := c.Query("status") // Filter by verification_status (PENDING, APPROVED, REJECTED)
+	// Dua status yang berbeda, dan PENDING ada di keduanya, jadi maksudnya tidak bisa ditebak dari nilainya:
+	// verification_status = umkm_profiles.verification_status ("status" = nama lamanya, dipakai halaman Verifikasi),
+	// account_status = users.status.
+	verificationFilter := c.Query("verification_status", c.Query("status"))
+	accountFilter := c.Query("account_status")
+
+	// products.umkm_id = users.id pemilik (bukan id profil). Satu agregat untuk semua UMKM.
+	productStats := database.DB.Model(&models.Product{}).
+		Select("umkm_id, COUNT(*) AS total_products, COUNT(*) FILTER (WHERE status = ?) AS active_products", models.ProductStatusAktif).
+		Group("umkm_id")
+	orderStats := database.DB.Model(&models.Order{}).
+		Select("products.umkm_id, COUNT(*) AS orders_completed").
+		Joins("JOIN products ON products.id = orders.product_id").
+		Where("orders.status = ?", models.OrderCompleted).
+		Group("products.umkm_id")
 
 	// Query umkm_profiles dengan join ke users
 	query := database.DB.Model(&models.UMKMProfile{}).
-		Select("umkm_profiles.*, users.name as user_name, users.email as user_email, users.status as user_status, users.created_at as user_created_at").
-		Joins("LEFT JOIN users ON users.id = umkm_profiles.user_id")
+		Select(`umkm_profiles.*, users.name as user_name, users.email as user_email, users.status as user_status, users.created_at as user_created_at,
+			COALESCE(product_stats.total_products, 0) AS total_products,
+			COALESCE(product_stats.active_products, 0) AS active_products,
+			COALESCE(order_stats.orders_completed, 0) AS orders_completed`).
+		Joins("LEFT JOIN users ON users.id = umkm_profiles.user_id").
+		Joins("LEFT JOIN (?) AS product_stats ON product_stats.umkm_id = umkm_profiles.user_id", productStats).
+		Joins("LEFT JOIN (?) AS order_stats ON order_stats.umkm_id = umkm_profiles.user_id", orderStats)
 
-	// Apply filter
-	if statusFilter != "" {
-		query = query.Where("umkm_profiles.verification_status = ?", statusFilter)
+	// Apply filters
+	if verificationFilter != "" {
+		query = query.Where("umkm_profiles.verification_status = ?", verificationFilter)
+	}
+	if accountFilter != "" {
+		query = query.Where("users.status = ?", accountFilter)
 	}
 
 	// Execute query
 	type UMKMWithUser struct {
 		models.UMKMProfile
-		UserName      string `json:"user_name"`
-		UserEmail     string `json:"user_email"`
-		UserStatus    string `json:"user_status"`
-		UserCreatedAt string `json:"user_created_at"`
+		UserName        string `json:"user_name"`
+		UserEmail       string `json:"user_email"`
+		UserStatus      string `json:"user_status"`
+		UserCreatedAt   string `json:"user_created_at"`
+		TotalProducts   int64  `json:"total_products"`   // semua listing, apa pun statusnya
+		ActiveProducts  int64  `json:"active_products"`  // listing berstatus Aktif
+		OrdersCompleted int64  `json:"orders_completed"` // pesanan COMPLETED
 	}
 
 	var umkmList []UMKMWithUser
@@ -981,6 +1005,9 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 	case models.ProductStatusSuspended:
 		notifyUser(product.UmkmID, models.RoleUmkm, "Listing Ditangguhkan",
 			fmt.Sprintf("Listing %q ditangguhkan Admin. Catatan: %s", product.Name, req.Note))
+	case models.ProductStatusAktif:
+		notifyUser(product.UmkmID, models.RoleUmkm, "Listing Diaktifkan",
+			fmt.Sprintf("Listing %q diaktifkan Admin. Catatan: %s", product.Name, req.Note))
 	}
 
 	return c.JSON(APIResponse{

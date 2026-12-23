@@ -48,6 +48,10 @@ revenue_sources() {
   psql_c -d "$1" -Atc "SELECT string_agg(source_type || ':' || source_id, ' ' ORDER BY source_id) FROM platform_revenue"
 }
 
+approval_roles() {
+  psql_c -d "$1" -Atc "SELECT string_agg(name || ':' || role, ' ' ORDER BY name) FROM users WHERE email LIKE 'backfill_%@test.local'"
+}
+
 notif_umkm_id_nullable() {
   psql_c -d "$1" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
     AND table_name='notifications' AND column_name='umkm_id' AND is_nullable='YES'"
@@ -66,7 +70,8 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   migrate "$SCRATCH" customer_onboarding_up.sql # sesudah price_check; idempoten
   migrate "$SCRATCH" notifications_umkm_id_nullable_up.sql # sesudah customer_onboarding; idempoten
   migrate "$SCRATCH" platform_revenue_source_type.sql # sesudah notifications; idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check + customer_onboarding + notifications_umkm_id_nullable + platform_revenue_source_type."
+  migrate "$SCRATCH" umkm_role_backfill.sql # sesudah platform_revenue; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check + customer_onboarding + notifications_umkm_id_nullable + platform_revenue_source_type + umkm_role_backfill."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -147,6 +152,26 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
     [ "$got" = "$want" ] || { echo "Migrasi platform_revenue tidak bersih (jalan ke-$step): $got"; exit 1; }
   done
   echo "Migrasi platform_revenue bersih: $got"
+
+  # Migrasi umkm_role dua kali: hanya CUSTOMER dengan profil APPROVED yang menjadi UMKM.
+  psql_c -d "$MIGDB" <<'SQL'
+INSERT INTO users (name, email, password, role, status) VALUES
+  ('a', 'backfill_a@test.local', 'x', 'CUSTOMER', 'ACTIVE'),
+  ('b', 'backfill_b@test.local', 'x', 'CUSTOMER', 'ACTIVE'),
+  ('c', 'backfill_c@test.local', 'x', 'ADMIN', 'ACTIVE'),
+  ('d', 'backfill_d@test.local', 'x', 'CUSTOMER', 'ACTIVE');
+INSERT INTO umkm_profiles (user_id, nama_bisnis, jenis_bisnis, alamat_operasional, kontak_telepon,
+    estimasi_volume_sampah, jam_operasional, verification_status)
+  SELECT id, name, 'warteg', '-', '-', '-', '-', CASE name WHEN 'b' THEN 'PENDING' ELSE 'APPROVED' END
+  FROM users WHERE name IN ('a', 'b', 'c') AND email LIKE 'backfill_%@test.local';
+SQL
+  want="a:UMKM b:CUSTOMER c:ADMIN d:CUSTOMER"
+  for step in 1 2; do
+    migrate "$MIGDB" umkm_role_backfill.sql >/dev/null # RETURNING mencetak id
+    got="$(approval_roles "$MIGDB")"
+    [ "$got" = "$want" ] || { echo "Migrasi umkm_role tidak bersih (jalan ke-$step): $got"; exit 1; }
+  done
+  echo "Migrasi umkm_role bersih: $got"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi

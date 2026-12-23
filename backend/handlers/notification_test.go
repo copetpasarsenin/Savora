@@ -104,9 +104,9 @@ func TestAdminActionNotifiesOwner(t *testing.T) {
 		{"produk Suspended", models.RoleUmkm, func(t *testing.T, a actors) int {
 			return moderateProduct(t, a.admin, createNotifProduct(t, a.owner.ID).ID, "Suspended", note)
 		}, models.RoleUmkm, "ditangguhkan"},
-		{"produk Active tanpa notifikasi", models.RoleUmkm, func(t *testing.T, a actors) int {
+		{"produk Active", models.RoleUmkm, func(t *testing.T, a actors) int {
 			return moderateProduct(t, a.admin, createNotifProduct(t, a.owner.ID).ID, "Active", note)
-		}, "", ""},
+		}, models.RoleUmkm, "diaktifkan"},
 		{"verifikasi disetujui", models.RoleCustomer, func(t *testing.T, a actors) int {
 			p := createApprovalProfile(t, a.owner.ID, models.VerificationPending, "")
 			return verifyUMKM(t, a.admin, p.ID, "APPROVED", note)

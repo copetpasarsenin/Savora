@@ -4,6 +4,7 @@
 // - ALLERGEN_OPTIONS  -> backend/models/allergens.go (AllowedAllergens) + CHECK migrations/allergens_up.sql
 // - INDONESIA_BBOX    -> backend/handlers/location.go (indoLat*/indoLon*)
 // - PRODUCT_CATEGORIES, CATEGORY_ALIASES -> backend/models/category.go
+// - BUSINESS_TYPES    -> backend/models/umkm.go (ValidJenisBisnis)
 
 // Lantai waktu ambil order setelah dibayar (menit) = t_buf AC-MFR: tBuf() di
 // backend/services/pickup_window.go = acmfr.DefaultConfig().TBuf (0.25 jam). Ubah bersamaan.
@@ -12,6 +13,17 @@ export const PICKUP_MIN_MINUTES = 15;
 export const PICKUP_DEADLINE_HELP = `Pembeli yang membayar mendekati batas ini tetap diberi waktu ambil minimal ${PICKUP_MIN_MINUTES} menit.`;
 
 export const SUPPORTED_CITIES = ["Bandung", "Cimahi"];
+
+// Pilihan jenis bisnis UMKM; value = umkm_profiles.jenis_bisnis.
+export const BUSINESS_TYPES = [
+  { value: "restoran", label: "Restoran" },
+  { value: "cafe", label: "Café" },
+  { value: "bakery", label: "Bakery" },
+  { value: "katering", label: "Katering" },
+  { value: "hotel", label: "Hotel" },
+  { value: "warteg", label: "Warteg" },
+  { value: "lainnya", label: "Lainnya" },
+];
 
 export const PRODUCT_CATEGORIES = [
   "Makanan Siap Saji",

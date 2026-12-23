@@ -48,6 +48,7 @@ func SetupRoutes(app *fiber.App) {
 	admin.Get("/umkm", handlers.GetUMKMListHandler)
 	admin.Patch("/umkm/:id/verification", handlers.VerifyUMKMHandler)
 	admin.Get("/users", handlers.GetUsersHandler)
+	admin.Patch("/users/:id/status", handlers.ModerateUserHandler)
 	admin.Patch("/users/:id/warning", handlers.ModerateUserHandler)
 	admin.Patch("/users/:id/suspend", handlers.ModerateUserHandler)
 	admin.Get("/revenue", handlers.GetRevenueHandler)

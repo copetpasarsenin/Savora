@@ -8,6 +8,7 @@ import Button from "@/components/atoms/Button";
 import { apiFetch } from "@/lib/api";
 import { isAdmin } from "@/lib/auth";
 import { normalizeAdminUmkm } from "@/lib/adminUmkm";
+import { BUSINESS_TYPES } from "@/lib/constants";
 
 export default function KelolaUMKMPage() {
   const router = useRouter();
@@ -37,43 +38,43 @@ export default function KelolaUMKMPage() {
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadUMKMList = () => setReloadKey((key) => key + 1);
+
+  // Status akun dan verifikasi disaring backend; kategori dan kata kunci disaring di halaman ini.
   useEffect(() => {
-    fetchUMKMList();
-  }, []);
+    let stale = false; // respons untuk filter lama yang datang terlambat diabaikan
+    async function fetchUMKMList() {
+      try {
+        setLoading(true);
+        setError(null);
+        const params = new URLSearchParams();
+        if (filterStatus) params.append("account_status", filterStatus);
+        if (filterVerification) params.append("verification_status", filterVerification);
 
-  async function fetchUMKMList() {
-    try {
-      setLoading(true);
-      setError(null);
-      const params = new URLSearchParams();
-      if (filterCategory) params.append("category", filterCategory);
-      if (filterStatus) params.append("status", filterStatus);
-      if (filterVerification) params.append("verification_status", filterVerification);
+        const data = await apiFetch(`/admin/umkm?${params}`);
+        if (stale) return;
 
-      const data = await apiFetch(`/admin/umkm?${params}`);
-
-      if (data.success) {
-        setUmkmList((data.data.umkm_list || []).map(normalizeAdminUmkm));
-      } else {
-        setError(data.error?.message || "Gagal memuat data UMKM");
+        if (data.success) {
+          setUmkmList((data.data.umkm_list || []).map(normalizeAdminUmkm));
+        } else {
+          setError(data.error?.message || "Gagal memuat data UMKM");
+        }
+      } catch (err) {
+        if (!stale) setError(err.message);
+      } finally {
+        if (!stale) setLoading(false);
       }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
     }
-  }
-
-  function handleSearch() {
     fetchUMKMList();
-  }
+    return () => { stale = true; };
+  }, [filterStatus, filterVerification, reloadKey]);
 
   function handleResetFilter() {
     setSearchTerm("");
     setFilterCategory("");
     setFilterStatus("");
     setFilterVerification("");
-    fetchUMKMList();
   }
 
   function openViewDialog(umkm) {
@@ -117,7 +118,7 @@ export default function KelolaUMKMPage() {
       } else {
         // Status change (suspend/activate)
         endpoint = `/admin/users/${selectedUMKM.user_id}/status`;
-        body = { action: actionType, note };
+        body = { action: actionType === "suspend" ? "suspend" : "approve", note };
       }
 
       const data = await apiFetch(endpoint, {
@@ -136,7 +137,7 @@ export default function KelolaUMKMPage() {
           );
         }
         closeActionDialog();
-        fetchUMKMList();
+        reloadUMKMList();
       } else {
         alert(data.error?.message || "Gagal mengubah status UMKM");
       }
@@ -300,7 +301,7 @@ export default function KelolaUMKMPage() {
         <p style={{ color: "var(--danger-color)", marginBottom: "16px" }}>
           {error}
         </p>
-        <Button onClick={fetchUMKMList}>Coba Lagi</Button>
+        <Button onClick={reloadUMKMList}>Coba Lagi</Button>
       </div>
     );
   }
@@ -338,7 +339,7 @@ export default function KelolaUMKMPage() {
               placeholder="Nama bisnis, email, atau kategori..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              onKeyDown={(e) => e.key === "Enter" && reloadUMKMList()}
               style={{
                 width: "100%",
                 padding: "10px 14px",
@@ -358,18 +359,11 @@ export default function KelolaUMKMPage() {
               </label>
               <select
                 value={filterCategory}
-                onChange={(e) => { setFilterCategory(e.target.value); fetchUMKMList(); }}
+                onChange={(e) => setFilterCategory(e.target.value)}
                 style={{ width: "100%", padding: "10px 14px", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "0.875rem" }}
               >
                 <option value="">Semua Kategori</option>
-                <option value="Makanan Siap Saji">Makanan Siap Saji</option>
-                <option value="Roti & Kue">Roti & Kue</option>
-                <option value="Lauk Pauk">Lauk Pauk</option>
-                <option value="Katering">Katering</option>
-                <option value="Minuman">Minuman</option>
-                <option value="Buah & Sayur">Buah & Sayur</option>
-                <option value="Frozen Food">Frozen Food</option>
-                <option value="Lainnya">Lainnya</option>
+                {BUSINESS_TYPES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
             </div>
 
@@ -380,7 +374,7 @@ export default function KelolaUMKMPage() {
               </label>
               <select
                 value={filterStatus}
-                onChange={(e) => { setFilterStatus(e.target.value); fetchUMKMList(); }}
+                onChange={(e) => setFilterStatus(e.target.value)}
                 style={{ width: "100%", padding: "10px 14px", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "0.875rem" }}
               >
                 <option value="">Semua Status</option>
@@ -396,7 +390,7 @@ export default function KelolaUMKMPage() {
               </label>
               <select
                 value={filterVerification}
-                onChange={(e) => { setFilterVerification(e.target.value); fetchUMKMList(); }}
+                onChange={(e) => setFilterVerification(e.target.value)}
                 style={{ width: "100%", padding: "10px 14px", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "0.875rem" }}
               >
                 <option value="">Semua Status</option>

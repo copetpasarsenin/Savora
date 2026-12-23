@@ -132,6 +132,11 @@ echo "▶ Migrasi platform_revenue_source_type.sql"
 docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
   psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/platform_revenue_source_type.sql"
 
+# Perbaikan role tiap start (idempoten): akun CUSTOMER yang pendaftaran UMKM-nya sudah APPROVED -> role UMKM.
+echo "▶ Migrasi umkm_role_backfill.sql"
+docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$DB_CONTAINER" \
+  psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q -f - <"$SAVORA/backend/migrations/umkm_role_backfill.sql"
+
 # 5. Seed opsional
 if [ "$seed" = 1 ]; then
   echo "▶ Memasang data demo AC-MFR…"

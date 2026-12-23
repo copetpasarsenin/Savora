@@ -106,7 +106,7 @@ export default function KelolaCustomerPage() {
         `/admin/users/${selectedCustomer.id}/status`,
         {
           method: "PATCH",
-          body: { action: actionType, note }
+          body: { action: actionType === "suspend" ? "suspend" : "approve", note }
         }
       );
 

@@ -11,6 +11,14 @@ const nextConfig = {
       { protocol: "https", hostname: "via.placeholder.com" },
     ],
   },
+  // Halaman Admin lama yang sudah diganti dan tidak ada lagi di menu.
+  async redirects() {
+    return [
+      { source: "/admin/verifikasi-umkm", destination: "/admin/verifikasi", permanent: false },
+      { source: "/admin/listings", destination: "/admin/moderasi-listing", permanent: false },
+      { source: "/admin/moderasi", destination: "/admin/customers", permanent: false },
+    ];
+  },
 };
 
 export default nextConfig;

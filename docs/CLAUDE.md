@@ -213,6 +213,7 @@ POST	/mitra-donasi/register	Register sebagai mitra donasi	Public
 GET	/admin/mitra-donasi	List pendaftaran mitra donasi	Admin
 PATCH	/admin/mitra-donasi/{id}/verify	Verifikasi mitra donasi (approve/reject)	Admin
 GET	/admin/users	Manajemen user (moderasi)	Admin
+PATCH	/admin/users/{id}/status	Ubah status akun user (approve/reject/warning/suspend)	Admin
 GET	/admin/customers	List semua customer	Admin
 PATCH	/admin/umkm/{id}/verification	Verifikasi UMKM	Admin
 GET	/admin/revenue	Dashboard keuangan platform	Admin

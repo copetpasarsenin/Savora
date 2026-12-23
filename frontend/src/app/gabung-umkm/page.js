@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { refreshSession, umkmApplicationView } from "@/lib/session";
-import { SUPPORTED_CITIES } from "@/lib/constants";
+import { BUSINESS_TYPES, SUPPORTED_CITIES } from "@/lib/constants";
 import LocationPicker from "@/components/molecules/LocationPicker";
 
 const cardButtonStyle = { padding: "0.75rem 1.5rem", background: "var(--primary-color)", color: "white", border: "none", borderRadius: "8px", fontSize: "16px", fontWeight: "600", cursor: "pointer", marginBottom: "1.5rem" };
@@ -242,13 +242,7 @@ export default function GabungUMKMPage() {
                 style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px" }}
               >
                 <option value="">-- Pilih Jenis --</option>
-                <option value="restoran">Restoran</option>
-                <option value="cafe">Café</option>
-                <option value="bakery">Bakery</option>
-                <option value="katering">Katering</option>
-                <option value="hotel">Hotel</option>
-                <option value="warteg">Warteg</option>
-                <option value="lainnya">Lainnya</option>
+                {BUSINESS_TYPES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
             </div>
 

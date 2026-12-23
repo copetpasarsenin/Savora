@@ -1,8 +1,8 @@
 # PRODUCT REQUIREMENTS DOCUMENT (PRD)
 # SavePlate — Food Rescue Marketplace untuk UMKM
 
-**Versi:** 3.10 — Harga Order Mengikuti AC-MFR & Definisi Pendapatan UMKM (Proyek 3)  
-**Tanggal:** 13 Desember 2026  
+**Versi:** 3.11 — Endpoint Status Akun User untuk Admin (Proyek 3)  
+**Tanggal:** 23 Desember 2026  
 **Tim Proyek 3:** Richard Firmansyah (714240047), Wa Ode Nur Alia (714240035)  
 **Program Studi:** D4 Teknik Informatika — Universitas Logistik & Bisnis Internasional (ULBI) Bandung  
 **Periode Proyek 3:** 6 November 2026 – 6 Januari 2027 (berawal dari prototipe lomba CODE 6.0)
@@ -26,6 +26,8 @@
 > 📝 **Catatan Revisi v3.9 (7 November 2026):** Penyelarasan dengan Proposal Proyek 3 D4 Teknik Informatika ULBI — (1) rebranding menyeluruh dari *Savora* menjadi **SavePlate** pada produk, UI, dokumentasi, dan suite pengujian; (2) standardisasi tunggal payment gateway cashless ke **Xendit Invoice (Sandbox)** mengikuti implementasi aktual backend (`XENDIT_SANDBOX`, pembuatan invoice via `POST /api/orders` ke Xendit Invoice v2 dengan `invoice_duration = 900` detik / 15 menit, verifikasi webhook `POST /api/payments/xendit-webhook` menggunakan header `x-callback-token` secara constant-time + pencatatan `payment_logs`); (3) penambahan tabel `payment_logs` pada Data Model Ringkas agar selaras dengan kode dan proposal Bab 3.4; (4) sinkronisasi penuh `docs/SavePlate_PRD_v3.9.md` dan `frontend/docs/PRD.md`. Perubahan ditandai 📝 **[REVISI #40]**.
 
 > 📝 **Catatan Revisi v3.10 (13 Desember 2026):** Rumus harga order diselaraskan dengan jurnal AC-MFR dan kode — `subtotal = unit_price × quantity`, dengan `unit_price` = `P_curr` Pers. (8) jurnal yang dibulatkan ke atas ke Rp1 (sama dengan `rescue_price` jika harga dinamis tidak berlaku); service fee 5% tetap dihitung dari `subtotal`. Pendapatan UMKM pada analitik ditetapkan sebagai jumlah `subtotal`, bukan `total_price`. Section 13 (Dynamic Discount) beserta FR-23, skenario uji, dan rujukan terkait diselaraskan ke jadwal D2 dan Pers. (8) AC-MFR; Food Trust Index hanya menjadi penjaga kelayakan jual, bukan penentu besar diskon. Perubahan ditandai 📝 **[REVISI #41]**.
+
+> 📝 **Catatan Revisi v3.11 (23 Desember 2026):** Endpoint `PATCH /admin/users/{id}/status` ditambahkan ke Section 19. Tombol Tangguhkan dan Aktifkan di Kelola Customer dan Kelola UMKM memakai endpoint ini. Perubahan ditandai 📝 **[REVISI #42]**.
 
 ---
 
@@ -961,6 +963,7 @@ Waste Log membantu UMKM mencatat makanan yang tidak layak dijual atau tidak berh
 | GET | /admin/mitra-donasi | List pendaftaran mitra donasi | Admin |
 | PATCH | /admin/mitra-donasi/{id}/verify | Verifikasi mitra donasi | Admin |
 | GET | /admin/users | Manajemen user | Admin |
+| PATCH | /admin/users/{id}/status | Ubah status akun user (approve, reject, warning, suspend) 📝 *[REVISI #42]* | Admin |
 | GET | /admin/customers | List semua customer | Admin |
 | PATCH | /admin/umkm/{id}/verification | Verifikasi UMKM | Admin |
 | GET | /admin/revenue | Dashboard keuangan platform | Admin |
