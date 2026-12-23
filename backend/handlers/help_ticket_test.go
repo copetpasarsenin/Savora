@@ -10,24 +10,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 )
 
 // setupHelpTicketTestDB initializes test database connection
 func setupHelpTicketTestDB(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping DB integration test in -short mode")
-	}
-	if database.DB == nil {
-		godotenv.Load("../.env")
-		database.ConnectDB()
-
-		if database.DB == nil {
-			t.Skip("Database not connected, skipping integration test")
-		}
-	}
+	requireTestDB(t)
 
 	// Auto migrate tables
 	database.DB.AutoMigrate(
@@ -65,22 +54,10 @@ func setupHelpTicketTestDB(t *testing.T) {
 	`)
 }
 
-// cleanupHelpTicketTestData removes test data after test
-func cleanupHelpTicketTestData(_ *testing.T, ticketID uint, orderID uint, userIDs ...uint) {
-	if database.DB != nil {
-		if ticketID > 0 {
-			database.DB.Exec("DELETE FROM help_tickets WHERE id = ?", ticketID)
-			database.DB.Exec("DELETE FROM audit_logs WHERE target_id = ? AND target_type = 'HELP_TICKET'", ticketID)
-		}
-		if orderID > 0 {
-			database.DB.Exec("DELETE FROM orders WHERE id = ?", orderID)
-		}
-		for _, userID := range userIDs {
-			if userID > 0 {
-				database.DB.Delete(&models.User{}, userID)
-			}
-		}
-	}
+// cleanupHelpTicket removes the ticket and its audit logs after the test
+func cleanupHelpTicket(t *testing.T, id uint) {
+	cleanupSQL(t, "DELETE FROM help_tickets WHERE id = ?", id)
+	cleanupSQL(t, "DELETE FROM audit_logs WHERE target_type = 'HELP_TICKET' AND target_id = ?", id)
 }
 
 // TestCreateHelpTicket_OrderStatusChange tests that creating a ticket changes order status to HELP_REQUESTED
@@ -100,7 +77,7 @@ func TestCreateHelpTicket_OrderStatusChange(t *testing.T) {
 	if err := database.DB.Create(&customerUser).Error; err != nil {
 		t.Fatalf("Failed to create customer user: %v", err)
 	}
-	defer cleanupHelpTicketTestData(t, 0, 0, customerUser.ID)
+	cleanupUser(t, customerUser.ID)
 
 	// Create test order with COMPLETED status
 	var orderID uint
@@ -113,7 +90,7 @@ func TestCreateHelpTicket_OrderStatusChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create test order: %v", err)
 	}
-	defer cleanupHelpTicketTestData(t, 0, orderID)
+	cleanupSQL(t, "DELETE FROM orders WHERE id = ?", orderID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -169,7 +146,7 @@ func TestCreateHelpTicket_OrderStatusChange(t *testing.T) {
 		t.Fatal("Failed to get ticket ID from response")
 	}
 	ticketID := uint(ticketIDFloat)
-	defer cleanupHelpTicketTestData(t, ticketID, 0)
+	cleanupHelpTicket(t, ticketID)
 
 	// Test Case 1: Ticket created successfully
 	var ticket models.HelpTicket
@@ -213,7 +190,7 @@ func TestUpdateHelpTicketStatus_AdminAction(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupHelpTicketTestData(t, 0, 0, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test customer user
 	customerUser := models.User{
@@ -226,7 +203,7 @@ func TestUpdateHelpTicketStatus_AdminAction(t *testing.T) {
 	if err := database.DB.Create(&customerUser).Error; err != nil {
 		t.Fatalf("Failed to create customer user: %v", err)
 	}
-	defer cleanupHelpTicketTestData(t, 0, 0, customerUser.ID)
+	cleanupUser(t, customerUser.ID)
 
 	// Create test order
 	var orderID uint
@@ -235,7 +212,7 @@ func TestUpdateHelpTicketStatus_AdminAction(t *testing.T) {
 		VALUES (1, ?, 'Customer Test', 1, 50000, 'HELP_REQUESTED')
 		RETURNING id
 	`, customerUser.ID).Row().Scan(&orderID)
-	defer cleanupHelpTicketTestData(t, 0, orderID)
+	cleanupSQL(t, "DELETE FROM orders WHERE id = ?", orderID)
 
 	// Create test help ticket
 	ticket := models.HelpTicket{
@@ -248,7 +225,7 @@ func TestUpdateHelpTicketStatus_AdminAction(t *testing.T) {
 	if err := database.DB.Create(&ticket).Error; err != nil {
 		t.Fatalf("Failed to create test ticket: %v", err)
 	}
-	defer cleanupHelpTicketTestData(t, ticket.ID, 0)
+	cleanupHelpTicket(t, ticket.ID)
 
 	// Setup Fiber app
 	app := fiber.New()

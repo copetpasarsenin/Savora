@@ -1,20 +1,45 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
-import { getUser } from "@/lib/auth";
+import { refreshSession, umkmApplicationView } from "@/lib/session";
+import { BUSINESS_TYPES, SUPPORTED_CITIES } from "@/lib/constants";
+import LocationPicker from "@/components/molecules/LocationPicker";
+
+const cardButtonStyle = { padding: "0.75rem 1.5rem", background: "var(--primary-color)", color: "white", border: "none", borderRadius: "8px", fontSize: "16px", fontWeight: "600", cursor: "pointer", marginBottom: "1.5rem" };
+
+function StatusCard({ icon, title, children }) {
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
+      <div style={{ maxWidth: "600px", textAlign: "center", background: "var(--card-bg)", padding: "3rem", borderRadius: "12px", boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
+        <div aria-hidden="true" style={{ fontSize: "48px", color: "var(--primary-color)", marginBottom: "1rem" }}>{icon}</div>
+        <h2 style={{ color: "var(--text-main)", marginBottom: "1rem" }}>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function CardLinks({ href, label }) {
+  return (
+    <div style={{ display: "flex", gap: "1rem", justifyContent: "center" }}>
+      <Link href={href} style={{ color: "var(--primary-color)", textDecoration: "none", fontWeight: "500" }}>{label}</Link>
+      <Link href="/mitra" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Kembali</Link>
+    </div>
+  );
+}
 
 export default function GabungUMKMPage() {
   const router = useRouter();
   const { loading: authLoading } = useAuthGuard([]); // Require authentication
   const [loading, setLoading] = useState(false);
-  const [userLoading, setUserLoading] = useState(true);
-  const [userRole, setUserRole] = useState(null);
+  const [session, setSession] = useState(null); // data /me: akun + pendaftaran UMKM miliknya
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [justSubmitted, setJustSubmitted] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
 
   // Form state
@@ -26,27 +51,32 @@ export default function GabungUMKMPage() {
     estimasi_volume_sampah: "",
     jam_operasional: "",
     dokumen_url: "",
+    city: "",
   });
+  const [location, setLocation] = useState(null); // { lat, lon } dari pemilih peta
+  const [coordsValid, setCoordsValid] = useState(true);
 
-  // Check user role to prevent UMKM from re-registering
-  useEffect(() => {
-    function checkUserRole() {
-      try {
-        const user = getUser();
-        if (user && user.role) {
-          setUserRole(user.role);
-        }
-      } catch (err) {
-        console.error("Failed to get user role:", err);
-      } finally {
-        setUserLoading(false);
+  // Status pendaftaran selalu dari server, dan sesi ikut disegarkan kalau role sudah berubah.
+  const loadStatus = useCallback(async () => {
+    try {
+      const data = await refreshSession();
+      if (!data) {
+        router.replace("/login");
+        return;
       }
+      setSession(data);
+      setJustSubmitted(false);
+      setLoadError("");
+    } catch (err) {
+      if (err.status === 401) router.replace("/login");
+      else setLoadError(err.message);
     }
+  }, [router]);
 
-    if (!authLoading) {
-      checkUserRole();
-    }
-  }, [authLoading]);
+  useEffect(() => {
+    if (authLoading) return;
+    queueMicrotask(loadStatus);
+  }, [authLoading, loadStatus]);
 
   const handleChange = (e) => {
     setFormData({
@@ -60,17 +90,24 @@ export default function GabungUMKMPage() {
     setLoading(true);
     setError("");
 
+    if (!location) {
+      setError("Titik lokasi toko wajib dipilih di peta.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const data = await apiFetch('/umkm/register', {
         method: 'POST',
-        body: formData
+        body: { ...formData, latitude: location.lat, longitude: location.lon }
       });
 
       if (!data.success) {
         throw new Error(data.error?.message || "Gagal mengirim pendaftaran");
       }
 
-      setSuccess(true);
+      setSession((prev) => ({ ...prev, umkm_profile: data.data.profile }));
+      setJustSubmitted(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -78,8 +115,8 @@ export default function GabungUMKMPage() {
     }
   };
 
-  // Show loading while auth/role is being checked
-  if (authLoading || userLoading) {
+  // Tunggu status dari server, supaya formulir kosong tidak sempat muncul untuk yang sudah mendaftar
+  if (authLoading || (!session && !loadError)) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <div style={{ textAlign: "center" }}>
@@ -89,45 +126,64 @@ export default function GabungUMKMPage() {
     );
   }
 
-  // If user is already UMKM, show message (no re-registration)
-  if (userRole === "UMKM") {
+  if (loadError) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
-        <div style={{ maxWidth: "600px", textAlign: "center", background: "var(--card-bg)", padding: "3rem", borderRadius: "12px", boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "48px", color: "var(--warning-color)", marginBottom: "1rem" }}>ℹ️</div>
-          <h2 style={{ color: "var(--text-main)", marginBottom: "1rem" }}>Anda Sudah Terdaftar</h2>
-          <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>
-            Akun Anda sudah terdaftar sebagai UMKM. Anda dapat mengelola bisnis Anda melalui dashboard.
-          </p>
-          <div style={{ display: "flex", gap: "1rem", justifyContent: "center" }}>
-            <Link href="/dashboard" style={{ color: "var(--primary-color)", textDecoration: "none", fontWeight: "500" }}>
-              Ke Dashboard →
-            </Link>
-            <Link href="/mitra" style={{ color: "var(--text-muted)", textDecoration: "none" }}>
-              Kembali
-            </Link>
-          </div>
-        </div>
-      </div>
+      <StatusCard icon="⚠️" title="Status Belum Bisa Dimuat">
+        <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>{loadError}</p>
+        <button type="button" onClick={loadStatus} style={cardButtonStyle}>Coba Lagi</button>
+      </StatusCard>
     );
   }
 
-  // Success screen
-  if (success) {
+  const view = umkmApplicationView(session);
+
+  if (view === "approved") {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
-        <div style={{ maxWidth: "600px", textAlign: "center", background: "var(--card-bg)", padding: "3rem", borderRadius: "12px", boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "48px", color: "var(--success-color)", marginBottom: "1rem" }}>✓</div>
-          <h2 style={{ color: "var(--text-main)", marginBottom: "1rem" }}>Pendaftaran Berhasil!</h2>
-          <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>
-            Terima kasih telah mendaftar sebagai UMKM SavePlate. Aplikasi Anda akan diverifikasi oleh tim kami dalam 3-7 hari kerja.
-            Anda akan menerima notifikasi melalui email.
-          </p>
-          <Link href="/dashboard" style={{ color: "var(--primary-color)", textDecoration: "none", fontWeight: "500" }}>
-            Ke Dashboard →
-          </Link>
+      <StatusCard icon="✓" title="Anda Sudah Terdaftar">
+        <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>
+          Akun Anda sudah terdaftar sebagai UMKM. Anda dapat mengelola bisnis Anda melalui dashboard.
+        </p>
+        <CardLinks href="/dashboard" label="Ke Dashboard →" />
+      </StatusCard>
+    );
+  }
+
+  if (view === "suspended") {
+    return (
+      <StatusCard icon="⚠️" title="Akun Sedang Ditangguhkan">
+        <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>
+          Pendaftaran UMKM Anda sudah disetujui, tetapi dashboard tidak bisa dibuka selama akun ditangguhkan. Hubungi Admin untuk informasi lebih lanjut.
+        </p>
+        <CardLinks href="/help-center" label="Ke Pusat Bantuan →" />
+      </StatusCard>
+    );
+  }
+
+  if (view === "pending") {
+    return (
+      <StatusCard icon="⏳" title={justSubmitted ? "Pendaftaran Terkirim" : "Menunggu Verifikasi Admin"}>
+        <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>
+          Pendaftaran <strong>{session.umkm_profile.nama_bisnis}</strong> sedang ditinjau Admin, biasanya 3-7 hari kerja.
+          Buka lagi halaman ini untuk melihat hasilnya. Setelah disetujui, Dashboard UMKM bisa langsung dibuka tanpa login ulang.
+        </p>
+        <button type="button" onClick={loadStatus} style={cardButtonStyle}>Perbarui Status</button>
+        <CardLinks href="/" label="Ke Beranda →" />
+      </StatusCard>
+    );
+  }
+
+  if (view === "rejected") {
+    return (
+      <StatusCard icon="❌" title="Pendaftaran Ditolak">
+        <p style={{ color: "var(--text-muted)", marginBottom: "1rem" }}>
+          Pendaftaran <strong>{session.umkm_profile.nama_bisnis}</strong> belum dapat disetujui.
+        </p>
+        <div style={{ background: "#fee", border: "1px solid var(--danger-color)", color: "var(--danger-color)", padding: "1rem", borderRadius: "8px", marginBottom: "1rem", textAlign: "left", overflowWrap: "anywhere" }}>
+          <strong>Alasan:</strong> {session.umkm_profile.rejection_reason || "Tidak dicantumkan."}
         </div>
-      </div>
+        <p style={{ color: "var(--text-muted)", marginBottom: "2rem" }}>Hubungi Admin untuk informasi lebih lanjut.</p>
+        <CardLinks href="/help-center" label="Ke Pusat Bantuan →" />
+      </StatusCard>
     );
   }
 
@@ -186,13 +242,7 @@ export default function GabungUMKMPage() {
                 style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px" }}
               >
                 <option value="">-- Pilih Jenis --</option>
-                <option value="restoran">Restoran</option>
-                <option value="cafe">Café</option>
-                <option value="bakery">Bakery</option>
-                <option value="katering">Katering</option>
-                <option value="hotel">Hotel</option>
-                <option value="warteg">Warteg</option>
-                <option value="lainnya">Lainnya</option>
+                {BUSINESS_TYPES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
             </div>
 
@@ -210,6 +260,31 @@ export default function GabungUMKMPage() {
                 style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px", resize: "vertical" }}
                 placeholder="Alamat lengkap lokasi usaha"
               />
+            </div>
+
+            {/* Kota & Titik Lokasi (wajib, dipakai rekomendasi) */}
+            <div style={{ marginBottom: "1.5rem" }}>
+              <label htmlFor="city" style={{ display: "block", fontWeight: "600", color: "var(--text-main)", marginBottom: "0.5rem" }}>
+                Kota <span style={{ color: "var(--danger-color)" }}>*</span>
+              </label>
+              <select
+                id="city"
+                name="city"
+                value={formData.city}
+                onChange={handleChange}
+                required
+                style={{ width: "100%", padding: "0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", fontSize: "16px" }}
+              >
+                <option value="">-- Pilih Kota --</option>
+                {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div style={{ marginBottom: "1.5rem" }}>
+              <label style={{ display: "block", fontWeight: "600", color: "var(--text-main)", marginBottom: "0.5rem" }}>
+                Titik Lokasi Toko <span style={{ color: "var(--danger-color)" }}>*</span>
+              </label>
+              <LocationPicker value={location} onChange={setLocation} onValidityChange={setCoordsValid} />
+              <small style={{ color: "var(--text-muted)", fontSize: "14px" }}>Klik peta atau geser pin ke lokasi pickup toko.</small>
             </div>
 
             {/* Kontak Telepon & Estimasi Volume Sampah (2 kolom) */}
@@ -301,17 +376,17 @@ export default function GabungUMKMPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading || !agreedToTerms}
+              disabled={loading || !agreedToTerms || !coordsValid}
               style={{
                 width: "100%",
                 padding: "1rem",
-                background: (loading || !agreedToTerms) ? "var(--text-muted)" : "var(--primary-color)",
+                background: (loading || !agreedToTerms || !coordsValid) ? "var(--text-muted)" : "var(--primary-color)",
                 color: "white",
                 border: "none",
                 borderRadius: "8px",
                 fontSize: "16px",
                 fontWeight: "600",
-                cursor: (loading || !agreedToTerms) ? "not-allowed" : "pointer",
+                cursor: (loading || !agreedToTerms || !coordsValid) ? "not-allowed" : "pointer",
               }}
             >
               {loading ? "Mengirim..." : "Kirim Pendaftaran"}

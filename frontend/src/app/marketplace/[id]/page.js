@@ -33,12 +33,14 @@ import {
   Sun,
 } from "lucide-react";
 import {
+  cardTimer,
+  closingSoon,
   computeProductScore,
-  fallbackMarketplaceProducts,
+  displayedRecommendations,
   fetchMarketplaceProduct,
   fetchRecommendedProducts,
-  normalizeMarketplaceProduct,
 } from "@/lib/marketplace";
+import { ORDER_ERROR_MESSAGES } from "@/lib/orders";
 import { foodScoreBand, rescueTimeColor, rescueTimeParts } from "@/lib/foodScore";
 import {
   classifyReviewText,
@@ -47,7 +49,7 @@ import {
   fetchUmkmKeywordSafety,
   normalizeSafetyLevel,
 } from "@/lib/reviews";
-import { computeCheckoutPricing } from "@/lib/pricing";
+import { computeCheckoutPricing, unitPrice, isAutoDiscounted } from "@/lib/pricing";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
@@ -118,10 +120,11 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const id = String(params.id || "");
   const { items, count, addItem } = useCart();
-  const [product, setProduct] = useState(() => fallbackMarketplaceProducts.map(normalizeMarketplaceProduct).find((item) => item.id === id));
+  const [product, setProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [notice, setNotice] = useState("");
-  const [dataSource, setDataSource] = useState("fallback");
+  const [dataSource, setDataSource] = useState("api");
+  const [unavailableCode, setUnavailableCode] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -134,6 +137,7 @@ export default function ProductDetailPage() {
       const result = await fetchMarketplaceProduct(id);
       setProduct(result.product);
       setDataSource(result.source);
+      setUnavailableCode(result.unavailableCode || null);
     } finally {
       setIsLoading(false);
       setIsRefetching(false);
@@ -150,12 +154,10 @@ export default function ProductDetailPage() {
     async function loadRelated() {
       try {
         const res = await fetchRecommendedProducts({ productId: id, limit: 4 });
-        const nowTs = Date.now();
-        const filtered = (res.products || []).filter((p) => {
-          if (String(p.id) === id) return false;
-          const { score, remainingSeconds } = computeProductScore(p, nowTs, 0);
-          return score > 0 && remainingSeconds > 0;
-        }).slice(0, 4);
+        // AC-MFR tidak disaring Food Score; produk yang sedang dibuka tetap tidak ditampilkan.
+        const filtered = displayedRecommendations(res, { now: Date.now() })
+          .filter((p) => String(p.id) !== id)
+          .slice(0, 4);
         if (active) setRelatedProducts(filtered);
       } catch {
         if (active) setRelatedProducts([]);
@@ -233,6 +235,36 @@ export default function ProductDetailPage() {
     );
   }
 
+  if (!product && dataSource === "error") {
+    return (
+      <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
+        <SavePlateNavbar />
+        <main role="alert" style={{ maxWidth: '600px', margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
+          <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#1d1d1d', marginBottom: '16px' }}>Gagal memuat produk</h1>
+          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>Server tidak terjangkau. Periksa koneksi lalu coba lagi.</p>
+          <button type="button" onClick={handleRetry} disabled={isRefetching} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', border: 'none', borderRadius: '24px', fontSize: '14px', fontWeight: '600', cursor: isRefetching ? 'wait' : 'pointer' }}>
+            <RefreshCw size={16} aria-hidden="true" /> {isRefetching ? 'Memuat...' : 'Coba Lagi'}
+          </button>
+        </main>
+      </div>
+    );
+  }
+
+  if (!product && ORDER_ERROR_MESSAGES[unavailableCode]) {
+    return (
+      <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
+        <SavePlateNavbar />
+        <main role="status" style={{ maxWidth: '600px', margin: '0 auto', padding: '80px 32px', textAlign: 'center' }}>
+          <h1 style={{ fontSize: '28px', fontWeight: '700', color: '#1d1d1d', marginBottom: '16px' }}>Produk tidak tersedia</h1>
+          <p style={{ fontSize: '15px', color: '#6b7280', marginBottom: '32px', lineHeight: '1.6' }}>{ORDER_ERROR_MESSAGES[unavailableCode]}</p>
+          <Link href="/marketplace" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 24px', background: '#16a34a', color: 'white', borderRadius: '24px', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
+            <ArrowLeft size={16} /> Kembali ke Marketplace
+          </Link>
+        </main>
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div style={{ background: '#ffffff', minHeight: '100vh', fontFamily: '"Plus Jakarta Sans", sans-serif' }}>
@@ -273,7 +305,8 @@ export default function ProductDetailPage() {
     );
   }
 
-  const savings = product.original_price - product.rescue_price;
+  const price = unitPrice(product);
+  const savings = product.original_price - price;
   const reviewAverage = displayReviews.length ? (displayReviews.reduce((sum, review) => sum + review.rating, 0) / displayReviews.length).toFixed(1) : null;
   const hasSafetyBadge = displayReviews.length >= 1 || hasKeywordData || Boolean(normalizeSafetyLevel(product?.safety_level));
   const safetyBadgeStyle = safety.level.key === "gawat"
@@ -282,18 +315,20 @@ export default function ProductDetailPage() {
       ? { bg: "#fef3c7", color: "#d97706" }
       : { bg: "#eaf8ec", color: "#0b7a3b" };
 
-  // Timer Rescue Cerdas menggunakan remainingSeconds dari Food Score (sumber yang sama dengan badge timer di list)
-  const time = rescueTimeParts(remainingSeconds);
+  // Timer Rescue Cerdas & "Ambil sebelum": sama dengan kartu grid (pickup_deadline, fallback expires_at).
+  // Skor FRS & status expired tetap dari expires_at (remainingSeconds).
+  const pickupTimer = cardTimer(product, now);
+  const buyClosed = expired || pickupTimer.ended;
+  const time = rescueTimeParts(pickupTimer.seconds);
   const countdownHours = String(time.hours).padStart(2, '0');
   const countdownMinutes = String(time.minutes).padStart(2, '0');
   const countdownSeconds = String(time.seconds).padStart(2, '0');
   // Progress bar menunjukkan proporsi waktu tersisa (asumsi window 4 jam untuk produk fresh)
-  const progressPercent = Math.min(100, Math.max(0, (remainingSeconds / 14400) * 100));
-  // Deadline dinamis berdasarkan remainingSeconds
-  const deadlineTime = new Date(now + remainingSeconds * 1000);
+  const progressPercent = Math.min(100, Math.max(0, (pickupTimer.seconds / 14400) * 100));
+  const deadlineTime = new Date(now + pickupTimer.seconds * 1000);
   const deadlineHour = String(deadlineTime.getHours()).padStart(2, '0');
   const deadlineMinute = String(deadlineTime.getMinutes()).padStart(2, '0');
-  const totalPrice = computeCheckoutPricing(product.rescue_price, quantity).total;
+  const totalPrice = computeCheckoutPricing(price, quantity).total;
 
   // Cek qty produk ini yang sudah ada di cart
   const itemInCart = items.find(item => item.id === product.id);
@@ -412,6 +447,7 @@ export default function ProductDetailPage() {
                 <Clock size={14} color="#666666" />
                 <span>Ambil sebelum {deadlineHour}:{deadlineMinute}</span>
               </div>
+              {closingSoon(product, now) && <span className="acmfr-label is-high">Segera berakhir</span>}
             </div>
 
             {/* Stock pill */}
@@ -424,9 +460,9 @@ export default function ProductDetailPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px' }}>
                 <span style={{ fontSize: '40px', fontWeight: '700', color: '#0b7a3b' }}>
-                  {formatRupiah(product.rescue_price)}
+                  {formatRupiah(price)}
                 </span>
-                {product.original_price > product.rescue_price && (
+                {product.original_price > price && (
                   <span style={{ fontSize: '16px', color: '#999999', textDecoration: 'line-through' }}>
                     {formatRupiah(product.original_price)}
                   </span>
@@ -436,6 +472,9 @@ export default function ProductDetailPage() {
                 <div style={{ display: 'inline-flex', alignItems: 'center', background: '#eaf8ec', padding: '4px 10px', borderRadius: '9999px', fontSize: '10px', fontWeight: '600', color: '#0b7a3b', width: 'fit-content' }}>
                   Hemat {formatRupiah(savings)}
                 </div>
+              )}
+              {isAutoDiscounted(product) && (
+                <span style={{ fontSize: '11px', fontWeight: '600', color: '#0b7a3b' }}>Harga turun otomatis mendekati batas ambil</span>
               )}
             </div>
 
@@ -476,18 +515,18 @@ export default function ProductDetailPage() {
               </div>
             </div>
 
-            {/* Primary CTA - disabled jika expired */}
-            <button onClick={reserveProduct} disabled={expired} style={{ width: '100%', height: '48px', background: expired ? '#e8e8e8' : '#0b7a3b', color: expired ? '#999999' : 'white', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: expired ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-              {expired ? 'Rescue Berakhir' : `Selamatkan Sekarang · ${formatRupiah(totalPrice)}`}
+            {/* Primary CTA - nonaktif jika expired atau batas ambil lewat */}
+            <button onClick={reserveProduct} disabled={buyClosed} style={{ width: '100%', height: '48px', background: buyClosed ? '#e8e8e8' : '#0b7a3b', color: buyClosed ? '#999999' : 'white', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: buyClosed ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+              {buyClosed ? 'Rescue Berakhir' : `Selamatkan Sekarang · ${formatRupiah(totalPrice)}`}
             </button>
 
             {/* Secondary CTA */}
             <button
               onClick={handleAddToCart}
-              disabled={!canAddMore || expired}
-              style={{ width: '100%', height: '48px', background: (!canAddMore || expired) ? '#e8e8e8' : '#eaf8ec', color: (!canAddMore || expired) ? '#999999' : '#0b7a3b', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: (!canAddMore || expired) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              disabled={!canAddMore || buyClosed}
+              style={{ width: '100%', height: '48px', background: (!canAddMore || buyClosed) ? '#e8e8e8' : '#eaf8ec', color: (!canAddMore || buyClosed) ? '#999999' : '#0b7a3b', border: 'none', borderRadius: '16px', fontSize: '13px', fontWeight: '600', cursor: (!canAddMore || buyClosed) ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
             >
-              <ShoppingCart size={16} color={(!canAddMore || expired) ? '#999999' : '#0b7a3b'} />
+              <ShoppingCart size={16} color={(!canAddMore || buyClosed) ? '#999999' : '#0b7a3b'} />
               {!canAddMore ? `Stok di Keranjang (${qtyInCart}/${product.stock})` : 'Tambah ke Keranjang'}
             </button>
           </div>
@@ -504,6 +543,11 @@ export default function ProductDetailPage() {
               // Deskripsi
               if (product.description) {
                 details.push({ label: 'Deskripsi', text: product.description });
+              }
+
+              // Alergen: kosong = tidak ditampilkan
+              if (Array.isArray(product.allergens) && product.allergens.length > 0) {
+                details.push({ label: 'Alergen', text: `Mengandung: ${product.allergens.join(', ')}` });
               }
 
               // Kemasan
@@ -789,8 +833,8 @@ export default function ProductDetailPage() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 234px)', gap: '20px' }}>
               {relatedProducts.map((item) => {
-                const { score, remainingSeconds } = computeProductScore(item, now, 0);
-                const time = rescueTimeParts(remainingSeconds);
+                const timer = cardTimer(item, now);
+                const time = rescueTimeParts(timer.seconds);
                 const timerDisplay = `${String(time.hours).padStart(2, '0')}:${String(time.minutes).padStart(2, '0')}`;
 
                 return (
@@ -799,8 +843,8 @@ export default function ProductDetailPage() {
                       <div style={{ position: 'relative', height: '174px', background: '#eaf8ec' }}>
                         <img src={item.photo_url || "/detail/related-1.png"} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         {item.hasRealTimer && (
-                          <div style={{ position: 'absolute', top: '12px', left: '12px', background: 'rgba(225, 113, 0, 0.9)', color: 'white', padding: '4px 7px', borderRadius: '9999px', fontSize: '9px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            ⏱ {timerDisplay}
+                          <div title={`${timer.label} ${timerDisplay}`} style={{ position: 'absolute', top: '12px', left: '12px', background: 'rgba(225, 113, 0, 0.9)', color: 'white', padding: '4px 7px', borderRadius: '9999px', fontSize: '9px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                            ⏱ {timer.label} {timerDisplay}
                           </div>
                         )}
                         {item.discountPercent > 0 && (
@@ -823,8 +867,8 @@ export default function ProductDetailPage() {
                           </div>
                         )}
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                          <span style={{ fontSize: '11.6px', fontWeight: '700', color: '#0b7a3b' }}>{formatRupiah(item.rescue_price)}</span>
-                          {item.original_price > item.rescue_price && (
+                          <span style={{ fontSize: '11.6px', fontWeight: '700', color: '#0b7a3b' }}>{formatRupiah(unitPrice(item))}</span>
+                          {item.original_price > unitPrice(item) && (
                             <span style={{ fontSize: '9.9px', color: '#bbbbbb', textDecoration: 'line-through' }}>{formatRupiah(item.original_price)}</span>
                           )}
                         </div>

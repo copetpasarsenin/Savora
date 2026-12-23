@@ -10,16 +10,16 @@ const (
 
 // Order statuses
 const (
-	OrderCreated          = "CREATED"
-	OrderPaymentPending   = "PAYMENT_PENDING"
-	OrderPaid             = "PAID"
-	OrderPaymentFailed    = "PAYMENT_FAILED"
-	OrderReadyForPickup   = "READY_FOR_PICKUP"
-	OrderCompleted        = "COMPLETED"
-	OrderNoShow           = "NO_SHOW"
-	OrderCancelled        = "CANCELLED"
-	OrderExpired          = "EXPIRED"
-	OrderHelpRequested    = "HELP_REQUESTED"
+	OrderCreated        = "CREATED"
+	OrderPaymentPending = "PAYMENT_PENDING"
+	OrderPaid           = "PAID"
+	OrderPaymentFailed  = "PAYMENT_FAILED"
+	OrderReadyForPickup = "READY_FOR_PICKUP"
+	OrderCompleted      = "COMPLETED"
+	OrderNoShow         = "NO_SHOW"
+	OrderCancelled      = "CANCELLED"
+	OrderExpired        = "EXPIRED"
+	OrderHelpRequested  = "HELP_REQUESTED"
 )
 
 // Payment methods
@@ -29,11 +29,11 @@ const (
 
 // Payment statuses
 const (
-	PaymentUnpaid   = "UNPAID"
-	PaymentPending  = "PENDING"
-	PaymentPaid     = "PAID"
-	PaymentFailed   = "FAILED"
-	PaymentExpired  = "EXPIRED"
+	PaymentUnpaid  = "UNPAID"
+	PaymentPending = "PENDING"
+	PaymentPaid    = "PAID"
+	PaymentFailed  = "FAILED"
+	PaymentExpired = "EXPIRED"
 )
 
 // Keyword levels for safety badge

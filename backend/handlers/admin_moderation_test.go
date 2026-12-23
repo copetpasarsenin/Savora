@@ -10,24 +10,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/joho/godotenv"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 )
 
 // setupModerationTestDB initializes test database connection
 func setupModerationTestDB(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping DB integration test in -short mode")
-	}
-	if database.DB == nil {
-		godotenv.Load("../.env")
-		database.ConnectDB()
-
-		if database.DB == nil {
-			t.Skip("Database not connected, skipping integration test")
-		}
-	}
+	requireTestDB(t)
 
 	// Auto migrate tables
 	database.DB.AutoMigrate(&models.User{})
@@ -46,18 +35,6 @@ func setupModerationTestDB(t *testing.T) {
 	`)
 }
 
-// cleanupModerationTestData removes test data after test
-func cleanupModerationTestData(_ *testing.T, userIDs ...uint) {
-	if database.DB != nil {
-		for _, userID := range userIDs {
-			if userID > 0 {
-				database.DB.Delete(&models.User{}, userID)
-				database.DB.Exec("DELETE FROM audit_logs WHERE target_id = ? AND target_type = 'USER'", userID)
-			}
-		}
-	}
-}
-
 // TestModerateUserHandler_Warning tests warning action
 func TestModerateUserHandler_Warning(t *testing.T) {
 	setupModerationTestDB(t)
@@ -73,7 +50,7 @@ func TestModerateUserHandler_Warning(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupModerationTestData(t, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test target user (UMKM)
 	targetUser := models.User{
@@ -86,7 +63,7 @@ func TestModerateUserHandler_Warning(t *testing.T) {
 	if err := database.DB.Create(&targetUser).Error; err != nil {
 		t.Fatalf("Failed to create target user: %v", err)
 	}
-	defer cleanupModerationTestData(t, targetUser.ID)
+	cleanupUser(t, targetUser.ID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -165,7 +142,7 @@ func TestModerateUserHandler_Suspend(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupModerationTestData(t, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test target user (UMKM with ACTIVE status)
 	targetUser := models.User{
@@ -178,7 +155,7 @@ func TestModerateUserHandler_Suspend(t *testing.T) {
 	if err := database.DB.Create(&targetUser).Error; err != nil {
 		t.Fatalf("Failed to create target user: %v", err)
 	}
-	defer cleanupModerationTestData(t, targetUser.ID)
+	cleanupUser(t, targetUser.ID)
 
 	// Setup Fiber app
 	app := fiber.New()
@@ -257,7 +234,7 @@ func TestModerateUserHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&adminUser).Error; err != nil {
 		t.Fatalf("Failed to create admin user: %v", err)
 	}
-	defer cleanupModerationTestData(t, adminUser.ID)
+	cleanupUser(t, adminUser.ID)
 
 	// Create test target user (SUSPENDED status)
 	targetUser := models.User{
@@ -270,7 +247,7 @@ func TestModerateUserHandler_Approve(t *testing.T) {
 	if err := database.DB.Create(&targetUser).Error; err != nil {
 		t.Fatalf("Failed to create target user: %v", err)
 	}
-	defer cleanupModerationTestData(t, targetUser.ID)
+	cleanupUser(t, targetUser.ID)
 
 	// Setup Fiber app
 	app := fiber.New()

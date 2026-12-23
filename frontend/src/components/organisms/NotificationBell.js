@@ -6,7 +6,7 @@ import { useNotifications } from '@/context/NotificationContext';
 import './NotificationBell.css';
 
 export default function NotificationBell() {
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { notifications, unreadCount, loading, error, markAsRead, markAllAsRead, refresh } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
 
   const handleMarkAsRead = (notificationId, e) => {
@@ -122,7 +122,13 @@ export default function NotificationBell() {
               maxHeight: '300px',
             }}
           >
-            {notifications.length === 0 ? (
+            {error && (
+              <div role="alert" className="notification-error">
+                <span>{error}</span>
+                <button type="button" onClick={refresh}>Coba lagi</button>
+              </div>
+            )}
+            {notifications.length === 0 ? !error && (
               <div
                 style={{
                   padding: '24px 16px',
@@ -131,7 +137,7 @@ export default function NotificationBell() {
                   fontSize: '0.9rem',
                 }}
               >
-                Tidak ada notifikasi
+                {loading ? 'Memuat notifikasi...' : 'Tidak ada notifikasi'}
               </div>
             ) : (
               notifications.map((notif) => (

@@ -3,23 +3,190 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"github.com/saveplate/backend/services/acmfr"
+	"gorm.io/gorm"
 )
+
+var (
+	errProductNameRequired  = errors.New("Nama produk wajib diisi")
+	errProductStockNegative = errors.New("Stok produk tidak boleh negatif")
+	errProductWeightInvalid = errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
+	errMinPriceInvalid      = errors.New("Harga dinamis aktif: harga minimum wajib lebih dari 0 dan tidak melebihi harga rescue")
+	errMinPriceOutOfRange   = errors.New("Harga minimum tidak boleh negatif atau melebihi harga rescue")
+
+	errPickupNeedsExpiry = errors.New("Tenggat ambil butuh waktu kedaluwarsa (expires_at)")
+	errPickupInPast      = errors.New("Tenggat ambil harus setelah waktu sekarang")
+	errPickupAfterExpiry = errors.New("Tenggat ambil tidak boleh melewati waktu kedaluwarsa")
+	errUmkmIDRequired    = errors.New("Admin wajib mengirim umkm_id pemilik produk")
+	errUmkmIDNotFound    = errors.New("umkm_id tidak ditemukan")
+	errUmkmIDNotUmkm     = errors.New("umkm_id harus milik user ber-role UMKM")
+	errUmkmIDNotApproved = errors.New("umkm_id harus milik UMKM dengan profil APPROVED")
+)
+
+// productInputErrors: error validasi create/update produk -> code stabil di respons 422 dan 400.
+// Code lain di respons 400 (tanpa sentinel): PRODUCT_BODY_INVALID, PRODUCT_CATEGORY_INVALID, PRODUCT_TAG_INVALID.
+var productInputErrors = []struct {
+	err  error
+	code string
+}{
+	{errProductNameRequired, "PRODUCT_NAME_REQUIRED"},
+	{errProductStockNegative, "PRODUCT_STOCK_NEGATIVE"},
+	{errProductWeightInvalid, "PRODUCT_WEIGHT_INVALID"},
+	{errMinPriceInvalid, "PRODUCT_MIN_PRICE_INVALID"},
+	{errMinPriceOutOfRange, "PRODUCT_MIN_PRICE_INVALID"},
+	{models.ErrAllergenInvalid, "PRODUCT_ALLERGEN_INVALID"},
+	{errPickupNeedsExpiry, "PICKUP_NEEDS_EXPIRES_AT"},
+	{errPickupInPast, "PICKUP_IN_PAST"},
+	{errPickupAfterExpiry, "PICKUP_AFTER_EXPIRY"},
+	{errUmkmIDRequired, "UMKM_ID_REQUIRED"},
+	{errUmkmIDNotFound, "UMKM_ID_NOT_FOUND"},
+	{errUmkmIDNotUmkm, "UMKM_ID_NOT_UMKM"},
+	{errUmkmIDNotApproved, "UMKM_ID_NOT_APPROVED"},
+}
+
+func productErrorBody(err error) fiber.Map {
+	body := fiber.Map{"error": err.Error()}
+	for _, e := range productInputErrors {
+		if errors.Is(err, e.err) {
+			body["code"] = e.code
+		}
+	}
+	return body
+}
+
+func productInputError(c *fiber.Ctx, err error) error {
+	return c.Status(fiber.StatusUnprocessableEntity).JSON(productErrorBody(err))
+}
+
+// badRequest: 400 dengan "error" (pesan) + "code" dari productInputErrors.
+func badRequest(c *fiber.Ctx, err error) error {
+	return c.Status(fiber.StatusBadRequest).JSON(productErrorBody(err))
+}
+
+// badRequestCode: 400 untuk error tanpa sentinel (pesan dinamis / parse body).
+func badRequestCode(c *fiber.Ctx, code, msg string) error {
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg, "code": code})
+}
 
 func validateProductInput(name string, stock int, weightPerPortion float64) error {
 	if strings.TrimSpace(name) == "" {
-		return errors.New("Nama produk wajib diisi")
+		return errProductNameRequired
 	}
 	if stock < 0 {
-		return errors.New("Stok produk tidak boleh negatif")
+		return errProductStockNegative
 	}
 	if weightPerPortion <= 0 {
-		return errors.New("Berat per porsi wajib diisi dan harus lebih dari 0 gram")
+		return errProductWeightInvalid
+	}
+	return nil
+}
+
+// validateMinPrice: aturan harga F7 atas nilai efektif (create, atau tersimpan ⊕ yang ditulis update).
+// Selalu: min_price 0 (belum diisi) atau 0 < min_price <= rescue_price. requireMin (harga dinamis on):
+// min_price wajib diisi. Satu-satunya validasi harga; dipakai CreateProduct dan UpdateProduct.
+func validateMinPrice(requireMin bool, rescuePrice, minPrice float64) error {
+	if services.ValidMinPrice(minPrice, rescuePrice) {
+		return nil
+	}
+	if requireMin {
+		return errMinPriceInvalid
+	}
+	if minPrice != 0 {
+		return errMinPriceOutOfRange
+	}
+	return nil
+}
+
+func invalidCategoryMessage() string {
+	return "Kategori tidak valid. Pilih salah satu: " + strings.Join(models.CanonicalCategories, ", ")
+}
+
+// categoryForUpdate: kosong = tidak diubah; alias/kanonik -> kanonik; kategori lama yang
+// tak dikenal tetap diterima bila dikirim ulang apa adanya (produk lama tetap bisa diedit).
+func categoryForUpdate(sent, stored string) (string, bool) {
+	raw := strings.TrimSpace(sent)
+	if raw == "" {
+		return "", true
+	}
+	if canon, ok := models.NormalizeCategory(raw); ok {
+		return canon, true
+	}
+	if strings.EqualFold(raw, strings.TrimSpace(stored)) {
+		return stored, true
+	}
+	return "", false
+}
+
+// resolveCreatePickupDeadline: kosong -> = expiresAt; diisi -> wajib > now dan <= expiresAt.
+func resolveCreatePickupDeadline(pickup, expires *time.Time, now time.Time) (*time.Time, error) {
+	if pickup == nil {
+		return expires, nil
+	}
+	return pickup, checkPickupDeadline(*pickup, expires, now)
+}
+
+// pickupDeadlineForUpdate mengembalikan nilai baru pickup_deadline, atau nil = kolom tidak diubah.
+// Tidak dikirim tapi expires_at berubah: ikut expires_at baru bila sebelumnya default
+// (kosong / sama dengan expires_at lama) atau kini melewati expires_at baru.
+func pickupDeadlineForUpdate(sentPickup, sentExpires, storedPickup, storedExpires *time.Time, now time.Time) (*time.Time, error) {
+	expires := storedExpires
+	if sentExpires != nil {
+		expires = sentExpires
+	}
+	if sentPickup != nil {
+		return sentPickup, checkPickupDeadline(*sentPickup, expires, now)
+	}
+	if sentExpires == nil {
+		return nil, nil
+	}
+	if storedPickup == nil || storedPickup.After(*sentExpires) || (storedExpires != nil && storedPickup.Equal(*storedExpires)) {
+		return sentExpires, nil
+	}
+	return nil, nil
+}
+
+func checkPickupDeadline(pickup time.Time, expires *time.Time, now time.Time) error {
+	if expires == nil {
+		return errPickupNeedsExpiry
+	}
+	if !pickup.After(now) {
+		return errPickupInPast
+	}
+	if pickup.After(*expires) {
+		return errPickupAfterExpiry
+	}
+	return nil
+}
+
+// initialStockAfterUpdate: InitialStock tidak bisa di-set dari payload; naik hanya saat restock
+// (stok naik dan melebihi InitialStock). Edit lain tidak menyentuh q_0, jadi produk lama
+// (InitialStock 0) tetap memakai fallback ESTIMATED_STOCK_RATIO sampai benar-benar di-restock.
+func initialStockAfterUpdate(storedInitial, storedStock, newStock int) int {
+	if newStock > storedStock && newStock > storedInitial {
+		return newStock
+	}
+	return storedInitial
+}
+
+// adminTargetUMKMError: admin wajib menunjuk user ber-role UMKM dengan profil APPROVED.
+func adminTargetUMKMError(umkmID uint, user *models.User, profile *models.UMKMProfile) error {
+	switch {
+	case umkmID == 0:
+		return errUmkmIDRequired
+	case user == nil || user.ID != umkmID:
+		return errUmkmIDNotFound
+	case strings.ToUpper(user.Role) != models.RoleUmkm:
+		return errUmkmIDNotUmkm
+	case profile == nil || profile.UserID != umkmID || profile.VerificationStatus != models.VerificationApproved:
+		return errUmkmIDNotApproved
 	}
 	return nil
 }
@@ -38,85 +205,201 @@ func canManageProduct(claims *JWTClaims, productUmkmID uint) bool {
 // GetProductsByUMKM returns all products for a UMKM excluding Limbah status
 // (Kedaluwarsa products are returned so the UMKM Kedaluwarsa tab can display them)
 func GetProductsByUMKM(c *fiber.Ctx) error {
-	umkmID := c.Params("umkm_id")
+	umkmID, err := strconv.ParseUint(c.Params("umkm_id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "umkm_id tidak valid"})
+	}
 	var products []models.Product
+	db, now := services.GetDB(), time.Now()
 
-	if err := services.GetDB().
+	if err := db.
 		Where("umkm_id = ? AND status != ?", umkmID, models.ProductStatusLimbah).
 		Order("created_at desc").
 		Find(&products).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		// Detail error DB hanya ke log server, jangan ke klien (CWE-209)
+		log.Printf("GetProductsByUMKM: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
 	}
-
-	return c.JSON(products)
+	// Pemilik tetap melihat semua produknya, termasuk yang sedang diveto GAWAT, beserta statusnya.
+	levels, err := services.SellerSafetyLevels(db, now)
+	if err != nil {
+		log.Printf("GetProductsByUMKM safety levels: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
+	}
+	return c.JSON(withSafetyStatus(products, levels, now))
 }
 
-// MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis & status keamanan UMKM.
+// ProductSafetyStatus = produk + safety_s segar penjualnya (aturan & jendela sama dengan AC-MFR).
+// SafetyBlocked = true: tidak tampil ke pembeli dan tidak bisa dipesan (veto GAWAT, Pers. (1)).
+// DeadlineUnreachable = true: sama, karena sisa waktu ambil < t_buf (veto deadline Pers. (1), t_travel = 0).
+type ProductSafetyStatus struct {
+	models.Product
+	SafetyLevel         string `json:"safety_level"`
+	SafetyBlocked       bool   `json:"safety_blocked"`
+	DeadlineUnreachable bool   `json:"deadline_unreachable"`
+}
+
+func safetyStatusOf(umkmID uint, levels map[uint]string) (string, bool) {
+	lvl := levels[umkmID]
+	if lvl == "" {
+		lvl = models.KeywordAman
+	}
+	return lvl, lvl == models.KeywordGawat
+}
+
+func withSafetyStatus(products []models.Product, levels map[uint]string, now time.Time) []ProductSafetyStatus {
+	out := make([]ProductSafetyStatus, 0, len(products))
+	for _, p := range products {
+		lvl, blocked := safetyStatusOf(p.UmkmID, levels)
+		out = append(out, ProductSafetyStatus{Product: p, SafetyLevel: lvl, SafetyBlocked: blocked,
+			DeadlineUnreachable: services.DeadlineUnreachable(p, now)})
+	}
+	return out
+}
+
+// MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis, status keamanan UMKM, dan harga dinamis F7.
 type MarketplaceProductResponse struct {
 	models.Product
-	UmkmName    string `json:"umkm_name,omitempty"`
-	SafetyLevel string `json:"safety_level,omitempty"`
+	UmkmName    string      `json:"umkm_name,omitempty"`
+	SafetyLevel string      `json:"safety_level,omitempty"`
+	Pricing     acmfr.Price `json:"pricing"`
+	// ClosingSoonAt = batas ambil − t_buf AC-MFR; frontend memberi label "Segera berakhir" bila now > nilai ini.
+	ClosingSoonAt *time.Time `json:"closing_soon_at"`
 }
 
+// Map nama & safety di-key HANYA dengan users.id (= Product.UmkmID). umkm_profiles.id
+// tidak boleh ikut jadi key: bisa bertabrakan dengan users.id penjual lain.
+
 func loadUMKMNameMap() map[uint]string {
-	result := make(map[uint]string)
 	var profiles []models.UMKMProfile
 	if err := services.GetDB().Find(&profiles).Error; err != nil {
-		return result
+		return map[uint]string{}
 	}
+	return buildUMKMNameMap(profiles)
+}
+
+func buildUMKMNameMap(profiles []models.UMKMProfile) map[uint]string {
+	result := make(map[uint]string, len(profiles))
 	for _, p := range profiles {
-		if strings.TrimSpace(p.NamaBisnis) == "" {
+		if p.UserID == 0 || strings.TrimSpace(p.NamaBisnis) == "" {
 			continue
 		}
-		if p.UserID != 0 {
-			result[p.UserID] = p.NamaBisnis
-		}
-		if p.ID != 0 {
-			result[p.ID] = p.NamaBisnis
-		}
+		result[p.UserID] = p.NamaBisnis
 	}
 	return result
 }
 
 func loadUMKMSafetyMap() map[uint]string {
-	result := make(map[uint]string)
 	var scores []models.KeywordScore
 	if err := services.GetDB().Preload("Umkm").Find(&scores).Error; err != nil {
-		return result
+		return map[uint]string{}
 	}
+	result, orphans := buildUMKMSafetyMap(scores)
+	if orphans > 0 {
+		log.Printf("[safety] %d baris keyword_scores tanpa umkm_profiles dilewati (umkm_id tidak bisa dipetakan ke users.id)", orphans)
+	}
+	return result
+}
+
+// buildUMKMSafetyMap: users.id -> safety level, via KeywordScore.Umkm (preload umkm_profiles).
+// Baris tanpa profil tidak dimasukkan dan dikembalikan sebagai jumlah orphan.
+func buildUMKMSafetyMap(scores []models.KeywordScore) (map[uint]string, int) {
+	result := make(map[uint]string, len(scores))
+	orphans := 0
 	for _, s := range scores {
+		if s.Umkm.UserID == 0 {
+			orphans++
+			continue
+		}
 		if strings.TrimSpace(s.SafetyLevel) == "" {
 			continue
 		}
-		result[s.UmkmID] = s.SafetyLevel
-		if s.Umkm.UserID != 0 {
-			result[s.Umkm.UserID] = s.SafetyLevel
-		}
+		result[s.Umkm.UserID] = s.SafetyLevel
 	}
-	return result
+	return result, orphans
 }
 
 // GetActiveMarketplaceProducts
 func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 	var products []models.Product
+	db, now := services.GetDB(), time.Now()
 
-	if err := services.GetDB().Where("status = ?", models.ProductStatusAktif).Order("created_at desc").Find(&products).Error; err != nil {
+	// pickup_deadline lewat = tidak bisa diambil; tanpa pickup_deadline tetap ikut aturan status/expires_at.
+	if err := db.Where("status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", models.ProductStatusAktif, now).Order("created_at desc").Find(&products).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	// Veto GAWAT (Pers. (1)) juga untuk grid/pencarian pembeli; pencarian & filter dilakukan klien atas daftar ini.
+	gawat, err := services.GawatSellerIDs(db, now)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	products = services.ExcludeGawatProducts(products, gawat, 0)
+	products = services.ExcludeDeadlineUnreachable(products, now, 0) // veto deadline Pers. (1), t_travel = 0
 
 	umkmNameByID := loadUMKMNameMap()
 	safetyByUMKM := loadUMKMSafetyMap()
 
 	enriched := make([]MarketplaceProductResponse, 0, len(products))
 	for _, p := range products {
-		enriched = append(enriched, MarketplaceProductResponse{
-			Product:     p,
-			UmkmName:    umkmNameByID[p.UmkmID],
-			SafetyLevel: safetyByUMKM[p.UmkmID],
-		})
+		enriched = append(enriched, marketplaceItem(p, umkmNameByID, safetyByUMKM, priors, now))
 	}
 
 	return c.JSON(enriched)
+}
+
+func marketplaceItem(p models.Product, names, safety map[uint]string, priors acmfr.Priors, now time.Time) MarketplaceProductResponse {
+	return MarketplaceProductResponse{
+		Product:       p,
+		UmkmName:      names[p.UmkmID],
+		SafetyLevel:   safety[p.UmkmID],
+		Pricing:       services.PriceProduct(p, priors, now),
+		ClosingSoonAt: services.ClosingSoonAt(p),
+	}
+}
+
+// GetMarketplaceProduct - GET /api/products/marketplace/:id (detail untuk pembeli).
+// Aturan tayang sama dengan list: Aktif + batas ambil belum lewat -> selain itu 404 PRODUCT_NOT_FOUND;
+// label FTI terblokir (IsFTIBlocked, sama dengan checkout) -> 409 PRODUCT_UNSAFE;
+// penjual GAWAT -> 409 PRODUCT_SAFETY_BLOCKED; sisa waktu < t_buf -> 409 DEADLINE_UNREACHABLE
+// (halaman detail menampilkan "tidak tersedia", bukan 500). Grid (GetActiveMarketplaceProducts) tidak menyaring FTI.
+func GetMarketplaceProduct(c *fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil || id == 0 {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": services.ErrProductNotFound.Error(), "code": "PRODUCT_NOT_FOUND"})
+	}
+	db, now := services.GetDB(), time.Now()
+	var p models.Product
+	err = db.Where("id = ? AND status = ? AND (pickup_deadline IS NULL OR pickup_deadline > ?)", id, models.ProductStatusAktif, now).
+		First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": services.ErrProductNotFound.Error(), "code": "PRODUCT_NOT_FOUND"})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	if services.IsFTIBlocked(p.FoodTrustStatus) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrProductUnsafe.Error(), "code": "PRODUCT_UNSAFE"})
+	}
+	gawat, err := services.SellerIsGawat(db, p.UmkmID, now)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	if gawat {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrProductSafetyBlocked.Error(), "code": "PRODUCT_SAFETY_BLOCKED"})
+	}
+	if services.DeadlineUnreachable(p, now) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": services.ErrDeadlineUnreachable.Error(), "code": "DEADLINE_UNREACHABLE"})
+	}
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(marketplaceItem(p, loadUMKMNameMap(), loadUMKMSafetyMap(), priors, now))
 }
 
 // CreateProduct
@@ -134,17 +417,60 @@ func CreateProduct(c *fiber.Ctx) error {
 	product := new(models.Product)
 
 	if err := c.BodyParser(product); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Cannot parse JSON"})
+		return badRequestCode(c, "PRODUCT_BODY_INVALID", "Cannot parse JSON")
 	}
 
 	if err := validateProductInput(product.Name, product.Stock, product.WeightPerPortion); err != nil {
-		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": err.Error()})
+		return productInputError(c, err)
 	}
+	// Flag nil (tidak dikirim) = default DB true, jadi min_price wajib sah.
+	if err := validateMinPrice(product.DynamicPricingOn(), product.RescuePrice, product.MinPrice); err != nil {
+		return productInputError(c, err)
+	}
+	allergens, err := models.ValidateAllergens(product.Allergens)
+	if err != nil {
+		return productInputError(c, err)
+	}
+	product.Allergens = allergens
+
+	category, ok := models.NormalizeCategory(product.Category)
+	if !ok {
+		return badRequestCode(c, "PRODUCT_CATEGORY_INVALID", invalidCategoryMessage())
+	}
+	product.Category = category
 
 	// Paksa umkm_id dari JWT untuk role UMKM agar tidak bisa spoof milik UMKM lain
 	if roleUpper == models.RoleUmkm {
 		product.UmkmID = claims.UserID
+	} else {
+		var owner *models.User
+		var profile *models.UMKMProfile
+		if product.UmkmID != 0 {
+			var u models.User
+			if services.GetDB().First(&u, product.UmkmID).Error == nil {
+				owner = &u
+			}
+			var p models.UMKMProfile
+			if services.GetDB().Where("user_id = ?", product.UmkmID).First(&p).Error == nil {
+				profile = &p
+			}
+		}
+		if err := adminTargetUMKMError(product.UmkmID, owner, profile); err != nil {
+			return badRequest(c, err)
+		}
 	}
+
+	product.InitialStock = product.Stock
+	pickup, err := resolveCreatePickupDeadline(product.PickupDeadline, product.ExpiresAt, time.Now())
+	if err != nil {
+		return badRequest(c, err)
+	}
+	product.PickupDeadline = pickup
+	tags, err := models.NormalizeTags(product.Tags)
+	if err != nil {
+		return badRequestCode(c, "PRODUCT_TAG_INVALID", err.Error())
+	}
+	product.Tags = tags
 
 	if strings.TrimSpace(product.Status) == "" {
 		product.Status = models.ProductStatusAktif
@@ -173,13 +499,8 @@ func CreateProduct(c *fiber.Ctx) error {
 		}
 		services.GetDB().Create(&wasteLog)
 
-		notification := models.Notification{
-			UserID:   product.UmkmID,
-			UserRole: "umkm",
-			Title:    "Produk Ditolak Sistem",
-			Message:  "Produk " + product.Name + " terdeteksi Tidak Layak Konsumsi dan otomatis dialihkan ke Waste Log.",
-		}
-		services.GetDB().Create(&notification)
+		notifyUser(product.UmkmID, models.RoleUmkm, "Produk Ditolak Sistem",
+			"Produk "+product.Name+" terdeteksi Tidak Layak Konsumsi dan otomatis dialihkan ke Waste Log.")
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(product)
@@ -206,7 +527,7 @@ func UpdateProduct(c *fiber.Ctx) error {
 
 	var updateData models.Product
 	if err := c.BodyParser(&updateData); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Cannot parse JSON"})
+		return badRequestCode(c, "PRODUCT_BODY_INVALID", "Cannot parse JSON")
 	}
 
 	// Validasi berat: wajib > 0 bila dikirim, atau produk lama belum punya berat valid
@@ -214,13 +535,66 @@ func UpdateProduct(c *fiber.Ctx) error {
 	_ = json.Unmarshal(c.Body(), &rawBody)
 	if _, sent := rawBody["weight_per_portion"]; sent {
 		if updateData.WeightPerPortion <= 0 {
-			return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "Berat per porsi wajib diisi dan harus lebih dari 0 gram"})
+			return productInputError(c, errProductWeightInvalid)
 		}
 	} else if product.WeightPerPortion <= 0 {
-		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "Berat per porsi wajib diisi dan harus lebih dari 0 gram"})
+		return productInputError(c, errProductWeightInvalid)
 	}
 	if updateData.Stock < 0 {
-		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{"error": "Stok produk tidak boleh negatif"})
+		return productInputError(c, errProductStockNegative)
+	}
+	// Nilai harga efektif sesudah update = yang benar-benar ditulis, atau yang tersimpan.
+	// rescue_price 0 tidak ditulis (Updates melewati nol), jadi juga tidak dihitung.
+	rescue, minPrice, enabled := product.RescuePrice, product.MinPrice, product.DynamicPricingOn()
+	_, minSent := rawBody["min_price"]
+	rescueSent := updateData.RescuePrice != 0
+	if rescueSent {
+		rescue = updateData.RescuePrice
+	}
+	if minSent {
+		minPrice = updateData.MinPrice
+	}
+	if updateData.DynamicPricingEnabled != nil {
+		enabled = *updateData.DynamicPricingEnabled
+	}
+	// Produk lama (min 0, flag on) tetap bisa diedit tanpa menyentuh harga; runtime sudah off (INVALID_MIN_PRICE).
+	pricingTouched := minSent || rescueSent || updateData.DynamicPricingEnabled != nil
+	if err := validateMinPrice(enabled && pricingTouched, rescue, minPrice); err != nil {
+		return productInputError(c, err)
+	}
+	if _, sent := rawBody["allergens"]; sent {
+		allergens, err := models.ValidateAllergens(updateData.Allergens)
+		if err != nil {
+			return productInputError(c, err)
+		}
+		updateData.Allergens = allergens // non-nil: [] tetap ditulis (hapus semua alergen)
+	} else {
+		updateData.Allergens = nil
+	}
+	category, ok := categoryForUpdate(updateData.Category, product.Category)
+	if !ok {
+		return badRequestCode(c, "PRODUCT_CATEGORY_INVALID", invalidCategoryMessage())
+	}
+	updateData.Category = category
+
+	// Updates(struct) melewati zero value: nil/0 di bawah = kolom tidak diubah.
+	updateData.InitialStock = 0
+	if newInitial := initialStockAfterUpdate(product.InitialStock, product.Stock, updateData.Stock); newInitial != product.InitialStock {
+		updateData.InitialStock = newInitial
+	}
+	pickup, err := pickupDeadlineForUpdate(updateData.PickupDeadline, updateData.ExpiresAt, product.PickupDeadline, product.ExpiresAt, time.Now())
+	if err != nil {
+		return badRequest(c, err)
+	}
+	updateData.PickupDeadline = pickup
+	if _, sent := rawBody["tags"]; sent {
+		tags, err := models.NormalizeTags(updateData.Tags)
+		if err != nil {
+			return badRequestCode(c, "PRODUCT_TAG_INVALID", err.Error())
+		}
+		updateData.Tags = tags // non-nil: [] tetap ditulis (hapus semua tag)
+	} else {
+		updateData.Tags = nil
 	}
 
 	// Jaga kepemilikan UMKM tidak bisa diubah lewat payload
@@ -231,8 +605,30 @@ func UpdateProduct(c *fiber.Ctx) error {
 		updateData.Status = models.ProductStatusLimbah
 	}
 
+	// Updates(struct) melewati nol, jadi min_price/stock yang DIKIRIM (termasuk 0) ditulis lagi lewat map.
+	// Disengaja: rescue_price/original_price 0 tetap diabaikan (rescue 0 = gratis -> invoice Rp0 gagal di checkout).
+	sentCols := map[string]interface{}{}
+	if _, sent := rawBody["min_price"]; sent {
+		sentCols["min_price"] = updateData.MinPrice
+	}
+	if _, sent := rawBody["stock"]; sent {
+		sentCols["stock"] = updateData.Stock
+	}
+
 	prevStatus := product.Status
-	services.GetDB().Model(&product).Updates(updateData)
+	err = services.GetDB().Transaction(func(tx *gorm.DB) error {
+		// *bool non-nil (termasuk false) ikut ditulis; nil = tetap
+		if err := tx.Model(&product).Updates(updateData).Error; err != nil || len(sentCols) == 0 {
+			return err
+		}
+		return tx.Model(&product).Updates(sentCols).Error
+	})
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	if updateData.DynamicPricingEnabled != nil {
+		product.DynamicPricingEnabled = updateData.DynamicPricingEnabled
+	}
 
 	if updateData.Status == models.ProductStatusLimbah && prevStatus != models.ProductStatusLimbah {
 		estimatedWeight := float64(product.Stock) * product.WeightPerPortion / 1000.0
@@ -246,13 +642,8 @@ func UpdateProduct(c *fiber.Ctx) error {
 		}
 		services.GetDB().Create(&wasteLog)
 
-		notification := models.Notification{
-			UserID:   product.UmkmID,
-			UserRole: "umkm",
-			Title:    "Produk Menjadi Limbah",
-			Message:  "Produk " + product.Name + " telah diubah menjadi Tidak Layak Konsumsi dan masuk ke Waste Log.",
-		}
-		services.GetDB().Create(&notification)
+		notifyUser(product.UmkmID, models.RoleUmkm, "Produk Menjadi Limbah",
+			"Produk "+product.Name+" telah diubah menjadi Tidak Layak Konsumsi dan masuk ke Waste Log.")
 	}
 
 	return c.JSON(product)

@@ -1,6 +1,10 @@
 // frontend/src/lib/auth.js
 // Auth helper functions untuk manage JWT token dan user session
 
+// Dipicu sinkron di tab ini setiap saveplate_user berubah (login/logout/401); tab lain lewat event "storage".
+export const USER_CHANGED_EVENT = 'saveplate:user-changed';
+const notifyUserChanged = () => window.dispatchEvent(new Event(USER_CHANGED_EVENT));
+
 /**
  * Get JWT token from localStorage
  * @returns {string|null} JWT token or null if not found
@@ -26,6 +30,7 @@ export function removeToken() {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('saveplate_token');
   localStorage.removeItem('saveplate_user');
+  notifyUserChanged();
 }
 
 /**
@@ -51,6 +56,7 @@ export function getUser() {
 export function setUser(user) {
   if (typeof window === 'undefined') return;
   localStorage.setItem('saveplate_user', JSON.stringify(user));
+  notifyUserChanged();
 }
 
 /**

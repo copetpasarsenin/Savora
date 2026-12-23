@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, useId, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -12,22 +12,101 @@ import {
   Star,
   ChevronRight,
   SlidersHorizontal,
-  ShoppingCart,
   RefreshCw,
 } from "lucide-react";
-import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, selectRecommendedProducts } from "@/lib/marketplace";
+import { fetchMarketplaceProducts, fetchRecommendedProducts, computeProductScore, filterMarketplaceProducts, displayedRecommendations, acmfrLabels, acmfrChipLabel, acmfrEmptyMessage, cardTimer, closingSoon, urgencyLabel } from "@/lib/marketplace";
+import { unitPrice, isAutoDiscounted } from "@/lib/pricing";
+import { PRODUCT_CATEGORIES, SUPPORTED_CITIES, normalizeCategory } from "@/lib/constants";
 import { deriveRestaurantSafety, normalizeSafetyLevel } from "@/lib/reviews";
 import { useCart } from "@/lib/CartContext";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
+import CardCartButton from "@/components/molecules/CardCartButton";
+import BuyerLocationBar, { useBuyerLocation } from "@/components/molecules/BuyerLocationBar";
+
+// Ikon dan warna per kategori, urutan sama dengan PRODUCT_CATEGORIES.
+const CATEGORY_STYLES = [
+  ["resto", "#fff7ed", "#ea580c"],
+  ["bakery", "#ecfdf5", "#059669"],
+  ["drinks", "#ecfeff", "#0891b2"],
+  ["snacks", "#eff6ff", "#2563eb"],
+  ["vegan", "#fef2f2", "#dc2626"],
+  ["fruits", "#f0fdf4", "#16a34a"],
+  ["cafe", "#fefce8", "#ca8a04"],
+  ["dessert", "#fdf2f8", "#db2777"],
+];
+const categories = PRODUCT_CATEGORIES.map((name, i) => {
+  const [icon, bgColor, iconColor] = CATEGORY_STYLES[i];
+  return { name, icon: `/categories/${icon}.svg`, bgColor, iconColor };
+});
+
+// K8: WASPADA tidak menurunkan peringkat, tapi pembeli diberi tahu. Hover (desktop) atau ketuk.
+function WaspadaBadge() {
+  const [open, setOpen] = useState(false);
+  const tipId = useId();
+  return (
+    <span className="acmfr-waspada">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-describedby={tipId}
+        onClick={() => setOpen((prev) => !prev)}
+        onBlur={() => setOpen(false)}
+      >
+        ⚠ WASPADA
+      </button>
+      <span id={tipId} role="tooltip" className={open ? "is-open" : ""}>
+        Ada keluhan pembeli tentang penjual ini dalam 30 hari terakhir. Cek kondisi makanan saat mengambil.
+      </span>
+    </span>
+  );
+}
+
+// API gagal: tampilkan error + coba lagi, bukan data tiruan.
+function LoadError({ title, onRetry }) {
+  return (
+    <div role="alert" style={{
+      textAlign: "center",
+      padding: "32px 24px",
+      backgroundColor: "#fef2f2",
+      borderRadius: "15px",
+      border: "1px solid #fecaca",
+    }}>
+      <p style={{ fontSize: "16px", fontWeight: 600, color: "#991b1b", marginBottom: "8px" }}>{title}</p>
+      <p style={{ fontSize: "14px", color: "#7f1d1d", marginBottom: "16px" }}>
+        Server tidak terjangkau. Periksa koneksi lalu coba lagi.
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        style={{
+          backgroundColor: "#16a34a",
+          color: "#fff",
+          fontSize: "14px",
+          fontWeight: 700,
+          padding: "8px 18px",
+          borderRadius: "10px",
+          border: "none",
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "6px",
+        }}
+      >
+        <RefreshCw size={14} aria-hidden="true" /> Coba Lagi
+      </button>
+    </div>
+  );
+}
 
 function MarketplaceContent() {
   const searchParams = useSearchParams();
   const { count } = useCart();
   const [allProducts, setAllProducts] = useState([]);
   const [dataSource, setDataSource] = useState("api");
-  const [apiRecommended, setApiRecommended] = useState([]);
-  const [recMode, setRecMode] = useState("cold_start");
-  const [recSource, setRecSource] = useState("fallback");
+  const [rec, setRec] = useState({ products: [], mode: "cold_start", source: "loading" });
+  const [reloadTick, setReloadTick] = useState(0);
+  const location = useBuyerLocation();
+  const { city, coords } = location;
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [sortMode, setSortMode] = useState("default");
@@ -56,18 +135,18 @@ function MarketplaceContent() {
         q: searchTerm,
         category: selectedCategory,
         limit: 4,
+        city,
+        lat: coords?.lat,
+        lon: coords?.lon,
       }).then((res) => {
-        if (!active) return;
-        setApiRecommended(res.products || []);
-        setRecMode(res.mode || "cold_start");
-        setRecSource(res.source || "fallback");
+        if (active) setRec(res);
       });
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [searchTerm, selectedCategory]);
+  }, [searchTerm, selectedCategory, city, coords, reloadTick]);
 
   // Read category & search from query params on mount
   useEffect(() => {
@@ -77,7 +156,8 @@ function MarketplaceContent() {
     if ((categoryParam && categoryParam !== "Semua") || searchParam) {
       queueMicrotask(() => {
         if (!active) return;
-        if (categoryParam && categoryParam !== "Semua") setSelectedCategory(categoryParam);
+        // Link lama memakai alias ("Bakery"); alias tak dikenal ("UMKM") = tanpa filter.
+        if (categoryParam && categoryParam !== "Semua") setSelectedCategory(normalizeCategory(categoryParam) ?? "Semua");
         if (searchParam) setSearchTerm(searchParam);
       });
     }
@@ -124,14 +204,18 @@ function MarketplaceContent() {
     };
   }, [sortDropdownOpen]);
 
+  // Data API belum membawa jarak: tanpa data, filter jarak selalu kosong, jadi disembunyikan.
+  const hasDistance = allProducts.some((p) => p.distanceKm != null);
+
   // Apply filtering
+  const effectiveSort = sortMode === "nearest" && !hasDistance ? "default" : sortMode;
   const products = filterMarketplaceProducts(allProducts, {
     search: searchTerm,
     category: selectedCategory,
-    sort: sortMode,
+    sort: effectiveSort,
     promo: promoActive,
     minRating: ratingActive ? 4.5 : null,
-    maxDistanceKm: distanceActive ? 1 : null,
+    maxDistanceKm: distanceActive && hasDistance ? 1 : null,
     openNow: openNowActive,
   });
 
@@ -190,14 +274,10 @@ function MarketplaceContent() {
       setAllProducts(result.products || []);
       setDataSource(result.source || "api");
     });
-    fetchRecommendedProducts({ q: searchTerm, category: selectedCategory, limit: 4 }).then((res) => {
-      setApiRecommended(res.products || []);
-      setRecMode(res.mode || "cold_start");
-      setRecSource(res.source || "fallback");
-    });
+    setReloadTick((tick) => tick + 1);
   };
 
-  const sortLabel = sortMode === "nearest" ? "Terdekat" : sortMode === "lowest-price" ? "Termurah" : "Terpopuler";
+  const sortLabel = effectiveSort === "nearest" ? "Terdekat" : effectiveSort === "lowest-price" ? "Termurah" : "Terpopuler";
 
   const formatTimer = (seconds) => {
     const h = Math.floor(seconds / 3600);
@@ -215,32 +295,19 @@ function MarketplaceContent() {
 
   const nearbyProducts = products.slice(0, 12);
   // Gunakan rekomendasi ML #2 dari backend bila tersedia, fallback ke selector lokal.
-  const activeApiRecommended = recSource === "api"
-    ? apiRecommended.filter((p) => {
-        const { score, remainingSeconds } = computeProductScore(p, now, elapsed);
-        return score > 0 && remainingSeconds > 0;
-      })
-    : [];
-  const recommendedProducts = activeApiRecommended.length > 0
-    ? activeApiRecommended
-    : selectRecommendedProducts(products, { now, elapsedSeconds: elapsed });
-  const recModeLabel = recMode === "personalized"
+  const isAcmfr = rec.ranker === "acmfr";
+  const recError = rec.source === "error";
+  // AC-MFR: tampil persis keluaran ranker; kosong berarti memang tidak ada yang layak (tanpa selector lokal).
+  const recommendedProducts = displayedRecommendations(rec, { now, elapsedSeconds: elapsed, fallbackProducts: products });
+  const needsCity = isAcmfr && Boolean(rec.reasonCode) && !city;
+  const emptyMsg = acmfrEmptyMessage(rec.blockCodes, city);
+  const recModeLabel = isAcmfr
+    ? acmfrChipLabel(rec.userStatus)
+    : rec.mode === "personalized"
     ? "Dipersonalisasi AI"
-    : recMode === "query"
+    : rec.mode === "query"
       ? "Relevan Pencarian"
       : "Smart Ranking AI";
-
-  const categories = [
-    { name: "Bakery", icon: "/categories/bakery.svg", bgColor: "#ecfdf5", iconColor: "#059669" },
-    { name: "Resto", icon: "/categories/resto.svg", bgColor: "#fff7ed", iconColor: "#ea580c" },
-    { name: "UMKM", icon: "/categories/umkm.svg", bgColor: "#eff6ff", iconColor: "#2563eb" },
-    { name: "Dessert", icon: "/categories/dessert.svg", bgColor: "#fdf2f8", iconColor: "#db2777" },
-    { name: "Cafe", icon: "/categories/cafe.svg", bgColor: "#fefce8", iconColor: "#ca8a04" },
-    { name: "Snacks", icon: "/categories/snacks.svg", bgColor: "#f0fdf4", iconColor: "#16a34a" },
-    { name: "Vegan", icon: "/categories/vegan.svg", bgColor: "#faf5ff", iconColor: "#9333ea" },
-    { name: "Fruits", icon: "/categories/fruits.svg", bgColor: "#fef2f2", iconColor: "#dc2626" },
-    { name: "Drinks", icon: "/categories/drinks.svg", bgColor: "#ecfeff", iconColor: "#0891b2" },
-  ];
 
   return (
     <div className="beranda-page">
@@ -296,6 +363,8 @@ function MarketplaceContent() {
             </div>
           </div>
 
+          <BuyerLocationBar location={location} />
+
           <div style={{
             display: "flex",
             alignItems: "center",
@@ -327,19 +396,21 @@ function MarketplaceContent() {
                 <div className="beranda-sort-dropdown">
                   <button
                     onClick={() => handleSortSelect("default")}
-                    className={`beranda-sort-option ${sortMode === "default" ? "is-active" : ""}`}
+                    className={`beranda-sort-option ${effectiveSort === "default" ? "is-active" : ""}`}
                   >
                     Terpopuler
                   </button>
-                  <button
-                    onClick={() => handleSortSelect("nearest")}
-                    className={`beranda-sort-option ${sortMode === "nearest" ? "is-active" : ""}`}
-                  >
-                    Terdekat
-                  </button>
+                  {hasDistance && (
+                    <button
+                      onClick={() => handleSortSelect("nearest")}
+                      className={`beranda-sort-option ${effectiveSort === "nearest" ? "is-active" : ""}`}
+                    >
+                      Terdekat
+                    </button>
+                  )}
                   <button
                     onClick={() => handleSortSelect("lowest-price")}
-                    className={`beranda-sort-option ${sortMode === "lowest-price" ? "is-active" : ""}`}
+                    className={`beranda-sort-option ${effectiveSort === "lowest-price" ? "is-active" : ""}`}
                   >
                     Termurah
                   </button>
@@ -387,22 +458,24 @@ function MarketplaceContent() {
               Rating 4.5+
             </button>
 
-            <button
-              onClick={handleDistanceToggle}
-              style={{
-                backgroundColor: distanceActive ? "rgba(6,134,81,0.10)" : "#fff",
-                color: distanceActive ? "#006a3f" : "#3e4941",
-                fontSize: "12px",
-                fontWeight: 700,
-                padding: "8px 16px",
-                borderRadius: "999px",
-                border: distanceActive ? "none" : "1px solid #e8e8e8",
-                cursor: "pointer",
-                transition: "all 0.2s",
-              }}
-            >
-              Di bawah 1 km
-            </button>
+            {hasDistance && (
+              <button
+                onClick={handleDistanceToggle}
+                style={{
+                  backgroundColor: distanceActive ? "rgba(6,134,81,0.10)" : "#fff",
+                  color: distanceActive ? "#006a3f" : "#3e4941",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  padding: "8px 16px",
+                  borderRadius: "999px",
+                  border: distanceActive ? "none" : "1px solid #e8e8e8",
+                  cursor: "pointer",
+                  transition: "all 0.2s",
+                }}
+              >
+                Di bawah 1 km
+              </button>
+            )}
 
             <button
               onClick={handleOpenNowToggle}
@@ -454,7 +527,7 @@ function MarketplaceContent() {
               Lihat Semua <ChevronRight size={16} />
             </Link>
           </div>
-          <div className="beranda-categories">
+          <div className="beranda-categories beranda-categories-8">
             {categories.map((cat) => (
               <button
                 key={cat.name}
@@ -488,48 +561,15 @@ function MarketplaceContent() {
 
       <section className="beranda-section">
         <div className="beranda-container">
-          {dataSource === "fallback" && (
-            <div style={{
-              backgroundColor: "#fff3cd",
-              border: "1px solid #ffc107",
-              borderRadius: "15px",
-              padding: "12px 16px",
-              marginBottom: "16px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-            }}>
-              <span style={{ fontSize: "14px", color: "#856404" }}>
-                Menampilkan data demo — server tidak terjangkau
-              </span>
-              <button
-                onClick={handleRetry}
-                style={{
-                  backgroundColor: "#ffc107",
-                  color: "#000",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  padding: "6px 14px",
-                  borderRadius: "10px",
-                  border: "none",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                <RefreshCw size={14} /> Coba Lagi
-              </button>
-            </div>
-          )}
           <div className="beranda-section-header">
-            <h2>Makanan Terdekat</h2>
+            <h2>Semua Makanan</h2>
             <Link href="/marketplace" className="beranda-link">
               Lihat Semua <ChevronRight size={16} />
             </Link>
           </div>
-          {products.length === 0 ? (
+          {dataSource === "error" ? (
+            <LoadError title="Gagal memuat daftar makanan" onRetry={handleRetry} />
+          ) : products.length === 0 ? (
             <div style={{
               textAlign: "center",
               padding: "48px 24px",
@@ -545,14 +585,16 @@ function MarketplaceContent() {
               </p>
             </div>
           ) : null}
-          <div className="beranda-products-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+          <div className="beranda-products-grid">
             {nearbyProducts.map((product) => {
-              const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
+              const { score } = computeProductScore(product, now, elapsed);
               const badge = getFoodScoreBadge(score);
-              const timerColor = remainingSeconds < 3600 ? "#ba1a1a" : remainingSeconds < 10800 ? "#f59e0b" : "#16a34a";
+              const timer = cardTimer(product, now);
+              const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
-              const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
+              const discountPercent = product.discountPercent;
+              const urgency = urgencyLabel(product, now);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
@@ -569,8 +611,9 @@ function MarketplaceContent() {
                           <span
                             className="beranda-badge-timer"
                             style={{ backgroundColor: timerColor, color: "#fff" }}
+                            title={`${timer.label} ${formatTimer(timer.seconds)}`}
                           >
-                            <Clock size={12} /> {formatTimer(remainingSeconds)}
+                            <Clock size={12} aria-hidden="true" /> {timer.label} {formatTimer(timer.seconds)}
                           </span>
                           {safetyData && (
                             <span
@@ -625,6 +668,11 @@ function MarketplaceContent() {
                           Sisa {product.stock} porsi
                         </span>
                       )}
+                      {urgency && (
+                        <div className="acmfr-labels">
+                          <span className={`acmfr-label is-${urgency.type}`}>{urgency.text}</span>
+                        </div>
+                      )}
                       {(product.recommendation_reason || product.smart_score != null) && (
                         <p style={{ fontSize: "11px", color: "#006a3f", fontWeight: 600, margin: "4px 0 6px 0", lineHeight: 1.3 }}>
                           {product.smart_score != null ? `Smart Score ${Math.round(product.smart_score)}` : ""}
@@ -641,22 +689,16 @@ function MarketplaceContent() {
                             <span className="beranda-price-discount">-{discountPercent}%</span>
                           </div>
                           <span className="beranda-price-rescue">
-                            Rp {product.rescue_price?.toLocaleString("id-ID") || "15.000"}
+                            Rp {unitPrice(product).toLocaleString("id-ID")}
                           </span>
+                          {isAutoDiscounted(product) && (
+                            <span style={{ display: "block", fontSize: "10px", fontWeight: 600, color: "#0b7a3b" }}>Harga turun otomatis</span>
+                          )}
                         </div>
                       </div>
                     </div>
                   </Link>
-                  <button
-                    className="beranda-product-cart"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.location.href = `/marketplace/${product.id}`;
-                    }}
-                    aria-label="Tambah ke keranjang"
-                  >
-                    <ShoppingCart size={17} />
-                  </button>
+                  <CardCartButton product={product} ended={timer.ended} />
                 </div>
               );
             })}
@@ -669,7 +711,7 @@ function MarketplaceContent() {
           <div className="beranda-section-header">
             <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
               <h2>Makanan Rekomendasi</h2>
-              {recSource === "api" && (
+              {rec.source === "api" && (
                 <span style={{
                   fontSize: "11px",
                   fontWeight: 700,
@@ -686,7 +728,9 @@ function MarketplaceContent() {
               Lihat Semua <ChevronRight size={16} />
             </Link>
           </div>
-          {recommendedProducts.length === 0 ? (
+          {recError ? (
+            <LoadError title="Gagal memuat rekomendasi" onRetry={handleRetry} />
+          ) : recommendedProducts.length === 0 ? (
             <div style={{
               textAlign: "center",
               padding: "32px 24px",
@@ -694,25 +738,53 @@ function MarketplaceContent() {
               borderRadius: "12px",
               border: "1px solid #e5e7eb",
             }}>
-              <p style={{ fontSize: "14px", color: "#6b7280" }}>
-                Tidak ada rekomendasi tersedia saat ini
-              </p>
+              {!isAcmfr ? (
+                <p style={{ fontSize: "14px", color: "#6b7280" }}>
+                  Tidak ada rekomendasi tersedia saat ini
+                </p>
+              ) : (
+                <>
+                  <p style={{ fontSize: "16px", fontWeight: 600, color: "#1f2937", marginBottom: "8px" }}>
+                    {needsCity ? "Pilih kotamu dulu" : emptyMsg.title}
+                  </p>
+                  <p style={{ fontSize: "14px", color: "#6b7280" }}>
+                    {needsCity
+                      ? "Rekomendasi hanya menampilkan makanan yang bisa diambil di kotamu."
+                      : emptyMsg.hint}
+                  </p>
+                  <div className="buyer-location" style={{ justifyContent: "center", marginTop: "12px", marginBottom: 0 }}>
+                    {SUPPORTED_CITIES.filter((c) => c !== city).map((c) => (
+                      <button key={c} type="button" onClick={() => location.setCity(c)}>
+                        {needsCity ? c : `Lihat di ${c}`}
+                      </button>
+                    ))}
+                    {!needsCity && coords && (
+                      <button type="button" onClick={location.clearCoords}>Matikan lokasi saya</button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           ) : (
-            <div className="beranda-products-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+            <div className="beranda-products-grid">
             {recommendedProducts.map((item) => {
               // Render regular product card (same as nearbyProducts)
               const product = item;
-              const { score, remainingSeconds } = computeProductScore(product, now, elapsed);
+              const { score } = computeProductScore(product, now, elapsed);
               const badge = getFoodScoreBadge(score);
-              const timerColor = remainingSeconds < 3600 ? "#ba1a1a" : remainingSeconds < 10800 ? "#f59e0b" : "#16a34a";
+              const timer = cardTimer(product, now);
+              const timerColor = timer.seconds < 3600 ? "#ba1a1a" : timer.seconds < 10800 ? "#f59e0b" : "#16a34a";
               const hasReviews = product.reviews && product.reviews.length > 0;
               const rating = hasReviews ? product.rating : null;
-              const discountPercent = Math.round(((product.original_price - product.rescue_price) / product.original_price) * 100);
+              const discountPercent = product.discountPercent;
+              // Mode AC-MFR sudah menampilkan chip urgensi lewat acmfrLabels.
+              const urgency = isAcmfr ? null : urgencyLabel(product, now);
 
               // Safety badge (PRD 12.7)
               const showSafetyBadge = Boolean(normalizeSafetyLevel(product.safety_level)) || (product.reviews && product.reviews.length >= 3);
-              const safetyData = showSafetyBadge ? deriveRestaurantSafety(product.reviews || [], product.safety_level) : null;
+              const isWaspada = isAcmfr && product.acmfr?.safety === "WASPADA";
+              // Badge WASPADA menggantikan badge "Warning" lama.
+              const safetyData = showSafetyBadge && !isWaspada ? deriveRestaurantSafety(product.reviews || [], product.safety_level) : null;
               const safetyColor = safetyData?.level.key === "aman" ? "#16a34a" : safetyData?.level.key === "warning" ? "#f59e0b" : "#ef4444";
 
               return (
@@ -725,8 +797,9 @@ function MarketplaceContent() {
                           <span
                             className="beranda-badge-timer"
                             style={{ backgroundColor: timerColor, color: "#fff" }}
+                            title={`${timer.label} ${formatTimer(timer.seconds)}`}
                           >
-                            <Clock size={12} /> {formatTimer(remainingSeconds)}
+                            <Clock size={12} aria-hidden="true" /> {timer.label} {formatTimer(timer.seconds)}
                           </span>
                           {safetyData && (
                             <span
@@ -781,7 +854,18 @@ function MarketplaceContent() {
                           Sisa {product.stock} porsi
                         </span>
                       )}
-                      {(product.recommendation_reason || product.smart_score != null) && (
+                      {urgency && (
+                        <div className="acmfr-labels">
+                          <span className={`acmfr-label is-${urgency.type}`}>{urgency.text}</span>
+                        </div>
+                      )}
+                      {isAcmfr ? (
+                        <div className="acmfr-labels">
+                          {acmfrLabels(product.acmfr, closingSoon(product, now)).map((label) => (
+                            <span key={label.type} className={`acmfr-label is-${label.type}`}>{label.text}</span>
+                          ))}
+                        </div>
+                      ) : (product.recommendation_reason || product.smart_score != null) && (
                         <p style={{ fontSize: "11px", color: "#006a3f", fontWeight: 600, margin: "4px 0 6px 0", lineHeight: 1.3 }}>
                           {product.smart_score != null ? `Smart Score ${Math.round(product.smart_score)}` : ""}
                           {product.smart_score != null && product.recommendation_reason ? " · " : ""}
@@ -797,22 +881,17 @@ function MarketplaceContent() {
                             <span className="beranda-price-discount">-{discountPercent}%</span>
                           </div>
                           <span className="beranda-price-rescue">
-                            Rp {product.rescue_price?.toLocaleString("id-ID") || "15.000"}
+                            Rp {unitPrice(product).toLocaleString("id-ID")}
                           </span>
+                          {isAutoDiscounted(product) && (
+                            <span style={{ display: "block", fontSize: "10px", fontWeight: 600, color: "#0b7a3b" }}>Harga turun otomatis</span>
+                          )}
                         </div>
                       </div>
                     </div>
                   </Link>
-                  <button
-                    className="beranda-product-cart"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.location.href = `/marketplace/${product.id}`;
-                    }}
-                    aria-label="Tambah ke keranjang"
-                  >
-                    <ShoppingCart size={17} />
-                  </button>
+                  {isWaspada && <WaspadaBadge />}
+                  <CardCartButton product={product} ended={timer.ended} />
                 </div>
               );
             })}

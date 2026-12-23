@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Badge from '../../../components/atoms/Badge';
 import { apiFetch } from '@/lib/api';
 import { isAdmin } from '@/lib/auth';
+import { listingStatusBadge } from '@/lib/adminListing';
 
 export default function ModerasiListingPage() {
   const router = useRouter();
@@ -451,6 +452,7 @@ export default function ModerasiListingPage() {
                 {products.map((product) => {
                   const foodScoreBadge = getFoodScoreBadge(product.food_score);
                   const foodTrustBadge = getFoodTrustBadge(product.food_trust_status);
+                  const statusBadge = listingStatusBadge(product.status);
                   const expiringSoon = isExpiringSoon(product.expires_at);
                   const expired = isExpired(product.expires_at);
 
@@ -543,12 +545,7 @@ export default function ModerasiListingPage() {
 
                       {/* Status */}
                       <td style={{ padding: '1rem', textAlign: 'center' }}>
-                        <Badge
-                          variant={product.status === 'Aktif' ? 'success' : 'danger'}
-                          size="sm"
-                        >
-                          {product.status === 'Aktif' ? 'Aktif' : 'Suspended'}
-                        </Badge>
+                        <Badge type={statusBadge.type}>{statusBadge.label}</Badge>
                       </td>
 
                       {/* Aksi */}

@@ -9,8 +9,17 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 
 import TopHeader from "@/components/organisms/TopHeader";
 import Badge from "@/components/atoms/Badge";
-import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct, fallbackProducts } from "@/lib/products";
-import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension } from "@/lib/dateValidation";
+import { fetchUMKMProducts, createProduct, updateProduct, deleteProduct } from "@/lib/products";
+import { isoToDatetimeLocal, datetimeLocalToISO, validateProductDates, detectExpiryExtension, validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
+import { PRODUCT_TAGS, ALLERGEN_OPTIONS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
+import { minPriceError, isMinPriceServerError, dynamicPricingFields } from "@/lib/pricing";
+import { fetchUMKMOrders } from "@/lib/orders";
+import { productSales } from "@/lib/umkmStats";
+
+const PAGE_SIZE = 10;
+const LOW_STOCK = 5;
+const ENDING_SOON_MS = 4 * 60 * 60 * 1000; // "rescue berakhir < 4 jam"
+const emptyText = { fontSize: '0.75rem', color: '#6B7280' };
 
 export default function ProdukPage() {
   const router = useRouter();
@@ -27,6 +36,9 @@ export default function ProdukPage() {
   const [showSortDropdown, setShowSortDropdown] = useState(false);
 
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [page, setPage] = useState(1);
+  const [now] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   
   // Validation states
@@ -34,11 +46,13 @@ export default function ProdukPage() {
   const [expiryExtensionWarning, setExpiryExtensionWarning] = useState(null);
   const [isProductionTimeEditable, setIsProductionTimeEditable] = useState(false);
   const [originalProductData, setOriginalProductData] = useState(null);
+  const [minPriceFieldError, setMinPriceFieldError] = useState(null);
 
   // Product form state - MUST be declared before any early returns
   const [newProduct, setNewProduct] = useState({ 
     name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "",
-    production_time: "", expires_at: "", packaging_condition: "Standar", storage_method: "Sesuai"
+    production_time: "", expires_at: "", pickup_deadline: "", tags: [], allergens: [], packaging_condition: "Standar", storage_method: "Sesuai",
+    dynamic_pricing_enabled: true, min_price: ""
   });
 
   useEffect(() => {
@@ -48,6 +62,8 @@ export default function ProdukPage() {
       const data = await fetchUMKMProducts(umkmId);
       setProducts(data);
       setLoading(false);
+      // Penjualan terverifikasi untuk "Produk Terlaris" / "Paling Banyak Diselamatkan".
+      setOrders(await fetchUMKMOrders().catch(() => []));
     }
     loadProducts();
   }, []);
@@ -97,6 +113,15 @@ export default function ProdukPage() {
     // Reset validation state
     setValidationErrors([]);
     setExpiryExtensionWarning(null);
+    setMinPriceFieldError(null);
+
+    // Harga dinamis F7: aturan min_price selalu dicek (payload selalu membawa rescue_price, jadi backend juga).
+    const pricingFields = dynamicPricingFields(newProduct, editingProductId ? originalProductData : null);
+    const minError = minPriceError(newProduct.min_price, parseInt(newProduct.rescue_price) || 0, newProduct.dynamic_pricing_enabled); // sama dengan payload
+    if (minError) {
+      setMinPriceFieldError(minError);
+      return;
+    }
     
     // Convert datetime-local to ISO
     const productionTimeISO = datetimeLocalToISO(newProduct.production_time);
@@ -113,6 +138,11 @@ export default function ProdukPage() {
     const validation = validateProductDates(productionTimeISO, expiresAtISO);
     if (!validation.valid) {
       errors.push(...validation.errors);
+    }
+    const pickupChanged = !editingProductId || newProduct.pickup_deadline !== originalProductData?.pickup_deadline;
+    if (pickupChanged && expiresAtISO) {
+      const pickupError = validatePickupDeadline(newProduct.pickup_deadline, expiresAtISO);
+      if (pickupError) errors.push(pickupError);
     }
     if (errors.length > 0) {
       setValidationErrors(errors);
@@ -141,10 +171,17 @@ export default function ProdukPage() {
       weight_per_portion: weightGrams,
       production_time: productionTimeISO,
       expires_at: expiresAtISO,
+      tags: newProduct.tags,
+      allergens: newProduct.allergens,
       packaging_condition: newProduct.packaging_condition || "Standar",
       storage_method: newProduct.storage_method || "Sesuai",
       status: currentFtiStatus === "Tidak Layak Konsumsi" ? "Limbah" : "Aktif",
+      ...pricingFields,
     };
+    // Edit: kirim hanya bila diubah, supaya produk lama dengan batas ambil yang sudah lewat tetap bisa diedit.
+    if (pickupChanged && newProduct.pickup_deadline) {
+      productData.pickup_deadline = datetimeLocalToISO(newProduct.pickup_deadline);
+    }
     
     try {
       if (editingProductId) {
@@ -165,7 +202,7 @@ export default function ProdukPage() {
         }
       }
 
-      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", packaging_condition: "Standar", storage_method: "Sesuai" });
+      setNewProduct({ name: "", category: "Makanan Siap Saji", original_price: "", rescue_price: "", stock: "", weight_per_portion: "", production_time: "", expires_at: "", pickup_deadline: "", tags: [], allergens: [], packaging_condition: "Standar", storage_method: "Sesuai", dynamic_pricing_enabled: true, min_price: "" });
       setIsModalOpen(false);
       setAddMode(null);
       setEditingProductId(null);
@@ -173,6 +210,11 @@ export default function ProdukPage() {
       setValidationErrors([]);
       setExpiryExtensionWarning(null);
     } catch (error) {
+      if (isMinPriceServerError(error)) {
+        // 422 PRODUCT_MIN_PRICE_INVALID -> pesan server di bawah field min_price.
+        setMinPriceFieldError(error.message);
+        return;
+      }
       // Show API error as validation error
       setValidationErrors([error.message || "Gagal menyimpan produk"]);
     }
@@ -184,7 +226,11 @@ export default function ProdukPage() {
     // Store original data for comparison
     setOriginalProductData({
       production_time: p.production_time,
-      expires_at: p.expires_at
+      expires_at: p.expires_at,
+      pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
+      rescue_price: p.rescue_price || "",
+      min_price: p.min_price || "",
+      dynamic_pricing_enabled: p.dynamic_pricing_enabled,
     });
     
     // Populate form with existing data, converting ISO to datetime-local
@@ -197,12 +243,18 @@ export default function ProdukPage() {
       weight_per_portion: p.weight_per_portion || "",
       production_time: isoToDatetimeLocal(p.production_time),
       expires_at: isoToDatetimeLocal(p.expires_at),
+      pickup_deadline: isoToDatetimeLocal(p.pickup_deadline),
+      tags: p.tags || [],
+      allergens: p.allergens || [],
       packaging_condition: p.packaging_condition || "Standar",
-      storage_method: p.storage_method || "Sesuai"
+      storage_method: p.storage_method || "Sesuai",
+      dynamic_pricing_enabled: p.dynamic_pricing_enabled,
+      min_price: p.min_price || ""
     });
     
     // Reset validation states
     setValidationErrors([]);
+    setMinPriceFieldError(null);
     setExpiryExtensionWarning(null);
     setIsProductionTimeEditable(false);
     
@@ -233,15 +285,6 @@ export default function ProdukPage() {
     }).format(number);
   };
 
-  const barData = [
-    { name: 'Mystery Box', uv: 15 },
-    { name: 'Salad Bowl', uv: 12 },
-    { name: 'Nasi Kotak', uv: 8 },
-    { name: 'Smoothie', uv: 6 },
-    { name: 'Bakso', uv: 6 },
-    { name: 'Pizza Mini', uv: 4 },
-    { name: 'Roti Gandum', uv: 4 },
-  ];
 
   const filteredProducts = products.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.category.toLowerCase().includes(searchQuery.toLowerCase());
@@ -271,6 +314,28 @@ export default function ProdukPage() {
   });
 
   const categories = [...new Set(products.map(p => p.category))];
+
+  // Pagination mengikuti jumlah produk hasil filter.
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pagedProducts = filteredProducts.slice(pageStart, pageStart + PAGE_SIZE);
+
+  // KPI & insight dari produk/pesanan asli UMKM login.
+  const activeProducts = products.filter(p => p.status === "Aktif");
+  const lowStockCount = activeProducts.filter(p => p.stock > 0 && p.stock < LOW_STOCK).length;
+  const endingSoonCount = activeProducts.filter(p => {
+    const left = p.expires_at ? new Date(p.expires_at).getTime() - now : NaN;
+    return left > 0 && left < ENDING_SOON_MS;
+  }).length;
+  const criticalProducts = products.filter(p => p && p.status === "Aktif" && p.score > 0 && p.score < 40 && p.stock > 0);
+  const sold = productSales(orders);
+  const topSold = sold.slice(0, 3);
+  const topRescued = [...sold].sort((a, b) => b.grams - a.grams).slice(0, 3);
+  const scored = activeProducts.filter(p => p.score > 0);
+  const bestScore = scored.reduce((best, p) => (!best || p.score > best.score ? p : best), null);
+  const worstScore = scored.filter(p => p.stock > 0).reduce((worst, p) => (!worst || p.score < worst.score ? p : worst), null);
+  const stockData = activeProducts.map(p => ({ name: p.name, stok: p.stock }));
 
   // Calculate dynamic tab counts
   const tabCounts = {
@@ -333,10 +398,9 @@ export default function ProdukPage() {
               <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7280' }}>TOTAL PRODUK</div>
               <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#ECFDF5', color: '#10B981', display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center' }}><Package size={14} /></div>
             </div>
-            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>10</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6B7280' }}>
-              <span>vs. bulan lalu</span>
-              <span style={{ color: '#10B981', fontWeight: 600 }}>↗ 12%</span>
+            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>{products.length}</div>
+            <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+              <span>semua status</span>
             </div>
           </div>
           <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -344,10 +408,9 @@ export default function ProdukPage() {
               <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7280' }}>PRODUK AKTIF</div>
               <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#ECFDF5', color: '#10B981', display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center' }}><CheckCircle2 size={14} /></div>
             </div>
-            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>5</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6B7280' }}>
-              <span>siap dijual hari ini</span>
-              <span style={{ color: '#10B981', fontWeight: 600 }}>↗ 8%</span>
+            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>{activeProducts.length}</div>
+            <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+              <span>berstatus Aktif</span>
             </div>
           </div>
           <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -355,10 +418,9 @@ export default function ProdukPage() {
               <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7280' }}>HAMPIR HABIS</div>
               <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#FFFBEB', color: '#D97706', display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center' }}><AlertTriangle size={14} /></div>
             </div>
-            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>4</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6B7280' }}>
-              <span>stok {'<'} 5 unit tersisa</span>
-              <span style={{ color: '#EF4444', fontWeight: 600 }}>↘ 25%</span>
+            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>{lowStockCount}</div>
+            <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+              <span>produk aktif, stok {'<'} {LOW_STOCK} unit tersisa</span>
             </div>
           </div>
           <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -366,10 +428,9 @@ export default function ProdukPage() {
               <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7280' }}>HAMPIR BERAKHIR</div>
               <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#FEF2F2', color: '#EF4444', display: 'flex', alignItems: 'center', justifyItems: 'center', justifyContent: 'center' }}><Clock size={14} /></div>
             </div>
-            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>3</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6B7280' }}>
-              <span>rescue berakhir {'<'} 4 jam</span>
-              <span style={{ color: '#EF4444', fontWeight: 600 }}>↘ 10%</span>
+            <div style={{ fontSize: '2.5rem', fontWeight: 700, margin: '10px 0' }}>{endingSoonCount}</div>
+            <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>
+              <span>produk aktif, kedaluwarsa {'<'} 4 jam</span>
             </div>
           </div>
         </div>
@@ -378,7 +439,7 @@ export default function ProdukPage() {
         <div className="card" style={{ padding: '0', overflow: 'hidden', marginBottom: '20px' }}>
           <div style={{ padding: '15px 20px', borderBottom: '1px solid #E5E7EB', display: 'flex', gap: '25px' }}>
             {['Semua', 'Aktif', 'Habis', 'Kedaluwarsa', 'Draft', 'Mystery Box'].map(tab => (
-              <div key={tab} onClick={() => setActiveTab(tab)} style={{ 
+              <div key={tab} onClick={() => { setActiveTab(tab); setPage(1); }} style={{ 
                 cursor: 'pointer', 
                 fontWeight: activeTab === tab ? 600 : 400, 
                 color: activeTab === tab ? '#10B981' : '#6B7280',
@@ -412,7 +473,7 @@ export default function ProdukPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredProducts.length > 0 ? filteredProducts.map(p => (
+              {pagedProducts.length > 0 ? pagedProducts.map(p => (
                 <tr key={p.id}>
                   <td style={{ paddingLeft: '20px', display: 'flex', alignItems: 'center', gap: '15px' }}>
                     {p.photo_url && p.photo_url !== 'EMPTY' ? (
@@ -420,7 +481,12 @@ export default function ProdukPage() {
                     ) : (
                       <div style={{ width: '40px', height: '40px', backgroundColor: '#F3F4F6', borderRadius: '8px' }}></div>
                     )}
-                    <span style={{ fontWeight: 600 }}>{p.name}</span>
+                    <div>
+                      <span style={{ fontWeight: 600 }}>{p.name}</span>
+                      {p.allergens?.length > 0 && (
+                        <div style={{ fontSize: '0.75rem', color: '#B45309' }}>Alergen: {p.allergens.join(", ")}</div>
+                      )}
+                    </div>
                   </td>
                   <td style={{ color: '#6B7280' }}>{p.category}</td>
                   <td style={{ color: '#9CA3AF', textDecoration: p.rescue_price ? 'line-through' : 'none' }}>{formatRupiah(p.original_price)}</td>
@@ -467,18 +533,19 @@ export default function ProdukPage() {
             </table>
           </div>
           <div style={{ padding: '15px 20px', borderTop: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.875rem', color: '#6B7280' }}>
-            <span>Menampilkan <strong>{filteredProducts.length > 0 ? 1 : 0}-{filteredProducts.length}</strong> dari <strong>{products.length}</strong> produk</span>
+            <span>Menampilkan <strong>{filteredProducts.length > 0 ? pageStart + 1 : 0}-{pageStart + pagedProducts.length}</strong> dari <strong>{filteredProducts.length}</strong> produk</span>
             <div style={{ display: 'flex', gap: '5px' }}>
-              <button style={{ padding: '5px 10px', border: '1px solid #E5E7EB', borderRadius: '6px', background: 'white' }}>&lt;</button>
-              <button style={{ padding: '5px 10px', border: 'none', borderRadius: '6px', background: '#10B981', color: 'white', fontWeight: 600 }}>1</button>
-              <button style={{ padding: '5px 10px', border: 'none', borderRadius: '6px', background: 'transparent' }}>2</button>
-              <button style={{ padding: '5px 10px', border: '1px solid #E5E7EB', borderRadius: '6px', background: 'white' }}>&gt;</button>
+              <button type="button" aria-label="Halaman sebelumnya" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} style={{ padding: '5px 10px', border: '1px solid #E5E7EB', borderRadius: '6px', background: 'white', cursor: currentPage <= 1 ? 'not-allowed' : 'pointer', opacity: currentPage <= 1 ? 0.5 : 1 }}>&lt;</button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(n => (
+                <button key={n} type="button" aria-current={n === currentPage ? 'page' : undefined} onClick={() => setPage(n)} style={{ padding: '5px 10px', border: 'none', borderRadius: '6px', background: n === currentPage ? '#10B981' : 'transparent', color: n === currentPage ? 'white' : 'inherit', fontWeight: n === currentPage ? 600 : 400, cursor: 'pointer' }}>{n}</button>
+              ))}
+              <button type="button" aria-label="Halaman berikutnya" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} style={{ padding: '5px 10px', border: '1px solid #E5E7EB', borderRadius: '6px', background: 'white', cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer', opacity: currentPage >= totalPages ? 0.5 : 1 }}>&gt;</button>
             </div>
           </div>
         </div>
 
         {/* Peringatan Produk Kritis */}
-        {products.filter(p => p && p.score < 50).length > 0 && (
+        {criticalProducts.length > 0 && (
         <div style={{ border: '1px solid #FECACA', backgroundColor: '#FEF2F2', borderRadius: '12px', padding: '20px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -488,11 +555,11 @@ export default function ProdukPage() {
                 <div style={{ fontSize: '0.75rem', color: '#B91C1C' }}>Rescue Score rendah — tindakan segera diperlukan untuk menghindari food waste</div>
               </div>
             </div>
-            <Badge type="critical" customStyle={{ borderRadius: '20px' }}>{products.filter(p => p && p.score < 50).length} produk</Badge>
+            <Badge type="critical" customStyle={{ borderRadius: '20px' }}>{criticalProducts.length} produk</Badge>
           </div>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {products.filter(p => p && p.status === "Aktif" && p.score > 0 && p.score < 40 && p.stock > 0).slice(0, 3).map((p, idx) => (
+            {criticalProducts.slice(0, 3).map((p, idx) => (
               <div key={idx} style={{ backgroundColor: 'white', padding: '15px', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid #FEE2E2' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '15px', width: '30%' }}>
                   {p.photo_url && p.photo_url !== 'EMPTY' ? (
@@ -511,7 +578,7 @@ export default function ProdukPage() {
                   </div>
                 </div>
                 <div style={{ textAlign: 'center' }}>
-                   <div style={{ fontSize: '0.75rem', color: '#EF4444', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}><Clock size={12} /> {p.timer} 57m 22s</div>
+                   <div style={{ fontSize: '0.75rem', color: '#EF4444', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}><Clock size={12} /> {p.timer}</div>
                    <div style={{ fontSize: '0.65rem', color: '#9CA3AF' }}>sisa rescue</div>
                 </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
@@ -540,38 +607,39 @@ export default function ProdukPage() {
             </div>
             
             <div style={{ height: '200px', marginBottom: '30px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={barData} margin={{ top: 0, right: 0, left: -25, bottom: 0 }}>
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                  <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
-                  <Tooltip cursor={{fill: '#F3F4F6'}} />
-                  <Bar dataKey="uv" radius={[4, 4, 0, 0]}>
-                    {barData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.uv < 5 ? '#F59E0B' : '#10B981'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              {stockData.length === 0 ? (
+                <div style={{ ...emptyText, fontSize: '0.875rem', textAlign: 'center', paddingTop: '80px' }}>Belum ada produk aktif.</div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={stockData} margin={{ top: 0, right: 0, left: -25, bottom: 0 }}>
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                    <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#6B7280'}} />
+                    <Tooltip cursor={{fill: '#F3F4F6'}} formatter={(value) => [`${value} porsi`, 'Stok']} />
+                    <Bar dataKey="stok" radius={[4, 4, 0, 0]}>
+                      {stockData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.stok < LOW_STOCK ? '#F59E0B' : '#10B981'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '30px' }}>
               <div>
                 <h4 style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '15px' }}><TrendingUp size={16} color="#10B981" /> Produk Terlaris</h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.75rem' }}>
-                  {[
-                    {name: 'Mystery Box Harian', val: 89, width: '95%'},
-                    {name: 'Salad Bowl', val: 67, width: '75%'},
-                    {name: 'Nasi Kotak Ayam', val: 45, width: '55%'},
-                  ].map((p, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {topSold.length === 0 && <div style={emptyText}>Belum ada penjualan terverifikasi.</div>}
+                  {topSold.map((p, i) => (
+                    <div key={p.product_id ?? p.name} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <span style={{ color: '#9CA3AF', width: '10px' }}>{i+1}</span>
                       <div style={{ flex: 1 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                           <span>{p.name}</span>
-                          <span style={{ fontWeight: 600 }}>{p.val}</span>
+                          <span style={{ fontWeight: 600 }}>{p.units} porsi</span>
                         </div>
                         <div style={{ height: '4px', backgroundColor: '#F3F4F6', borderRadius: '2px' }}>
-                          <div style={{ height: '100%', width: p.width, backgroundColor: '#10B981', borderRadius: '2px' }}></div>
+                          <div style={{ height: '100%', width: `${Math.round((p.units / (topSold[0].units || 1)) * 100)}%`, backgroundColor: '#10B981', borderRadius: '2px' }}></div>
                         </div>
                       </div>
                     </div>
@@ -582,20 +650,17 @@ export default function ProdukPage() {
               <div>
                 <h4 style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '15px' }}><Sparkles size={16} color="#10B981" /> Paling Banyak Diselamatkan</h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.75rem' }}>
-                  {[
-                    {name: 'Mystery Box Harian', val: 34, width: '80%'},
-                    {name: 'Bakso Premium', val: 22, width: '60%'},
-                    {name: 'Roti Gandum', val: 18, width: '45%'},
-                  ].map((p, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {topRescued.length === 0 && <div style={emptyText}>Belum ada makanan terselamatkan terverifikasi.</div>}
+                  {topRescued.map((p, i) => (
+                    <div key={p.product_id ?? p.name} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <span style={{ color: '#9CA3AF', width: '10px' }}>{i+1}</span>
                       <div style={{ flex: 1 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                           <span>{p.name}</span>
-                          <span style={{ fontWeight: 600 }}>{p.val}</span>
+                          <span style={{ fontWeight: 600 }}>{Math.round(p.grams / 100) / 10} kg</span>
                         </div>
                         <div style={{ height: '4px', backgroundColor: '#F3F4F6', borderRadius: '2px' }}>
-                          <div style={{ height: '100%', width: p.width, backgroundColor: '#10B981', borderRadius: '2px' }}></div>
+                          <div style={{ height: '100%', width: `${Math.round((p.grams / (topRescued[0].grams || 1)) * 100)}%`, backgroundColor: '#10B981', borderRadius: '2px' }}></div>
                         </div>
                       </div>
                     </div>
@@ -610,7 +675,7 @@ export default function ProdukPage() {
               <div style={{ width: '40px', height: '40px', backgroundColor: '#ECFDF5', borderRadius: '50%', color: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Lightbulb size={20} /></div>
               <div>
                 <div style={{ fontWeight: 600 }}>Insight Produk</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Analitik minggu ini</div>
+                <div style={{ fontSize: '0.75rem', color: '#6B7280' }}>Dari produk & pesanan terverifikasi</div>
               </div>
             </div>
 
@@ -618,8 +683,8 @@ export default function ProdukPage() {
               <div style={{ width: '32px', height: '32px', backgroundColor: '#FFFBEB', borderRadius: '8px', color: '#D97706', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><TrendingUp size={16} /></div>
               <div>
                 <div style={{ fontSize: '0.65rem', color: '#6B7280', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '2px' }}>Produk Terlaris</div>
-                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Mystery Box Harian A</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>89 terjual · 445 views</div>
+                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{topSold[0]?.name || 'Belum ada data'}</div>
+                {topSold[0] && <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>{topSold[0].units} porsi terjual</div>}
               </div>
             </div>
 
@@ -627,8 +692,8 @@ export default function ProdukPage() {
               <div style={{ width: '32px', height: '32px', backgroundColor: '#ECFDF5', borderRadius: '8px', color: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Sparkles size={16} /></div>
               <div>
                 <div style={{ fontSize: '0.65rem', color: '#6B7280', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '2px' }}>Rescue Score Tertinggi</div>
-                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Mystery Box Harian A</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>Score 92% — sangat baik</div>
+                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{bestScore?.name || 'Belum ada data'}</div>
+                {bestScore && <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>Score {bestScore.score}%</div>}
               </div>
             </div>
 
@@ -636,8 +701,8 @@ export default function ProdukPage() {
               <div style={{ width: '32px', height: '32px', backgroundColor: '#FEF2F2', borderRadius: '8px', color: '#EF4444', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><AlertTriangle size={16} /></div>
               <div>
                 <div style={{ fontSize: '0.65rem', color: '#6B7280', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '2px' }}>Potensi Food Waste</div>
-                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Kue Tart Spesial</div>
-                <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>Score 14% — tindakan segera</div>
+                <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{worstScore?.name || 'Belum ada data'}</div>
+                {worstScore && <div style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px' }}>Score {worstScore.score}% — Rescue Score terendah yang masih ada stok</div>}
               </div>
             </div>
             
@@ -653,7 +718,7 @@ export default function ProdukPage() {
           <div className="card" style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h3 style={{ margin: 0 }}>{editingProductId ? "Edit Produk" : "Tambah Produk Baru"}</h3>
-              <button onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#6B7280' }}>&times;</button>
+              <button onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); setMinPriceFieldError(null); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#6B7280' }}>&times;</button>
             </div>
             
             <div>
@@ -687,6 +752,32 @@ export default function ProdukPage() {
                       <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Harga Rescue</label>
                       <input type="number" value={newProduct.rescue_price} onChange={(e) => setNewProduct({...newProduct, rescue_price: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB' }} />
                     </div>
+                  </div>
+                  <div style={{ border: '1px solid #E5E7EB', borderRadius: '8px', padding: '12px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem', fontWeight: 600, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={newProduct.dynamic_pricing_enabled}
+                        onChange={(e) => { setNewProduct({ ...newProduct, dynamic_pricing_enabled: e.target.checked }); setMinPriceFieldError(null); }}
+                      />
+                      Harga dinamis aktif
+                    </label>
+                    <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 10px 0' }}>
+                      Harga bisa turun otomatis sampai harga minimum (min_price) saat mendekati batas ambil.
+                    </p>
+                    <label htmlFor="modal-min-price" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Harga Minimum</label>
+                    <input
+                      id="modal-min-price"
+                      type="number"
+                      min="1"
+                      value={newProduct.min_price}
+                      disabled={!newProduct.dynamic_pricing_enabled}
+                      onChange={(e) => { setNewProduct({ ...newProduct, min_price: e.target.value }); setMinPriceFieldError(null); }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '8px', border: minPriceFieldError ? '1px solid #EF4444' : '1px solid #D1D5DB', backgroundColor: newProduct.dynamic_pricing_enabled ? '#fff' : '#F9FAFB' }}
+                    />
+                    {minPriceFieldError && (
+                      <p role="alert" style={{ fontSize: '0.75rem', color: '#DC2626', margin: '4px 0 0 0' }}>{minPriceFieldError}</p>
+                    )}
                   </div>
                   
                   <div style={{ marginTop: '10px', borderTop: '1px solid #E5E7EB', paddingTop: '15px' }}>
@@ -728,12 +819,67 @@ export default function ProdukPage() {
                         <input
                           type="datetime-local"
                           value={newProduct.expires_at}
-                          onChange={(e) => setNewProduct({...newProduct, expires_at: e.target.value})}
+                          onChange={(e) => setNewProduct({
+                            ...newProduct,
+                            expires_at: e.target.value,
+                            pickup_deadline: pickupAfterExpiryChange(newProduct.pickup_deadline, newProduct.expires_at, e.target.value),
+                          })}
                           style={{ width: '100%', padding: '10px', borderRadius: '8px', border: validationErrors.length > 0 ? '1px solid #EF4444' : '1px solid #D1D5DB' }}
                         />
                       </div>
                     </div>
                     
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
+                      <div>
+                        <label htmlFor="pickup-deadline" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Batas Ambil *</label>
+                        <input
+                          id="pickup-deadline"
+                          type="datetime-local"
+                          value={newProduct.pickup_deadline}
+                          max={newProduct.expires_at || undefined}
+                          onChange={(e) => setNewProduct({...newProduct, pickup_deadline: e.target.value})}
+                          style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB' }}
+                        />
+                        <p style={{ fontSize: '0.75rem', color: '#6B7280', margin: '4px 0 0' }}>Default sama dengan waktu kedaluwarsa. {PICKUP_DEADLINE_HELP}</p>
+                      </div>
+                      <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <legend style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Tag Produk</legend>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px' }}>
+                          {PRODUCT_TAGS.map((t) => (
+                            <label key={t} style={{ fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <input
+                                type="checkbox"
+                                checked={newProduct.tags.includes(t)}
+                                onChange={(e) => setNewProduct({
+                                  ...newProduct,
+                                  tags: e.target.checked ? [...newProduct.tags, t] : newProduct.tags.filter((x) => x !== t),
+                                })}
+                              />
+                              {t}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <legend style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '5px' }}>Alergen</legend>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 12px' }}>
+                          {ALLERGEN_OPTIONS.map((a) => (
+                            <label key={a} style={{ fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <input
+                                type="checkbox"
+                                checked={newProduct.allergens.includes(a)}
+                                onChange={(e) => setNewProduct({
+                                  ...newProduct,
+                                  allergens: e.target.checked ? [...newProduct.allergens, a] : newProduct.allergens.filter((x) => x !== a),
+                                })}
+                              />
+                              {a}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </div>
+
                     {/* Validation Errors */}
                     {validationErrors.length > 0 && (
                       <div style={{ backgroundColor: '#FEE2E2', border: '1px solid #EF4444', borderRadius: '8px', padding: '10px', marginBottom: '15px' }}>
@@ -774,7 +920,7 @@ export default function ProdukPage() {
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
-                    <button className="btn-secondary" onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); }}>Batal</button>
+                    <button className="btn-secondary" onClick={() => { setIsModalOpen(false); setAddMode(null); setEditingProductId(null); setMinPriceFieldError(null); }}>Batal</button>
                     <button className="btn-primary" onClick={handleAddProduct}>Simpan Produk</button>
                   </div>
                 </div>

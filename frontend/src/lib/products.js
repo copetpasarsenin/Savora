@@ -68,6 +68,8 @@ export function normalizeProduct(raw) {
     category: base.category || "-",
     original_price: Number(base.original_price ?? 0),
     rescue_price: base.rescue_price ? Number(base.rescue_price) : null,
+    min_price: Number(base.min_price ?? 0),
+    dynamic_pricing_enabled: base.dynamic_pricing_enabled !== false, // tidak ada = default backend true
     stock: Number(base.stock ?? 0),
     weight_per_portion: Number(base.weight_per_portion ?? 0),
     score: rescueScore,
@@ -75,6 +77,9 @@ export function normalizeProduct(raw) {
     status: normalizedStatus,
     production_time: base.production_time || null,
     expires_at: base.expires_at || null,
+    pickup_deadline: base.pickup_deadline || null,
+    tags: Array.isArray(base.tags) ? base.tags : [],
+    allergens: Array.isArray(base.allergens) ? base.allergens : [],
     published_at: base.published_at || base.created_at || null,
     photo_url: base.photo_url || null,
     packaging_condition: base.packaging_condition || "Standar",

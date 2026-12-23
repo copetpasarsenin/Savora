@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  fallbackInsight,
   fallbackTopProducts,
   fetchUmkmInsight,
   normalizeInsight,
@@ -101,10 +100,12 @@ test("fetchUmkmInsight returns api source with ai_insight and falls back safely 
     globalThis.fetch = async () => {
       throw new Error("offline");
     };
+    // Offline: tanpa angka demo (pendapatan/rating 0, ringkasan kosong) agar halaman UMKM tampil empty state.
     const fallbackRes = await fetchUmkmInsight(3);
-    assert.equal(fallbackRes.source, "fallback");
-    assert.equal(fallbackRes.ai_insight.source, fallbackInsight.ai_insight.source);
-    assert.ok(fallbackRes.ai_insight.summary.length > 0);
+    assert.equal(fallbackRes.source, "error");
+    assert.equal(fallbackRes.total_revenue, 0);
+    assert.equal(fallbackRes.review_count, 0);
+    assert.equal(fallbackRes.ai_insight.summary, "");
   } finally {
     globalThis.fetch = originalFetch;
   }

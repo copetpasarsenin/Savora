@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  displayedRecommendations,
+  fetchMarketplaceProduct,
   fetchRecommendedProducts,
   filterMarketplaceProducts,
   normalizeMarketplaceProduct,
@@ -341,7 +343,7 @@ test("fetchRecommendedProducts calls /api/products/recommended with query params
   }
 });
 
-test("fetchRecommendedProducts skips network for non-numeric demo slug and falls back on fetch failure", async () => {
+test("fetchRecommendedProducts skips network for non-numeric slug and returns error (no mock) on fetch failure", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCalled = false;
   globalThis.fetch = async () => {
@@ -352,16 +354,118 @@ test("fetchRecommendedProducts skips network for non-numeric demo slug and falls
   try {
     const slugRes = await fetchRecommendedProducts({ productId: "nasi-campur-bali", limit: 4 });
     assert.equal(fetchCalled, false);
-    assert.equal(slugRes.source, "fallback");
+    assert.equal(slugRes.source, "skipped");
     assert.equal(slugRes.mode, "similar_product");
-    assert.ok(slugRes.products.length > 0);
-    assert.ok(slugRes.products.every((p) => p.id !== "nasi-campur-bali"));
+    assert.deepEqual(slugRes.products, []);
 
     const offlineRes = await fetchRecommendedProducts({ productId: 99, limit: 4 });
     assert.equal(fetchCalled, true);
-    assert.equal(offlineRes.source, "fallback");
-    assert.ok(offlineRes.products.length > 0);
+    assert.equal(offlineRes.source, "error");
+    assert.deepEqual(offlineRes.products, []);
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+import { urgencyLabel } from "../src/lib/marketplace.js";
+
+test("filterMarketplaceProducts lowest-price sorts by dynamic unit price, not rescue_price", () => {
+  const now = Date.now();
+  const base = { category: "Nasi", vendor: "V", distanceKm: 1, food_trust_status: "Fresh", stock: 5, _baseScore: 100, _publishMs: now - 3600000, _expiresMs: now + 3600000 };
+  const testProducts = [
+    { ...base, id: 1, name: "A", rescue_price: 10000, pricing: { unit_price: 6000 } },
+    { ...base, id: 2, name: "B", rescue_price: 8000, pricing: { unit_price: 8000 } },
+  ];
+  assert.deepEqual(filterMarketplaceProducts(testProducts, { sort: "lowest-price" }).map(p => p.id), [1, 2]);
+});
+
+test("normalizeMarketplaceProduct discountPercent uses unit price against original_price and keeps pricing", () => {
+  const p = normalizeMarketplaceProduct({ id: 9, original_price: 20000, rescue_price: 12000, pricing: { unit_price: 10000, tier: "Moderate" } });
+  assert.equal(p.discountPercent, 50);
+  assert.equal(p.rescue_price, 12000);
+  assert.equal(p.pricing.unit_price, 10000);
+});
+
+test("urgencyLabel maps tier to Indonesian labels, acmfr urgency first, Normal -> null", () => {
+  assert.deepEqual(urgencyLabel({ pricing: { tier: "High Urgency" } }), { type: "high", text: "Segera diselamatkan" });
+  assert.deepEqual(urgencyLabel({ pricing: { tier: "Moderate" } }), { type: "moderate", text: "Mendesak" });
+  assert.equal(urgencyLabel({ pricing: { tier: "Normal" } }), null);
+  assert.equal(urgencyLabel({}), null);
+  assert.equal(urgencyLabel({ acmfr: { urgency_level: "Moderate" }, pricing: { tier: "High Urgency" } }).text, "Mendesak");
+});
+
+// Urutan backend sengaja tidak urut Food Score; 5 dan 3 akan dibuang saringan Food Score legacy.
+function recPayload(ranker) {
+  const t = Date.now();
+  const iso = (ms) => new Date(t + ms).toISOString();
+  const item = (id, status, expiresMs) => ({
+    id, umkm_id: 1, name: `P${id}`, category: "Bakery", original_price: 20000, rescue_price: 10000, stock: 2,
+    food_trust_status: status, created_at: iso(-3600000), expires_at: iso(expiresMs),
+  });
+  return {
+    mode: "cold_start",
+    ranker,
+    products: [item(9, "Segera Dijual", 3600000), item(5, "Status Tak Dikenal", 7200000), item(7, "Fresh", 7200000), item(3, "Fresh", -60000)],
+  };
+}
+
+async function fetchWith(payload) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    return await fetchRecommendedProducts({ limit: 4, city: "Bandung" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test("displayedRecommendations shows AC-MFR results in exact backend order and content", async () => {
+  const rec = await fetchWith(recPayload("acmfr"));
+  assert.equal(rec.ranker, "acmfr");
+  const shown = displayedRecommendations(rec, { now: Date.now(), fallbackProducts: products });
+  assert.deepEqual(shown.map((p) => String(p.id)), ["9", "5", "7", "3"]);
+  assert.deepEqual(shown, rec.products);
+});
+
+test("displayedRecommendations keeps legacy Food Score filter and local fallback", async () => {
+  const rec = await fetchWith(recPayload("legacy"));
+  const shown = displayedRecommendations(rec, { now: Date.now(), fallbackProducts: products });
+  assert.deepEqual(shown.map((p) => String(p.id)), ["9", "7"]);
+  const empty = displayedRecommendations({ ...rec, products: [] }, { now, fallbackProducts: products });
+  assert.deepEqual(empty, selectRecommendedProducts(products, { now }));
+  assert.deepEqual(displayedRecommendations({ source: "error", products: [] }, { now, fallbackProducts: products }), []);
+  assert.deepEqual(displayedRecommendations({ source: "api", ranker: "acmfr", products: [] }, { now, fallbackProducts: products }), []);
+});
+
+import { acmfrEmptyMessage } from "../src/lib/marketplace.js";
+
+test("acmfrEmptyMessage memilih pesan dari block_codes (Table II EMPTY_ELIGIBLE_SET)", () => {
+  // Hanya produk kota lain / tanpa blokir -> belum ada produk di kota ini.
+  assert.match(acmfrEmptyMessage({ CITY_MISMATCH: 5 }, "Bandung").title, /di Bandung/);
+  assert.match(acmfrEmptyMessage(null, "").title, /di kotamu/);
+  assert.match(acmfrEmptyMessage({}, "Bandung").title, /Belum ada makanan di Bandung/);
+  // Kode terbanyak (selain CITY_MISMATCH) menentukan pesan.
+  assert.match(acmfrEmptyMessage({ CITY_MISMATCH: 9, OUT_OF_RADIUS: 3, NO_STOCK: 1 }, "Bandung").title, /jangkauan lokasimu/);
+  assert.match(acmfrEmptyMessage({ DEADLINE_UNREACHABLE: 2, NO_STOCK: 1 }, "Bandung").title, /tepat waktu/);
+  assert.match(acmfrEmptyMessage({ NO_STOCK: 4 }, "Bandung").title, /Stok makanan di Bandung/);
+  // Seri: urutan tetap (radius sebelum deadline).
+  assert.match(acmfrEmptyMessage({ DEADLINE_UNREACHABLE: 2, OUT_OF_RADIUS: 2 }, "Bandung").title, /jangkauan/);
+  // GAWAT / INACTIVE / quality floor -> pesan umum, tanpa menyebut alasan keamanan.
+  const g = acmfrEmptyMessage({ GAWAT: 3, LOW_QUALITY_BLOCKED: 1 }, "Bandung");
+  assert.match(g.title, /tersedia di Bandung/);
+  assert.doesNotMatch(g.title + g.hint, /GAWAT|keamanan/i);
+});
+
+import { ORDER_ERROR_MESSAGES, ORDER_UNAVAILABLE_CODES } from "../src/lib/orders.js";
+
+test("fetchMarketplaceProduct: 409 PRODUCT_UNSAFE (label FTI) -> tidak tersedia dengan pesan keamanan pangan", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: "PRODUCT_UNSAFE", error: "produk tidak memenuhi standar keamanan pangan" }), { status: 409, headers: { "content-type": "application/json" } });
+  try {
+    assert.deepEqual(await fetchMarketplaceProduct(4), { product: undefined, source: "api", unavailableCode: "PRODUCT_UNSAFE" });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.match(ORDER_ERROR_MESSAGES.PRODUCT_UNSAFE, /keamanan pangan/);
+  assert.ok(ORDER_UNAVAILABLE_CODES.includes("PRODUCT_UNSAFE"));
 });

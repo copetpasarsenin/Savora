@@ -99,7 +99,7 @@ func (h *ReviewHandler) GetKeywordSafety(c *fiber.Ctx) error {
 func (h *ReviewHandler) GetReviewsByUmkm(c *fiber.Ctx) error {
 	db := services.GetDB()
 	umkmID := c.Params("umkm_id")
-	
+
 	var reviews []models.Review
 	if err := db.Where("target_id = ?", umkmID).
 		Preload("ReviewKeywords").
@@ -157,7 +157,7 @@ func (h *ReviewHandler) GetReviewsByUmkm(c *fiber.Ctx) error {
 func (h *ReviewHandler) GetReviewsByProduct(c *fiber.Ctx) error {
 	db := services.GetDB()
 	productID := c.Params("product_id")
-	
+
 	var product models.Product
 	if err := db.First(&product, productID).Error; err != nil {
 		return c.Status(404).JSON(fiber.Map{

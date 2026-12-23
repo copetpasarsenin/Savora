@@ -21,6 +21,17 @@ func main() {
 		log.Println("⚠️ .env file not found, using environment variables")
 	}
 
+	// Sebelum apa pun menyentuh DB/scheduler: DB non-lokal hanya dengan APP_ENV=production dari proses.
+	if err := services.GuardDBFromEnv(); err != nil {
+		log.Fatalf("❌ %v", err)
+	}
+
+	// Pilih payment service sebelum konek DB: PAYMENT_MODE=dev dengan DB non-lokal harus mati di sini.
+	paymentService, err := services.NewPaymentServiceFromEnv()
+	if err != nil {
+		log.Fatalf("❌ %v", err)
+	}
+
 	// Init database
 	if err := services.InitDB(); err != nil {
 		log.Fatalf("❌ Failed to initialize database: %v", err)
@@ -29,14 +40,11 @@ func main() {
 	// Share connection: auth/admin handlers use database.DB, avoid duplicate connection
 	// AutoMigrate dikelola terpusat di services.InitDB() (hanya jalan jika AUTO_MIGRATE=true)
 	database.DB = services.GetDB()
+	handlers.InitRanker()
 
 	// Start cron jobs (auto-expire products)
 	services.StartCronJobs()
 	log.Println("✅ Cron jobs started")
-
-	// Init Xendit service
-	xenditService := services.NewXenditService()
-	log.Println("✅ Xendit service initialized")
 
 	// Start scheduler (fallback payment expiry + no-show)
 	go func() {
@@ -55,7 +63,7 @@ func main() {
 	}))
 
 	// Setup routes (inline routes for order/payment/review/help-ticket - milik anggota lain)
-	setupRoutes(app, xenditService)
+	setupRoutes(app, paymentService)
 
 	// Setup centralized routes (auth/admin - dari routes/routes.go)
 	routes.SetupRoutes(app)
@@ -69,20 +77,21 @@ func main() {
 	log.Fatal(app.Listen(":" + port))
 }
 
-func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
+func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 	// Grup /api untuk semua route backend (konvensi final tim)
 	api := app.Group("/api")
 
 	// Product routes (read publik; mutasi wajib JWT + cek kepemilikan di handler)
 	api.Get("/products/umkm/:umkm_id", handlers.GetProductsByUMKM)
 	api.Get("/products/marketplace", handlers.GetActiveMarketplaceProducts)
+	api.Get("/products/marketplace/:id", handlers.GetMarketplaceProduct)
 	api.Get("/products/recommended", middleware.OptionalAuthMiddleware, handlers.GetRecommendedProducts)
 	api.Post("/products", middleware.AuthMiddleware, handlers.CreateProduct)
 	api.Put("/products/:id", middleware.AuthMiddleware, handlers.UpdateProduct)
 	api.Delete("/products/:id", middleware.AuthMiddleware, handlers.DeleteProduct)
 
 	// Order routes (seluruh operasi order wajib JWT + cek kepemilikan di handler)
-	orderHandler := handlers.NewOrderHandler(xenditService)
+	orderHandler := handlers.NewOrderHandler(paymentService)
 	api.Post("/orders", middleware.AuthMiddleware, orderHandler.CreateOrder)
 	api.Get("/orders", middleware.AuthMiddleware, orderHandler.GetOrders)
 	api.Get("/orders/:id", middleware.AuthMiddleware, orderHandler.GetOrderDetail)
@@ -93,7 +102,7 @@ func setupRoutes(app *fiber.App, xenditService *services.XenditService) {
 	api.Get("/redistribution/report", middleware.AuthMiddleware, handlers.GetRedistributionReport)
 
 	// Payment routes (webhook Xendit sekarang di /api/payments/xendit-webhook)
-	paymentHandler := handlers.NewPaymentHandler(xenditService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
 	api.Post("/payments/xendit-webhook", paymentHandler.XenditWebhook)
 
 	// Review routes (CreateReview wajib JWT; baca publik)

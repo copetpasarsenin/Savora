@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,28 +44,42 @@ func (x *XenditService) baseURL() string {
 	return defaultXenditAPIBaseURL
 }
 
+// ErrInvalidCallbackToken: x-callback-token tidak cocok, atau XENDIT_CALLBACK_TOKEN kosong.
+var ErrInvalidCallbackToken = errors.New("invalid_callback_token")
+
+func paymentExpirySeconds() int {
+	if parsed, err := strconv.Atoi(os.Getenv("PAYMENT_EXPIRY_SECONDS")); err == nil {
+		return parsed
+	}
+	return 900
+}
+
+func frontendBaseURL() string {
+	if u := os.Getenv("FRONTEND_BASE_URL"); u != "" {
+		return u
+	}
+	return "http://localhost:3000"
+}
+
 // CreateInvoice membuat invoice Xendit via real API call
 func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.Payment, error) {
-	expirySeconds := 900
-	if envExpiry := os.Getenv("PAYMENT_EXPIRY_SECONDS"); envExpiry != "" {
-		if parsed, err := strconv.Atoi(envExpiry); err == nil {
-			expirySeconds = parsed
-		}
+	// Tanpa key, jangan kirim request sama sekali; CreateOrder me-rollback dan membalas 502.
+	if x == nil || strings.TrimSpace(x.secretKey) == "" {
+		return nil, errors.New("xendit_secret_key_empty")
 	}
-
-	frontendURL := os.Getenv("FRONTEND_BASE_URL")
-	if frontendURL == "" {
-		frontendURL = "http://localhost:3000"
-	}
+	now := time.Now()
+	expiredAt := invoiceExpiry(order, now)
+	expirySeconds := int(expiredAt.Sub(now) / time.Second)
+	frontendURL := frontendBaseURL()
 
 	// Prepare Xendit Invoice payload
 	externalID := fmt.Sprintf("saveplate-order-%d", order.ID)
 	payload := map[string]interface{}{
-		"external_id":      externalID,
-		"amount":           order.TotalPrice,
-		"description":      fmt.Sprintf("SavePlate Order #%d", order.ID),
-		"invoice_duration": expirySeconds,
-		"currency":         "IDR",
+		"external_id":          externalID,
+		"amount":               order.TotalPrice,
+		"description":          fmt.Sprintf("SavePlate Order #%d", order.ID),
+		"invoice_duration":     expirySeconds,
+		"currency":             "IDR",
 		"success_redirect_url": fmt.Sprintf("%s/orders/%d/pay?status=success", frontendURL, order.ID),
 		"failure_redirect_url": fmt.Sprintf("%s/orders/%d/pay?status=failed", frontendURL, order.ID),
 	}
@@ -85,7 +100,6 @@ func (x *XenditService) CreateInvoice(tx *gorm.DB, order models.Order) (*models.
 	}
 
 	// Parse expiry date
-	expiredAt := time.Now().Add(time.Duration(expirySeconds) * time.Second)
 	if expiryDateStr != "" {
 		if parsed, err := time.Parse(time.RFC3339, expiryDateStr); err == nil {
 			expiredAt = parsed
@@ -161,7 +175,8 @@ func (x *XenditService) callXenditCreateInvoice(payload map[string]interface{}) 
 
 // HandleWebhook memproses callback dari Xendit
 func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{}, callbackToken string) error {
-	tokenValid := subtle.ConstantTimeCompare([]byte(callbackToken), []byte(x.callbackToken)) == 1
+	// Token kosong di server = semua webhook ditolak (tanpa ini, header kosong == token kosong lolos).
+	tokenValid := x.callbackToken != "" && subtle.ConstantTimeCompare([]byte(callbackToken), []byte(x.callbackToken)) == 1
 	rawPayload, _ := json.Marshal(payload)
 	invoiceID, _ := payload["id"].(string)
 	status, _ := payload["status"].(string)
@@ -173,6 +188,9 @@ func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{
 			RawPayload: string(rawPayload),
 			TokenValid: tokenValid,
 		})
+		if !tokenValid {
+			return ErrInvalidCallbackToken
+		}
 		return nil
 	}
 
@@ -184,7 +202,7 @@ func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{
 	})
 
 	if !tokenValid {
-		return nil
+		return ErrInvalidCallbackToken
 	}
 
 	// Idempotent: skip jika sudah final
@@ -225,7 +243,12 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 
 			// Generate pickup code sebagai pointer
 			code := generatePickupCode()
-			deadline := now.Add(24 * time.Hour)
+			// Batas ambil order mengikuti batas ambil produk (OrderPickupDeadline). Produk hilang -> +24 jam.
+			var product models.Product
+			if err := tx.Select("pickup_deadline", "expires_at").Where("id = ?", order.ProductID).Limit(1).Find(&product).Error; err != nil {
+				return err
+			}
+			deadline := OrderPickupDeadline(now, product)
 
 			// Update order dengan guard state machine (hanya jika masih PAYMENT_PENDING)
 			res = tx.Model(&models.Order{}).
@@ -247,7 +270,7 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 
 			// Insert platform_revenue (hanya jika order update berhasil)
 			revenue := models.PlatformRevenue{
-				SourceType:       "order",
+				SourceType:       models.RevenueSourceOrder,
 				SourceID:         order.ID,
 				Amount:           order.Subtotal,
 				ServiceFeeAmount: order.ServiceFee,

@@ -1,71 +1,84 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { fetchNotifications, fetchUnreadCount, markAsRead, markAllAsRead } from '@/lib/notifications';
-import { isAuthenticated } from '@/lib/auth';
+import { getSessionUserId, subscribeSession } from '@/lib/session';
 
 const NotificationContext = createContext();
 
-export function NotificationProvider({ children, userId = 1, userRole = 'umkm' }) {
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+const POLL_MS = 30_000;
+const EMPTY = { userId: null, notifications: [], unreadCount: 0, loaded: false, error: null };
+
+export function NotificationProvider({ children }) {
+  // Akun diambil dari sesi login. null = tamu (juga saat render di server).
+  const userId = useSyncExternalStore(subscribeSession, getSessionUserId, () => null);
+  const [data, setData] = useState(EMPTY);
+
+  // Data selalu ditandai pemiliknya: setelah logout atau ganti akun, daftar lama langsung dianggap kosong.
+  const current = userId !== null && data.userId === userId ? data : EMPTY;
+
+  // Perbarui data milik userId. Jawaban yang datang setelah sesi berganti dibuang.
+  const update = useCallback((change) => {
+    if (getSessionUserId() !== userId) return;
+    setData((prev) => {
+      const own = prev.userId === userId ? prev : { ...EMPTY, userId };
+      return { ...own, ...change(own) };
+    });
+  }, [userId]);
 
   const loadNotifications = useCallback(async () => {
-    if (!isAuthenticated()) return;
+    if (userId === null) return;
     try {
-      setLoading(true);
-      const [notifs, count] = await Promise.all([
-        fetchNotifications(userId, userRole),
-        fetchUnreadCount(userId, userRole),
-      ]);
-      setNotifications(notifs || []);
-      setUnreadCount(count || 0);
-      setError(null);
+      const [notifications, unreadCount] = await Promise.all([fetchNotifications(userId), fetchUnreadCount(userId)]);
+      update(() => ({ notifications, unreadCount, loaded: true, error: null }));
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      console.warn('Notifikasi gagal dimuat:', err.message);
+      update(() => ({ error: 'Notifikasi gagal dimuat.' }));
     }
-  }, [userId, userRole]);
+  }, [userId, update]);
 
-  // Fetch notifikasi & unread count saat mount (hanya jika sudah login)
+  // Muat saat login, lalu setiap 30 detik. Logout atau 401 menghentikannya karena userId menjadi null.
   useEffect(() => {
-    if (!isAuthenticated()) return;
-    let active = true;
-    queueMicrotask(() => {
-      if (active) loadNotifications();
-    });
-    // Poll setiap 30 detik untuk notifikasi baru
-    const interval = setInterval(loadNotifications, 30000);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [loadNotifications]);
+    if (userId === null) return;
+    queueMicrotask(loadNotifications);
+    const interval = setInterval(loadNotifications, POLL_MS);
+    return () => clearInterval(interval);
+  }, [userId, loadNotifications]);
 
   const handleMarkAsRead = async (notificationId) => {
-    await markAsRead(notificationId);
-    // Update local state
-    setNotifications(prev =>
-      prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n)
-    );
-    setUnreadCount(prev => Math.max(0, prev - 1));
+    try {
+      await markAsRead(notificationId);
+      update((own) => ({
+        notifications: own.notifications.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)),
+        unreadCount: own.unreadCount - (own.notifications.some((n) => n.id === notificationId && !n.is_read) ? 1 : 0),
+        error: null,
+      }));
+    } catch (err) {
+      console.warn('Notifikasi gagal ditandai:', err.message);
+      update(() => ({ error: 'Notifikasi gagal ditandai sudah dibaca.' }));
+    }
   };
 
   const handleMarkAllAsRead = async () => {
-    await markAllAsRead(userId, userRole);
-    // Update local state
-    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-    setUnreadCount(0);
+    if (userId === null) return;
+    try {
+      await markAllAsRead(userId);
+      update((own) => ({
+        notifications: own.notifications.map((n) => ({ ...n, is_read: true })),
+        unreadCount: 0,
+        error: null,
+      }));
+    } catch (err) {
+      console.warn('Notifikasi gagal ditandai:', err.message);
+      update(() => ({ error: 'Notifikasi gagal ditandai sudah dibaca.' }));
+    }
   };
 
   const value = {
-    notifications,
-    unreadCount,
-    loading,
-    error,
+    notifications: current.notifications,
+    unreadCount: current.unreadCount,
+    loading: userId !== null && !current.loaded && !current.error,
+    error: current.error,
     markAsRead: handleMarkAsRead,
     markAllAsRead: handleMarkAllAsRead,
     refresh: loadNotifications,

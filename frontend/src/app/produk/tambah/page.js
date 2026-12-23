@@ -4,6 +4,9 @@ import { useState, useRef } from "react";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
+import { PRODUCT_TAGS, ALLERGEN_OPTIONS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
+import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
+import { minPriceError, isMinPriceServerError } from "@/lib/pricing";
 import {
   LayoutDashboard,
   Package,
@@ -60,24 +63,6 @@ const MYSTERY_CATEGORIES = [
   "Minuman",
   "Mixed / Campuran",
   "Dessert",
-];
-
-const PRODUCT_TAGS = [
-  "Halal",
-  "Vegetarian",
-  "Gluten Free",
-  "Pedas",
-  "Vegan",
-  "Organik",
-];
-
-const ALLERGEN_OPTIONS = [
-  "Telur",
-  "Susu",
-  "Seafood",
-  "Kacang",
-  "Kedelai",
-  "Lainnya",
 ];
 
 const CLEANLIST = [
@@ -566,42 +551,56 @@ function PhotoUpload({
     onChange({ file, previewUrl });
   }
 
+  const hasPhoto = Boolean(localPreview || url);
+  // Label membungkus input file asli (sr-only, tetap bisa difokus): klik/Enter/Space membuka pemilih file.
+  // Tombol hapus di luar label karena label tak boleh berisi kontrol lain.
   return (
-    <div
-      onClick={() => ref.current?.click()}
-      className={`relative border-2 border-dashed rounded-xl cursor-pointer transition-all flex flex-col items-center justify-center text-center gap-2 ${
-        localPreview || url ? "border-primary/40 bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/50"
-      }`}
-      style={{ minHeight: 140 }}
-    >
-      <input ref={ref} type="file" className="hidden" accept="image/*" onChange={handleFile} />
-      {(localPreview || url) ? (
-        <>
-          <img src={localPreview || url} alt="preview" className="absolute inset-0 w-full h-full object-cover rounded-xl" />
-          <button
-            onClick={(e) => { 
-              e.stopPropagation(); 
-              if (localPreview) {
-                URL.revokeObjectURL(localPreview);
-              }
-              setLocalPreview(null);
-              onChange(null); 
-            }}
-            className="absolute top-2 right-2 bg-white rounded-full p-1 shadow-sm hover:bg-red-50 z-10"
-          >
-            <X className="w-4 h-4 text-red-600" />
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-            <Camera className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <p className="text-sm font-medium text-foreground">Klik untuk upload foto produk</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Maks. 5MB (JPG, PNG, WebP) · Gunakan foto asli</p>
-          </div>
-        </>
+    <div className="relative">
+      <label
+        className={`relative border-2 border-dashed rounded-xl cursor-pointer transition-all flex flex-col items-center justify-center text-center gap-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${
+          hasPhoto ? "border-primary/40 bg-primary/5" : "border-border hover:border-primary/50 hover:bg-muted/50"
+        }`}
+        style={{ minHeight: 140 }}
+      >
+        <input
+          ref={ref}
+          type="file"
+          className="sr-only"
+          accept="image/*"
+          aria-label={hasPhoto ? "Ganti foto produk" : "Upload foto produk"}
+          aria-describedby={hasPhoto ? undefined : "photo-upload-hint"}
+          onChange={handleFile}
+        />
+        {hasPhoto ? (
+          <img src={localPreview || url} alt="Pratinjau foto produk" className="absolute inset-0 w-full h-full object-cover rounded-xl" />
+        ) : (
+          <>
+            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
+              <Camera className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-foreground">Klik untuk upload foto produk</p>
+              <p id="photo-upload-hint" className="text-xs text-muted-foreground mt-0.5">Maks. 5MB (JPG, PNG, WebP) · Gunakan foto asli</p>
+            </div>
+          </>
+        )}
+      </label>
+      {hasPhoto && (
+        <button
+          type="button"
+          aria-label="Hapus foto produk"
+          onClick={() => {
+            if (localPreview) {
+              URL.revokeObjectURL(localPreview);
+            }
+            setLocalPreview(null);
+            onChange(null);
+            ref.current?.focus(); // tombol hilang: kembalikan fokus ke input file
+          }}
+          className={`absolute top-2 right-2 bg-white rounded-full p-1 shadow-sm hover:bg-red-50 z-10 ${FOCUS_RING}`}
+        >
+          <X aria-hidden="true" className="w-4 h-4 text-red-600" />
+        </button>
       )}
     </div>
   );
@@ -611,10 +610,11 @@ function FormField({
   label,
   children,
   hint,
+  htmlFor,
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-sm font-semibold text-foreground">{label}</label>
+      <label htmlFor={htmlFor} className="block text-sm font-semibold text-foreground">{label}</label>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
@@ -629,15 +629,19 @@ function Input({
   suffix,
   min,
   type = "text",
+  id,
+  disabled,
 }) {
   return (
-    <div className="flex items-center border border-border rounded-lg bg-input-background overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all">
+    <div className={`flex items-center border border-border rounded-lg bg-input-background overflow-hidden focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all${disabled ? " opacity-50" : ""}`}>
       {prefix && (
         <span className="px-3 text-sm text-muted-foreground border-r border-border bg-muted py-2.5">{prefix}</span>
       )}
       <input
         type={type}
         min={min}
+        id={id}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -738,62 +742,71 @@ function AllergenGrid({
     );
   }
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {ALLERGEN_OPTIONS.map((a) => (
-        <label key={a} className="flex items-center gap-2.5 cursor-pointer group">
-          <div
-            onClick={() => toggle(a)}
-            className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-              selected.includes(a)
-                ? "bg-primary border-primary"
-                : "border-border group-hover:border-primary/50"
-            }`}
-          >
-            {selected.includes(a) && <Check className="w-2.5 h-2.5 text-white" />}
-          </div>
-          <span className="text-sm text-foreground">{a}</span>
-        </label>
-      ))}
-    </div>
+    <fieldset>
+      <legend className="sr-only">Alergen</legend>
+      <div className="grid grid-cols-2 gap-2">
+        {ALLERGEN_OPTIONS.map((a) => (
+          <label key={a} className="flex items-center gap-2.5 cursor-pointer group">
+            <span className="relative flex flex-shrink-0">
+              <input
+                type="checkbox"
+                checked={selected.includes(a)}
+                onChange={() => toggle(a)}
+                className={`appearance-none w-4 h-4 rounded border-2 cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                  selected.includes(a)
+                    ? "bg-primary border-primary"
+                    : "border-border group-hover:border-primary/50"
+                }`}
+              />
+              {selected.includes(a) && <Check aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto w-2.5 h-2.5 text-white" />}
+            </span>
+            <span className="text-sm text-foreground">{a}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
+const QUALITY_ITEMS = [
+  "Produk masih dalam kondisi layak konsumsi",
+  "Disimpan sesuai standar kebersihan (HACCP)",
+  "Belum melewati batas aman konsumsi (Expiry)",
+  "Saya menjamin bahwa produk ini memenuhi standar keamanan pangan Savora.",
+];
+
+// checked (form.qualityChecked) = true hanya bila semua item dicentang.
 function QualityChecklist({ checked, onChange }) {
-  const items = [
-    "Produk masih dalam kondisi layak konsumsi",
-    "Disimpan sesuai standar kebersihan (HACCP)",
-    "Belum melewati batas aman konsumsi (Expiry)",
-  ];
+  // Awal dari prop supaya kembali ke langkah ini tidak mereset centang yang sudah lengkap.
+  const [ticks, setTicks] = useState(() => QUALITY_ITEMS.map(() => checked));
+  const toggle = (i) => {
+    const next = ticks.map((v, j) => (j === i ? !v : v));
+    setTicks(next);
+    onChange(next.every(Boolean));
+  };
   return (
-    <div className="bg-secondary rounded-xl p-4 border border-primary/20">
-      <div className="flex items-center gap-2 mb-3">
+    <fieldset className="bg-secondary rounded-xl p-4 border border-primary/20">
+      <legend className="sr-only">Jaminan Kualitas</legend>
+      <div className="flex items-center gap-2 mb-3" aria-hidden="true">
         <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
           <Shield className="w-3.5 h-3.5 text-white" />
         </div>
         <span className="text-sm font-semibold text-primary">Jaminan Kualitas</span>
       </div>
-      <ul className="space-y-2 mb-3">
-        {items.map((item) => (
-          <li key={item} className="flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
-            <span className="text-xs text-foreground/80">{item}</span>
-          </li>
+      <div className="space-y-2">
+        {QUALITY_ITEMS.map((item, i) => (
+          <label key={item} className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={ticks[i]}
+              onChange={() => toggle(i)}
+              className="mt-0.5 w-4 h-4 flex-shrink-0 cursor-pointer accent-primary"
+            />
+            <span className="text-xs text-foreground/80 leading-relaxed">{item}</span>
+          </label>
         ))}
-      </ul>
-      <label className="flex items-start gap-2.5 cursor-pointer">
-        <div
-          onClick={() => onChange(!checked)}
-          className={`mt-0.5 w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-            checked ? "bg-primary border-primary" : "border-primary/50"
-          }`}
-        >
-          {checked && <Check className="w-2.5 h-2.5 text-white" />}
-        </div>
-        <span className="text-xs text-foreground/70 leading-relaxed">
-          Saya menjamin bahwa produk ini memenuhi standar keamanan pangan Lestari Market.
-        </span>
-      </label>
-    </div>
+      </div>
+    </fieldset>
   );
 }
 
@@ -993,6 +1006,39 @@ function ProductPreviewCard({
 
 // ─── Step 1 Component ─────────────────────────────────────────────────────────
 
+const rupiahValue = (v) => parseInt(String(v || "").replace(/\D/g, ""), 10) || 0;
+
+// Toggle harga dinamis F7 + harga minimum (dipakai produk reguler dan mystery box).
+function DynamicPricingFields({ form, set, error }) {
+  return (
+    <div className="mb-4 rounded-xl border border-border p-4 space-y-3">
+      <label className="flex items-center gap-2 text-sm font-semibold text-foreground cursor-pointer">
+        <input
+          type="checkbox"
+          checked={form.dynamicPricing}
+          onChange={(e) => set("dynamicPricing", e.target.checked)}
+          className="w-4 h-4 accent-primary"
+        />
+        Harga dinamis aktif
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Harga bisa turun otomatis sampai harga minimum (min_price) saat mendekati batas ambil.
+      </p>
+      <FormField label="Harga Minimum (Rp)" htmlFor="min-price" hint="Lebih dari 0 dan tidak melebihi harga rescue">
+        <Input
+          id="min-price"
+          value={form.minimumPrice}
+          onChange={(v) => set("minimumPrice", v)}
+          placeholder="15.000"
+          prefix="Rp"
+          disabled={!form.dynamicPricing}
+        />
+      </FormField>
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 function Step1Form({
   form,
   setForm,
@@ -1001,8 +1047,17 @@ function Step1Form({
   const isMystery = form.productType === "mystery";
 
   function set(key, value) {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    // Pesan 422 server untuk min_price hilang begitu salah satu field harga diubah.
+    const clearsServerError = key === "minimumPrice" || key === "rescuePrice" || key === "dynamicPricing";
+    setForm((prev) => ({ ...prev, [key]: value, ...(clearsServerError ? { minPriceServerError: "" } : {}) }));
   }
+
+  const minPriceMessage = form.minPriceServerError
+    || minPriceError(rupiahValue(form.minimumPrice), rupiahValue(form.rescuePrice), form.dynamicPricing);
+
+  const pickupError = form.expiresAt
+    ? validatePickupDeadline(form.pickupDeadline, form.expiresAt)
+    : null;
 
   return (
     <div className="grid grid-cols-5 gap-6">
@@ -1098,10 +1153,23 @@ function Step1Form({
             <FormField label="Tanggal & Jam Kedaluwarsa" hint="Waktu produk tidak layak konsumsi (sesuai standar BPOM/produsen)">
               <Input
                 value={form.expiresAt}
-                onChange={(v) => set("expiresAt", v)}
+                onChange={(v) => setForm((prev) => ({
+                  ...prev,
+                  expiresAt: v,
+                  pickupDeadline: pickupAfterExpiryChange(prev.pickupDeadline, prev.expiresAt, v),
+                }))}
                 type="datetime-local"
                 placeholder="2026-07-23T18:00"
               />
+            </FormField>
+            <FormField label="Batas Ambil" hint={`Batas terakhir pembeli mengambil pesanan. Default sama dengan waktu kedaluwarsa, tidak boleh melewatinya. ${PICKUP_DEADLINE_HELP}`}>
+              <Input
+                value={form.pickupDeadline}
+                onChange={(v) => set("pickupDeadline", v)}
+                type="datetime-local"
+                placeholder="2026-07-23T18:00"
+              />
+              {pickupError && <p role="alert" className="text-xs text-red-600">{pickupError}</p>}
             </FormField>
           </div>
         </div>
@@ -1113,7 +1181,7 @@ function Step1Form({
           </h3>
           {!isMystery ? (
             <>
-              <div className="grid grid-cols-3 gap-4 mb-4">
+              <div className="grid grid-cols-2 gap-4 mb-4">
                 <FormField label="Harga Normal (Rp)">
                   <Input
                     value={form.normalPrice}
@@ -1143,15 +1211,8 @@ function Step1Form({
                     )}
                   </div>
                 </FormField>
-                <FormField label="Harga Minimum (Rp)" hint="Batas harga terendah yang bisa diterima">
-                  <Input
-                    value={form.minimumPrice}
-                    onChange={(v) => set("minimumPrice", v)}
-                    placeholder="15.000"
-                    prefix="Rp"
-                  />
-                </FormField>
               </div>
+              <DynamicPricingFields form={form} set={set} error={minPriceMessage} />
               <div className="grid grid-cols-3 gap-4">
                 <FormField label="Jumlah Produk">
                   <QuantityControl value={form.quantity} onChange={(v) => set("quantity", v)} />
@@ -1194,6 +1255,7 @@ function Step1Form({
                   </div>
                 </FormField>
               </div>
+              <DynamicPricingFields form={form} set={set} error={minPriceMessage} />
               <div className="grid grid-cols-3 gap-4 mb-4">
                 <FormField label="Jumlah Box">
                   <QuantityControl value={form.quantity} onChange={(v) => set("quantity", v)} />
@@ -1257,7 +1319,7 @@ function Step1Form({
           </button>
           <button
             onClick={onNext}
-            disabled={!form.qualityChecked}
+            disabled={!form.qualityChecked || Boolean(pickupError) || Boolean(minPriceMessage)}
             className="px-6 py-2.5 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
           >
             Lanjut Penilaian
@@ -1276,34 +1338,96 @@ function Step1Form({
 
 // ─── Step 2: Assessment ───────────────────────────────────────────────────────
 
+const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
+// Radio pil: input asli (sr-only) di dalam label, cincin fokus dipindah ke pil.
 function AssessmentRadioGroup({
   label,
+  name,
   options,
   value,
   onChange,
 }) {
   return (
-    <div className="space-y-2.5">
-      <label className="block text-sm font-semibold text-foreground">{label}</label>
+    <fieldset className="space-y-2.5">
+      <legend className="sr-only">{label}</legend>
+      <p aria-hidden="true" className="block text-sm font-semibold text-foreground">{label}</p>
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
-          <button
+          <label
             key={o.value}
-            onClick={() => onChange(o.value)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary ${
               value === o.value
                 ? "bg-primary text-white border-primary"
                 : "bg-card border-border text-foreground hover:border-primary/40"
             }`}
           >
+            <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="sr-only" />
             {o.icon}
             {o.label}
-          </button>
+          </label>
         ))}
       </div>
-    </div>
+    </fieldset>
   );
 }
+
+// Radio bulat (aroma, suhu, SOP): input asli appearance-none, titik dalam digambar ulang.
+function DotRadioGroup({ label, name, hint, options, value, onChange }) {
+  return (
+    <fieldset className="space-y-2.5" aria-describedby={hint ? `${name}-hint` : undefined}>
+      <legend className="sr-only">{label}</legend>
+      <p aria-hidden="true" className="block text-sm font-semibold text-foreground">{label}</p>
+      {hint && <p id={`${name}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
+      <div className="space-y-2">
+        {options.map((opt) => (
+          <label key={opt.value} className="flex items-center gap-3 cursor-pointer group">
+            <span className="relative flex flex-shrink-0">
+              <input
+                type="radio"
+                name={name}
+                value={opt.value}
+                checked={value === opt.value}
+                onChange={() => onChange(opt.value)}
+                className={`appearance-none w-4 h-4 rounded-full border-2 cursor-pointer transition-all ${FOCUS_RING} ${
+                  value === opt.value ? "border-primary" : "border-border group-hover:border-primary/50"
+                }`}
+              />
+              {value === opt.value && <span aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto w-2 h-2 rounded-full bg-primary" />}
+            </span>
+            <span className={`text-sm text-foreground${opt.icon ? " flex items-center gap-2" : ""}`}>
+              {opt.icon}
+              {opt.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// Checkbox asli bergaya kotak kustom (pola AllergenGrid). big = kotak 5 (gerbang & konfirmasi).
+function BoxCheckbox({ checked, onChange, big, on = "bg-primary border-primary", off, className = "", ...aria }) {
+  return (
+    <span className={`relative flex flex-shrink-0 ${className}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+        {...aria}
+        className={`appearance-none ${big ? "w-5 h-5" : "w-4 h-4"} rounded border-2 cursor-pointer transition-all ${FOCUS_RING} ${checked ? on : off}`}
+      />
+      {checked && <Check aria-hidden="true" className={`pointer-events-none absolute inset-0 m-auto ${big ? "w-3 h-3" : "w-2.5 h-2.5"} text-white`} />}
+    </span>
+  );
+}
+
+const SAFETY_GATES = [
+  { key: "hasMoldOrSlime", title: "Ada Jamur atau Lendir", desc: "Produk menunjukkan tanda-tanda jamur atau lendir" },
+  { key: "hasAbnormalAroma", title: "Aroma Tidak Normal", desc: "Aroma busuk, asam, tengik, atau basi" },
+  { key: "hasPackagingLeakSevere", title: "Kemasan Bocor Parah", desc: "Kemasan rusak berat, segel terbuka, atau bocor signifikan" },
+  { key: "hasColdChainBroken", title: "Cold Chain Terputus", desc: "Produk yang seharusnya dingin pernah tidak disimpan di suhu yang tepat" },
+];
 
 function SliderField({
   label,
@@ -1322,6 +1446,7 @@ function SliderField({
       </div>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         value={value}
@@ -1390,79 +1515,35 @@ function Step2Assessment({
               Pemeriksaan Keamanan Kritis
             </h3>
           </div>
-          <p className="text-xs text-red-600 mb-4">
+          <p id="safety-gates-hint" className="text-xs text-red-600 mb-4">
             Jika salah satu kondisi di bawah ini terjadi, produk TIDAK DAPAT dipublikasikan.
           </p>
           
-          <div className="space-y-3">
-            {/* Checkbox 1: Jamur/Lendir */}
-            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-white border border-red-100 hover:bg-red-50/50 transition-colors">
-              <div
-                onClick={() => set("hasMoldOrSlime", !data.hasMoldOrSlime)}
-                className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                  data.hasMoldOrSlime ? "bg-red-600 border-red-600" : "border-red-300"
-                }`}
-              >
-                {data.hasMoldOrSlime && <Check className="w-3 h-3 text-white" />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Ada Jamur atau Lendir</p>
-                <p className="text-xs text-muted-foreground">Produk menunjukkan tanda-tanda jamur atau lendir</p>
-              </div>
-            </label>
-
-            {/* Checkbox 2: Aroma Tidak Normal */}
-            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-white border border-red-100 hover:bg-red-50/50 transition-colors">
-              <div
-                onClick={() => set("hasAbnormalAroma", !data.hasAbnormalAroma)}
-                className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                  data.hasAbnormalAroma ? "bg-red-600 border-red-600" : "border-red-300"
-                }`}
-              >
-                {data.hasAbnormalAroma && <Check className="w-3 h-3 text-white" />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Aroma Tidak Normal</p>
-                <p className="text-xs text-muted-foreground">Aroma busuk, asam, tengik, atau basi</p>
-              </div>
-            </label>
-
-            {/* Checkbox 3: Kemasan Bocor Parah */}
-            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-white border border-red-100 hover:bg-red-50/50 transition-colors">
-              <div
-                onClick={() => set("hasPackagingLeakSevere", !data.hasPackagingLeakSevere)}
-                className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                  data.hasPackagingLeakSevere ? "bg-red-600 border-red-600" : "border-red-300"
-                }`}
-              >
-                {data.hasPackagingLeakSevere && <Check className="w-3 h-3 text-white" />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Kemasan Bocor Parah</p>
-                <p className="text-xs text-muted-foreground">Kemasan rusak berat, segel terbuka, atau bocor signifikan</p>
-              </div>
-            </label>
-
-            {/* Checkbox 4: Cold Chain Terputus */}
-            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-white border border-red-100 hover:bg-red-50/50 transition-colors">
-              <div
-                onClick={() => set("hasColdChainBroken", !data.hasColdChainBroken)}
-                className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                  data.hasColdChainBroken ? "bg-red-600 border-red-600" : "border-red-300"
-                }`}
-              >
-                {data.hasColdChainBroken && <Check className="w-3 h-3 text-white" />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Cold Chain Terputus</p>
-                <p className="text-xs text-muted-foreground">Produk yang seharusnya dingin pernah tidak disimpan di suhu yang tepat</p>
-              </div>
-            </label>
-          </div>
+          <fieldset className="space-y-3" aria-describedby="safety-gates-hint">
+            <legend className="sr-only">Pemeriksaan Keamanan Kritis</legend>
+            {SAFETY_GATES.map((g) => (
+              <label key={g.key} className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-white border border-red-100 hover:bg-red-50/50 transition-colors">
+                <BoxCheckbox
+                  big
+                  className="mt-0.5"
+                  checked={data[g.key]}
+                  onChange={() => set(g.key, !data[g.key])}
+                  on="bg-red-600 border-red-600"
+                  off="border-red-300"
+                  aria-labelledby={`${g.key}-title`}
+                  aria-describedby={`${g.key}-desc`}
+                />
+                <div>
+                  <p id={`${g.key}-title`} className="text-sm font-semibold text-foreground">{g.title}</p>
+                  <p id={`${g.key}-desc`} className="text-xs text-muted-foreground">{g.desc}</p>
+                </div>
+              </label>
+            ))}
+          </fieldset>
 
           {/* Warning jika ada yang checked */}
           {hasSafetyGateIssue && (
-            <div className="mt-4 p-3 bg-red-100 border border-red-300 rounded-lg flex items-start gap-2">
+            <div role="alert" className="mt-4 p-3 bg-red-100 border border-red-300 rounded-lg flex items-start gap-2">
               <CircleAlert className="w-4 h-4 text-red-700 flex-shrink-0 mt-0.5" />
               <p className="text-xs font-semibold text-red-700">
                 PERINGATAN: Produk ini TIDAK DAPAT dipublikasikan karena tidak memenuhi standar keamanan pangan.
@@ -1475,6 +1556,7 @@ function Step2Assessment({
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
           <AssessmentRadioGroup
             label="1. Kondisi Kemasan"
+            name="packaging"
             value={data.packaging}
             onChange={(v) => set("packaging", v)}
             options={[
@@ -1498,172 +1580,122 @@ function Step2Assessment({
 
         {/* Aroma */}
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
-          <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-foreground">3. Aroma</label>
-            <div className="space-y-2">
-              {[
-                { value: "segar", label: "Segar & Wangi Khas" },
-                { value: "normal", label: "Normal (Tanpa Bau Asing)" },
-                { value: "berkurang", label: "Aroma Berkurang" },
-              ].map((opt) => (
-                <label key={opt.value} className="flex items-center gap-3 cursor-pointer group">
-                  <div
-                    onClick={() => set("aroma", opt.value)}
-                    className={`w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                      data.aroma === opt.value
-                        ? "border-primary"
-                        : "border-border group-hover:border-primary/50"
-                    }`}
-                  >
-                    {data.aroma === opt.value && (
-                      <div className="w-2 h-2 rounded-full bg-primary" />
-                    )}
-                  </div>
-                  <span className="text-sm text-foreground">{opt.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
+          <DotRadioGroup
+            label="3. Aroma"
+            name="aroma"
+            value={data.aroma}
+            onChange={(v) => set("aroma", v)}
+            options={[
+              { value: "segar", label: "Segar & Wangi Khas" },
+              { value: "normal", label: "Normal (Tanpa Bau Asing)" },
+              { value: "berkurang", label: "Aroma Berkurang" },
+            ]}
+          />
         </div>
 
         {/* Suhu & Penyimpanan */}
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm space-y-5">
-          <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-foreground">4. Suhu Penyimpanan</label>
-            <div className="space-y-2">
-              {[
-                { value: "dingin", label: "Dingin (Chilled, <10°C)", icon: <Thermometer className="w-4 h-4" /> },
-                { value: "suhu_ruang", label: "Suhu Ruang (20-25°C)", icon: <Thermometer className="w-4 h-4" /> },
-                { value: "panas", label: "Panas (Hot Holding, >60°C)", icon: <Flame className="w-4 h-4" /> },
-              ].map((opt) => (
-                <label key={opt.value} className="flex items-center gap-3 cursor-pointer group">
-                  <div
-                    onClick={() => set("storageTemp", opt.value)}
-                    className={`w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                      data.storageTemp === opt.value
-                        ? "border-primary"
-                        : "border-border group-hover:border-primary/50"
-                    }`}
-                  >
-                    {data.storageTemp === opt.value && (
-                      <div className="w-2 h-2 rounded-full bg-primary" />
-                    )}
-                  </div>
-                  <span className="text-sm text-foreground flex items-center gap-2">
-                    {opt.icon}
-                    {opt.label}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-          
-          <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-foreground">5. Kesesuaian Penyimpanan dengan SOP</label>
-            <p className="text-xs text-muted-foreground">Apakah produk disimpan sesuai standar produsen/BPOM?</p>
-            <div className="space-y-2">
-              {[
-                { value: "Sesuai", label: "Sesuai SOP (Suhu & kondisi sesuai standar)", icon: <CheckCircle2 className="w-4 h-4 text-green-600" /> },
-                { value: "Tidak Sesuai", label: "Tidak Sesuai SOP (Ada penyimpangan)", icon: <AlertTriangle className="w-4 h-4 text-orange-600" /> },
-              ].map((opt) => (
-                <label key={opt.value} className="flex items-center gap-3 cursor-pointer group">
-                  <div
-                    onClick={() => set("storage", opt.value)}
-                    className={`w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                      data.storage === opt.value
-                        ? "border-primary"
-                        : "border-border group-hover:border-primary/50"
-                    }`}
-                  >
-                    {data.storage === opt.value && (
-                      <div className="w-2 h-2 rounded-full bg-primary" />
-                    )}
-                  </div>
-                  <span className="text-sm text-foreground flex items-center gap-2">
-                    {opt.icon}
-                    {opt.label}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
+          <DotRadioGroup
+            label="4. Suhu Penyimpanan"
+            name="storageTemp"
+            value={data.storageTemp}
+            onChange={(v) => set("storageTemp", v)}
+            options={[
+              { value: "dingin", label: "Dingin (Chilled, <10°C)", icon: <Thermometer className="w-4 h-4" /> },
+              { value: "suhu_ruang", label: "Suhu Ruang (20-25°C)", icon: <Thermometer className="w-4 h-4" /> },
+              { value: "panas", label: "Panas (Hot Holding, >60°C)", icon: <Flame className="w-4 h-4" /> },
+            ]}
+          />
+          <DotRadioGroup
+            label="5. Kesesuaian Penyimpanan dengan SOP"
+            name="storage"
+            hint="Apakah produk disimpan sesuai standar produsen/BPOM?"
+            value={data.storage}
+            onChange={(v) => set("storage", v)}
+            options={[
+              { value: "Sesuai", label: "Sesuai SOP (Suhu & kondisi sesuai standar)", icon: <CheckCircle2 className="w-4 h-4 text-green-600" /> },
+              { value: "Tidak Sesuai", label: "Tidak Sesuai SOP (Ada penyimpangan)", icon: <AlertTriangle className="w-4 h-4 text-orange-600" /> },
+            ]}
+          />
         </div>
 
         {/* Kontaminasi */}
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
-          <label className="block text-sm font-semibold text-foreground mb-3">6. Bebas Kontaminasi</label>
-          <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted/50 transition-colors">
-            <div
-              onClick={() => set("freeContamination", !data.freeContamination)}
-              className={`mt-0.5 w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                data.freeContamination ? "bg-primary border-primary" : "border-border"
-              }`}
-            >
-              {data.freeContamination && <Check className="w-2.5 h-2.5 text-white" />}
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground">Bebas Kontaminasi</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Saya menjamin tidak ada benda asing (rambut, debu, dsb) atau tanda-tanda kerusakan biologis.
-              </p>
-            </div>
-          </label>
+          <fieldset>
+            <legend className="sr-only">6. Bebas Kontaminasi</legend>
+            <p aria-hidden="true" className="block text-sm font-semibold text-foreground mb-3">6. Bebas Kontaminasi</p>
+            <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted/50 transition-colors">
+              <BoxCheckbox
+                className="mt-0.5"
+                checked={data.freeContamination}
+                onChange={() => set("freeContamination", !data.freeContamination)}
+                off="border-border"
+                aria-labelledby="freeContamination-title"
+                aria-describedby="freeContamination-desc"
+              />
+              <div>
+                <p id="freeContamination-title" className="text-sm font-semibold text-foreground">Bebas Kontaminasi</p>
+                <p id="freeContamination-desc" className="text-xs text-muted-foreground mt-0.5">
+                  Saya menjamin tidak ada benda asing (rambut, debu, dsb) atau tanda-tanda kerusakan biologis.
+                </p>
+              </div>
+            </label>
+          </fieldset>
         </div>
 
         {/* Kebersihan */}
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
-          <label className="block text-sm font-semibold text-foreground mb-3">7. Checklist Kebersihan</label>
-          <div className="space-y-2.5">
-            {CLEANLIST.map((item) => (
-              <label key={item} className="flex items-center gap-3 cursor-pointer group">
-                <div
-                  onClick={() => toggleClean(item)}
-                  className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                    data.cleanlinessItems.includes(item)
-                      ? "bg-primary border-primary"
-                      : "border-border group-hover:border-primary/50"
-                  }`}
-                >
-                  {data.cleanlinessItems.includes(item) && <Check className="w-2.5 h-2.5 text-white" />}
-                </div>
-                <span className="text-sm text-foreground">{item}</span>
-              </label>
-            ))}
-          </div>
+          <fieldset>
+            <legend className="sr-only">7. Checklist Kebersihan</legend>
+            <p aria-hidden="true" className="block text-sm font-semibold text-foreground mb-3">7. Checklist Kebersihan</p>
+            <div className="space-y-2.5">
+              {CLEANLIST.map((item) => (
+                <label key={item} className="flex items-center gap-3 cursor-pointer group">
+                  <BoxCheckbox
+                    checked={data.cleanlinessItems.includes(item)}
+                    onChange={() => toggleClean(item)}
+                    off="border-border group-hover:border-primary/50"
+                  />
+                  <span className="text-sm text-foreground">{item}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </div>
 
         {/* Ada Kuah/Saus - FIELD BARU */}
         <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
-          <label className="block text-sm font-semibold text-foreground mb-3">8. Karakteristik Produk</label>
-          <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted/50 transition-colors">
-            <div
-              onClick={() => set("hasSauceOrGravy", !data.hasSauceOrGravy)}
-              className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                data.hasSauceOrGravy ? "bg-primary border-primary" : "border-border"
-              }`}
-            >
-              {data.hasSauceOrGravy && <Check className="w-2.5 h-2.5 text-white" />}
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground">Produk Berkuah atau Mengandung Saus</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Centang jika produk memiliki kuah, saus, atau cairan yang dapat mempengaruhi daya tahan
-              </p>
-            </div>
-          </label>
+          <fieldset>
+            <legend className="sr-only">8. Karakteristik Produk</legend>
+            <p aria-hidden="true" className="block text-sm font-semibold text-foreground mb-3">8. Karakteristik Produk</p>
+            <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted/50 transition-colors">
+              <BoxCheckbox
+                checked={data.hasSauceOrGravy}
+                onChange={() => set("hasSauceOrGravy", !data.hasSauceOrGravy)}
+                off="border-border"
+                aria-labelledby="hasSauceOrGravy-title"
+                aria-describedby="hasSauceOrGravy-desc"
+              />
+              <div>
+                <p id="hasSauceOrGravy-title" className="text-sm font-semibold text-foreground">Produk Berkuah atau Mengandung Saus</p>
+                <p id="hasSauceOrGravy-desc" className="text-xs text-muted-foreground mt-0.5">
+                  Centang jika produk memiliki kuah, saus, atau cairan yang dapat mempengaruhi daya tahan
+                </p>
+              </div>
+            </label>
+          </fieldset>
         </div>
 
         {/* Konfirmasi */}
         <div className="bg-secondary rounded-2xl border border-primary/20 p-5">
           <label className="flex items-start gap-3 cursor-pointer">
-            <div
-              onClick={() => set("confirmSafe", !data.confirmSafe)}
-              className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${
-                data.confirmSafe ? "bg-primary border-primary" : "border-primary/50"
-              }`}
-            >
-              {data.confirmSafe && <Check className="w-3 h-3 text-white" />}
-            </div>
+            <BoxCheckbox
+              big
+              className="mt-0.5"
+              checked={data.confirmSafe}
+              onChange={() => set("confirmSafe", !data.confirmSafe)}
+              off="border-primary/50"
+            />
             <p className="text-sm text-foreground leading-relaxed">
               Saya memastikan makanan masih aman dan layak dikonsumsi sesuai standar SavePlate Food Rescue Platform.
             </p>
@@ -2101,10 +2133,13 @@ const DEFAULT_FORM = {
   category: "",
   expiryDate: "", // Deprecated - diganti expiresAt
   expiresAt: "", // BARU: Format datetime-local (YYYY-MM-DDTHH:mm)
+  pickupDeadline: "", // datetime-local; default ikut expiresAt
   productionTime: "", // Format time (HH:mm)
   normalPrice: "",
   rescuePrice: "",
   minimumPrice: "",
+  dynamicPricing: true, // dynamic_pricing_enabled, default aktif
+  minPriceServerError: "", // pesan 422 server untuk field min_price
   quantity: 1,
   weight: "",
   portion: "",
@@ -2154,6 +2189,7 @@ export default function App() {
   async function handlePublish() {
     setIsSubmitting(true);
     setSubmitError(null);
+    let payload = null;
 
     try {
       let uploadedPhotoUrl = "";
@@ -2187,12 +2223,16 @@ export default function App() {
         throw new Error("Berat per porsi/box wajib diisi dengan angka lebih dari 0 gram.");
       }
 
+      // Cek ulang: waktu bisa lewat antara langkah 1 dan publish.
+      const pickupError = form.expiresAt ? validatePickupDeadline(form.pickupDeadline, form.expiresAt) : null;
+      if (pickupError) throw new Error(pickupError);
+
       const currentUser = getUser();
       const productName = form.productType === "mystery" ? (form.mysteryName || form.name) : form.name;
       const productCategory = form.productType === "mystery" ? (form.mysteryCategory || form.category) : form.category;
 
       // Prepare payload sesuai model Product backend (umkm_id juga ditegakkan dari JWT di backend)
-      const payload = {
+      payload = {
         umkm_id: currentUser?.id || 1,
         name: productName,
         category: productCategory,
@@ -2201,6 +2241,7 @@ export default function App() {
         original_price: parseFloat(form.normalPrice.replace(/\D/g, "")) || 0,
         rescue_price: parseFloat(form.rescuePrice.replace(/\D/g, "")) || 0,
         min_price: parseFloat((form.minimumPrice || "").replace(/\D/g, "")) || 0,
+        dynamic_pricing_enabled: form.dynamicPricing, // form tambah selalu mengirim flag
         stock: form.quantity,
         weight_per_portion: weightGrams,
         pickup_address: currentUser?.address || "Alamat UMKM",
@@ -2214,6 +2255,9 @@ export default function App() {
           return d.toISOString();
         })() : null,
         expires_at: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        pickup_deadline: form.pickupDeadline ? new Date(form.pickupDeadline).toISOString() : null,
+        tags: form.tags,
+        allergens: form.allergens,
         status: "Aktif",
       };
 
@@ -2227,8 +2271,14 @@ export default function App() {
       setPublished(true);
     } catch (error) {
       console.error("❌ Error saat publish produk:", error);
+      if (isMinPriceServerError(error)) {
+        // 422 PRODUCT_MIN_PRICE_INVALID -> pesan server di bawah field min_price (langkah 1).
+        setForm((prev) => ({ ...prev, minPriceServerError: error.message }));
+        setStep(1);
+        return;
+      }
       setSubmitError(error.message);
-      alert(`Gagal menyimpan produk: ${error.message}\n\nPastikan backend berjalan di port 8000`);
+      alert(`Gagal menyimpan produk: ${error.message}`);
     } finally {
       setIsSubmitting(false);
     }

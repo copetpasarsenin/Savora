@@ -146,3 +146,64 @@ test('normalizeUMKMOrder should map all backend statuses correctly', () => {
 });
 
 console.log('✅ All orders tests passed!');
+
+import { createOrder, normalizeOrder, orderErrorMessage, ORDER_UNAVAILABLE_CODES } from '../src/lib/orders.js';
+
+test('createOrder sends expected_unit_price when given, omits it otherwise', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies = [];
+  globalThis.fetch = async (_url, config) => {
+    bodies.push(JSON.parse(config.body));
+    return { ok: true, status: 201, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ order_id: 1 }) };
+  };
+  const base = { productId: '5', quantity: 2, billingName: 'A', billingEmail: 'a@b.c', billingPhone: '08' };
+  await createOrder({ ...base, expectedUnitPrice: 8500 });
+  await createOrder(base);
+  assert.strictEqual(bodies[0].expected_unit_price, 8500);
+  assert.strictEqual(bodies[0].product_id, 5);
+  assert.ok(!('expected_unit_price' in bodies[1]));
+});
+
+test('orderErrorMessage maps known codes to Indonesian and falls back to err.message', () => {
+  assert.match(orderErrorMessage({ code: 'PICKUP_DEADLINE_PASSED', message: 'x' }), /Batas waktu pengambilan/);
+  assert.match(orderErrorMessage({ code: 'PAYMENT_INIT_FAILED', message: 'payment_init_failed' }), /tagihan pembayaran/);
+  assert.strictEqual(orderErrorMessage({ message: 'Nama pemesan wajib diisi' }), 'Nama pemesan wajib diisi');
+  assert.strictEqual(orderErrorMessage({ code: 'UNKNOWN', message: 'boom' }), 'boom');
+  assert.ok(ORDER_UNAVAILABLE_CODES.includes('PRODUCT_NOT_FOUND'));
+  assert.ok(!ORDER_UNAVAILABLE_CODES.includes('INSUFFICIENT_STOCK'));
+});
+
+test('order price uses unit_price (paid) with rescue_price fallback for old orders', () => {
+  assert.strictEqual(normalizeOrder({ id: 1, unit_price: 9000, product: { rescue_price: 12000 } }).unitPrice, 9000);
+  assert.strictEqual(normalizeOrder({ id: 1, product: { rescue_price: 12000 } }).unitPrice, 12000);
+  assert.strictEqual(normalizeUMKMOrder({ ...mockBackendOrder, unit_price: 21000 }).items[0].price, 21000);
+  assert.strictEqual(normalizeUMKMOrder(mockBackendOrder).items[0].price, 25000);
+});
+
+test("normalizeUMKMOrder: pickupLabel dari pickup_deadline, tanpa fallback ke created_at", () => {
+  const paid = normalizeUMKMOrder({ id: 1, created_at: "2026-07-01T01:00:00Z", pickup_deadline: "2026-07-02T08:30:00Z" });
+  assert.ok(paid.pickupLabel);
+  assert.strictEqual(paid.pickupLabel.date, new Date("2026-07-02T08:30:00Z").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }));
+  assert.strictEqual(normalizeUMKMOrder({ id: 2, created_at: "2026-07-01T01:00:00Z" }).pickupLabel, null);
+});
+
+test("PICKUP_MIN_MINUTES sama dengan t_buf backend", async () => {
+  const { PICKUP_MIN_MINUTES } = await import("../src/lib/constants.js");
+  const { readFileSync } = await import("node:fs");
+  const go = readFileSync(new URL("../../backend/services/acmfr/config.go", import.meta.url), "utf8");
+  assert.strictEqual(PICKUP_MIN_MINUTES, Number(go.match(/TBuf:\s*([\d.]+)/)[1]) * 60);
+});
+
+test('normalizeUMKMOrder exposes stored subtotal (UMKM revenue) apart from service_fee and total', () => {
+  const n = normalizeUMKMOrder({ ...mockBackendOrder, subtotal: 50000, service_fee: 2500, total_price: 52500, unit_price: null });
+  assert.strictEqual(n.subtotal, 50000, 'pendapatan UMKM = subtotal tersimpan, juga untuk order pra-F7');
+  assert.strictEqual(n.service_fee, 2500);
+  assert.strictEqual(n.total, 52500, 'total = yang dibayar pembeli');
+});
+
+test("normalizeOrder: paymentProvider dari payment.provider (dev vs xendit)", () => {
+  assert.strictEqual(normalizeOrder({ id: 1, payment: { provider: "dev", payment_url: "x" } }).paymentProvider, "dev");
+  assert.strictEqual(normalizeOrder({ id: 1, payment: { provider: "xendit" } }).paymentProvider, "xendit");
+  assert.strictEqual(normalizeOrder({ id: 1 }).paymentProvider, "");
+});

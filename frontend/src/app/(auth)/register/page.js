@@ -7,10 +7,13 @@ import { apiPost } from '@/lib/api';
 import { setToken, setUser, getRedirectAfterLogin, isAuthenticated, getUser } from '@/lib/auth';
 import Button from '@/components/atoms/Button';
 import Input from '@/components/atoms/Input';
+import { SUPPORTED_CITIES } from '@/lib/constants';
+import { useHydrated } from '@/lib/useHydrated';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '' });
+  const hydrated = useHydrated();
+  const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '', city: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -57,6 +60,7 @@ export default function RegisterPage() {
 
     try {
       const payload = { name: formData.name, email: formData.email, password: formData.password };
+      if (formData.city) payload.city = formData.city;
 
       const response = await apiPost('/auth/register', payload);
 
@@ -100,7 +104,8 @@ export default function RegisterPage() {
           )}
 
           {/* Form */}
-          <form onSubmit={handleSubmit}>
+          {/* method="post": lapis kedua bila form ter-submit native, kredensial tidak masuk URL. */}
+          <form method="post" action="/register" onSubmit={handleSubmit}>
             {/* Nama Lengkap */}
             <div style={{ marginBottom: '16px' }}>
               <label style={labelStyle}>Nama Lengkap</label>
@@ -129,6 +134,22 @@ export default function RegisterPage() {
                 required
                 style={{ height: '42px', borderRadius: '10px', border: '1px solid #E5E7EB' }}
               />
+            </div>
+
+            {/* Kota (opsional, untuk rekomendasi terdekat) */}
+            <div style={{ marginBottom: '16px' }}>
+              <label htmlFor="city" style={labelStyle}>Kota <span style={{ fontWeight: 400, color: '#6B7280' }}>(opsional)</span></label>
+              <select
+                id="city"
+                name="city"
+                value={formData.city}
+                onChange={handleChange}
+                disabled={loading}
+                style={{ width: '100%', height: '42px', borderRadius: '10px', border: '1px solid #E5E7EB', padding: '0 12px', fontSize: '14px', backgroundColor: '#FFFFFF' }}
+              >
+                <option value="">Pilih kota</option>
+                {SUPPORTED_CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
             </div>
 
             {/* Kata Sandi */}
@@ -205,7 +226,7 @@ export default function RegisterPage() {
             <Button
               type="submit"
               variant="primary"
-              disabled={loading}
+              disabled={loading || !hydrated}
               style={{ width: '100%', height: '44px', borderRadius: '9999px', fontSize: '14px', fontWeight: 600, backgroundColor: '#1B7A43', marginBottom: '12px' }}
             >
               {loading ? 'Memproses...' : 'Daftar Sekarang'}

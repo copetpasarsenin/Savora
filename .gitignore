@@ -6,12 +6,8 @@ saveplate.zip
 /graphify-out
 
 # Environment Variables - NEVER COMMIT
-.env
-.env.local
-.env*.local
-.env.*.local
-backend/.env
-frontend/.env.local
+.env*
+!.env.example
 
 # Database files
 *.db
@@ -91,3 +87,6 @@ Template Proposal CODE 6.0 (2).pdf
 ml/.venv/
 ml/__pycache__/
 ml/data/raw/
+
+# TestSprite (hasil uji lokal; berisi config login, log, URL bertanda tangan)
+testsprite_tests/

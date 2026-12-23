@@ -97,3 +97,30 @@ export function detectExpiryExtension(originalExpiresAt, newExpiresAt) {
     return { extended: false, originalExpiry: null, newExpiry: null };
   }
 }
+
+/**
+ * Validasi batas ambil (pickup_deadline), aturan sama dengan checkPickupDeadline di backend:
+ * wajib > sekarang dan <= expires_at. Input boleh ISO atau datetime-local.
+ * Returns: pesan error, atau null bila valid.
+ */
+export function validatePickupDeadline(pickup, expires, now = Date.now()) {
+  if (!pickup) return "Batas ambil wajib diisi";
+  const pickupMs = new Date(pickup).getTime();
+  if (isNaN(pickupMs)) return "Batas ambil tidak valid";
+  if (pickupMs <= now) return "Batas ambil harus setelah waktu sekarang";
+  if (expires && pickupMs > new Date(expires).getTime()) {
+    return "Batas ambil tidak boleh melewati waktu kedaluwarsa";
+  }
+  return null;
+}
+
+/**
+ * Batas ambil mengikuti kedaluwarsa baru bila sebelumnya kosong / sama dengan kedaluwarsa lama
+ * (masih default) atau kini melewati kedaluwarsa baru. Semua argumen string datetime-local.
+ */
+export function pickupAfterExpiryChange(prevPickup, prevExpires, nextExpires) {
+  if (!prevPickup || prevPickup === prevExpires || (nextExpires && prevPickup > nextExpires)) {
+    return nextExpires;
+  }
+  return prevPickup;
+}

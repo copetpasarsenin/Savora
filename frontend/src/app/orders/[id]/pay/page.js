@@ -18,6 +18,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { getOrderDetail, normalizeOrder } from "@/lib/orders";
+import { useCart } from "@/lib/CartContext";
+import { nextCheckoutItem } from "@/lib/cart";
 
 // Format currency
 function formatRupiah(value) {
@@ -125,9 +127,17 @@ function PaymentPendingState({ order, onRefresh }) {
         <Clock size={48} aria-hidden="true" />
       </div>
       <h2>Menunggu Pembayaran</h2>
-      <p>Silakan selesaikan pembayaran melalui Xendit untuk melanjutkan.</p>
+      {order.paymentProvider === "dev" ? (
+        // payment_url mode dev menunjuk ke halaman ini sendiri; jangan tampilkan tombol yang loop.
+        <p role="status">
+          <strong>Mode simulasi pembayaran (lokal).</strong> Tidak ada tagihan Xendit; status
+          berubah saat pembayaran disimulasikan.
+        </p>
+      ) : (
+        <p>Silakan selesaikan pembayaran melalui Xendit untuk melanjutkan.</p>
+      )}
 
-      {order.paymentUrl && (
+      {order.paymentUrl && order.paymentProvider !== "dev" && (
         <a
           href={order.paymentUrl}
           target="_blank"
@@ -174,6 +184,8 @@ function PaymentPendingState({ order, onRefresh }) {
 
 // Payment success (paid) state
 function PaymentSuccessState({ order }) {
+  const { items } = useCart();
+
   return (
     <div className="saveplate-payment-state success">
       <div className="saveplate-payment-icon">
@@ -224,6 +236,12 @@ function PaymentSuccessState({ order }) {
           <Clock size={16} aria-hidden="true" />
           <span>Ambil sebelum: {formatDateTime(order.pickupDeadline)}</span>
         </div>
+      )}
+
+      {nextCheckoutItem(items) && (
+        <Link href="/cart" className="saveplate-payment-button primary">
+          Lanjut checkout item berikutnya
+        </Link>
       )}
 
       <Link href="/marketplace" className="saveplate-payment-button secondary">

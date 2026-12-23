@@ -12,7 +12,7 @@ import (
 func RecordAdRevenue(db *gorm.DB, adID uint, price float64) error {
 	serviceFee := CalculateServiceFee(price)
 	revenue := models.PlatformRevenue{
-		SourceType:       "ad",
+		SourceType:       models.RevenueSourceAdvertisement,
 		SourceID:         adID,
 		Amount:           price,
 		ServiceFeeAmount: serviceFee,
@@ -20,6 +20,7 @@ func RecordAdRevenue(db *gorm.DB, adID uint, price float64) error {
 	}
 	return db.Create(&revenue).Error
 }
+
 // RecordAdImpression & RecordAdClick - stub untuk metric tracking
 // TODO: Implement AdMetric model & tracking when analytics module ready
 

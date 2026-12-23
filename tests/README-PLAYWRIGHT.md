@@ -34,7 +34,7 @@ npx playwright test --debug
 ```bash
 # .env.test atau export
 export BASE_URL=http://localhost:3000
-export API_URL=http://localhost:8000
+# API_URL opsional; default http://localhost:<PORT dari env atau backend/.env, atau 3001>
 export XENDIT_CALLBACK_TOKEN=your_test_token
 ```
 
@@ -314,7 +314,6 @@ jobs:
       - run: npm run test:e2e
         env:
           BASE_URL: http://localhost:3000
-          API_URL: http://localhost:8000
 ```
 
 ## Troubleshooting

@@ -32,7 +32,6 @@ func updateAdStatuses(ads []models.Advertisement) {
 	}
 }
 
-
 // SubmitAdRequest body
 type SubmitAdRequest struct {
 	Title          string  `json:"title"`

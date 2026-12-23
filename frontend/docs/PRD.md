@@ -1,8 +1,8 @@
 # PRODUCT REQUIREMENTS DOCUMENT (PRD)
 # SavePlate — Food Rescue Marketplace untuk UMKM
 
-**Versi:** 3.9 — Rebrand SavePlate & Standardisasi Xendit Sandbox (Proyek 3)  
-**Tanggal:** 7 November 2026  
+**Versi:** 3.11 — Endpoint Status Akun User untuk Admin (Proyek 3)  
+**Tanggal:** 23 Desember 2026  
 **Tim Proyek 3:** Richard Firmansyah (714240047), Wa Ode Nur Alia (714240035)  
 **Program Studi:** D4 Teknik Informatika — Universitas Logistik & Bisnis Internasional (ULBI) Bandung  
 **Periode Proyek 3:** 6 November 2026 – 6 Januari 2027 (berawal dari prototipe lomba CODE 6.0)
@@ -24,6 +24,10 @@
 > 📝 **Catatan Revisi v3.8 (24 Juli 2026):** Penambahan fitur Keranjang Belanja Customer — (1) Customer dapat mengumpulkan beberapa produk ke dalam keranjang sebelum checkout; (2) implementasi frontend-only dengan persistence di localStorage; (3) checkout tetap melalui alur order existing (1 order per item); (4) validasi stok tetap di backend saat order dibuat; (5) service fee 5% ditampilkan di ringkasan keranjang. Fitur ini dikategorikan sebagai Should Have dan tidak mengubah happy path inti MVP. Perubahan ditandai 📝 **[REVISI #39]**.
 
 > 📝 **Catatan Revisi v3.9 (7 November 2026):** Penyelarasan dengan Proposal Proyek 3 D4 Teknik Informatika ULBI — (1) rebranding menyeluruh dari *Savora* menjadi **SavePlate** pada produk, UI, dokumentasi, dan suite pengujian; (2) standardisasi tunggal payment gateway cashless ke **Xendit Invoice (Sandbox)** mengikuti implementasi aktual backend (`XENDIT_SANDBOX`, pembuatan invoice via `POST /api/orders` ke Xendit Invoice v2 dengan `invoice_duration = 900` detik / 15 menit, verifikasi webhook `POST /api/payments/xendit-webhook` menggunakan header `x-callback-token` secara constant-time + pencatatan `payment_logs`); (3) penambahan tabel `payment_logs` pada Data Model Ringkas agar selaras dengan kode dan proposal Bab 3.4; (4) sinkronisasi penuh `docs/SavePlate_PRD_v3.9.md` dan `frontend/docs/PRD.md`. Perubahan ditandai 📝 **[REVISI #40]**.
+
+> 📝 **Catatan Revisi v3.10 (13 Desember 2026):** Rumus harga order diselaraskan dengan jurnal AC-MFR dan kode — `subtotal = unit_price × quantity`, dengan `unit_price` = `P_curr` Pers. (8) jurnal yang dibulatkan ke atas ke Rp1 (sama dengan `rescue_price` jika harga dinamis tidak berlaku); service fee 5% tetap dihitung dari `subtotal`. Pendapatan UMKM pada analitik ditetapkan sebagai jumlah `subtotal`, bukan `total_price`. Section 13 (Dynamic Discount) beserta FR-23, skenario uji, dan rujukan terkait diselaraskan ke jadwal D2 dan Pers. (8) AC-MFR; Food Trust Index hanya menjadi penjaga kelayakan jual, bukan penentu besar diskon. Perubahan ditandai 📝 **[REVISI #41]**.
+
+> 📝 **Catatan Revisi v3.11 (23 Desember 2026):** Endpoint `PATCH /admin/users/{id}/status` ditambahkan ke Section 19. Tombol Tangguhkan dan Aktifkan di Kelola Customer dan Kelola UMKM memakai endpoint ini. Perubahan ditandai 📝 **[REVISI #42]**.
 
 ---
 
@@ -194,7 +198,7 @@ UMKM berperan sebagai mitra yang menjual makanan surplus, mengelola pesanan, dan
 | Kelola Produk | UMKM dapat menambah, mengubah, menghapus, dan mengatur stok produk. |
 | Food Eligibility Assessment | UMKM mengisi jam produksi, estimasi masa simpan, kondisi kemasan, metode penyimpanan, dan kategori makanan. |
 | Food Trust Index | Sistem menampilkan status Fresh, Layak Dijual, Segera Dijual, Tidak Disarankan Dijual, atau Tidak Layak Konsumsi. |
-| Dynamic Pricing Recommendation | Sistem memberi saran diskon berdasarkan sisa masa kelayakan, tetapi keputusan harga tetap di UMKM. |
+| Dynamic Pricing | Sistem menghitung diskon otomatis dari skor urgensi AC-MFR (sisa waktu dan stok) di antara `rescue_price` dan `min_price` yang ditetapkan UMKM (Section 13). 📝 *[REVISI #41]* |
 | Analitik Penjualan | Menampilkan **grafik penjualan** per produk, tren penjualan, dan **produk terlaris** dalam rentang waktu tertentu (7 hari / 30 hari / 3 bulan). |
 | Insight UMKM | Menampilkan **rating UMKM**, review summary, **keyword safety badge** (Aman/Warning/Gawat) berdasarkan akumulasi keyword dari review customer, dan top keywords positif/negatif. |
 | Analitik Pelacakan | Menampilkan metrik performa listing: total views produk, click-through rate, conversion rate, dan average order value. |
@@ -320,7 +324,7 @@ SavePlate tidak mengklaim sebagai sistem sertifikasi keamanan pangan, tidak meng
 | Analitik & Insight UMKM | Ya | Terbatas | Tidak | Terbatas |
 | Help Center khusus food rescue | Ya | Ada secara umum | Tidak spesifik | Ada secara umum |
 | Waste Log untuk UMKM | Ya | Tidak | Tidak | Tidak |
-| Dynamic discount berbasis kelayakan | Ya, rule-based | Diskon manual/tetap | Tidak | Terbatas |
+| Dynamic discount berbasis urgensi | Ya, AC-MFR (jadwal D2) | Diskon manual/tetap | Tidak | Terbatas |
 
 > 📝 **[REVISI #15]** Tabel kompetitor diselaraskan dengan riset proposal (Bab 4.1): pembanding lokal Indonesia adalah **Surplus Indonesia** (aplikasi food rescue pertama di Indonesia) dan **Garda Pangan**. **Too Good To Go** dipertahankan hanya sebagai **pembanding global** dan diberi label karena belum beroperasi di Indonesia; Olio dan "Marketplace Umum" dihapus agar tabel akurat dan tidak menyesatkan juri.
 
@@ -377,7 +381,7 @@ Cakupan wajib = fitur yang didukung 10 tabel **"Inti MVP"** di Section 18 dan FR
 3. Create/edit/delete listing oleh UMKM.
 4. Food Trust Index berbasis input metadata.
 5. Food Score Decay (skor menurun seiring waktu mendekati expired, power decay sesuai 12.6).
-6. Dynamic discount rule-based.
+6. Dynamic discount berbasis urgensi AC-MFR (jadwal D2, Section 13).
 7. Keyword Classification dari ulasan (Aman / Warning / Gawat).
 8. Checkout cashless via Xendit sandbox, dengan service fee 5%, pickup code, dan batas waktu pickup.
 9. Order tracking.
@@ -442,7 +446,7 @@ Cakupan wajib = fitur yang didukung 10 tabel **"Inti MVP"** di Section 18 dan FR
 1. UMKM login ke dashboard.
 2. UMKM membuat listing makanan surplus.
 3. UMKM mengisi metadata Food Trust Index.
-4. Sistem menampilkan hasil Food Trust Index dan rekomendasi harga.
+4. Sistem menampilkan hasil Food Trust Index dan harga dinamis yang berlaku (Section 13).
 5. UMKM publish listing.
 6. UMKM menerima order.
 7. UMKM menyiapkan pesanan.
@@ -490,7 +494,7 @@ Cakupan wajib = fitur yang didukung 10 tabel **"Inti MVP"** di Section 18 dan FR
 | FR-20 | Admin dapat melihat keuangan platform | P1 | Dashboard menampilkan total service fee + pendapatan iklan |
 | FR-21 | Admin dapat export laporan | P1 | Export CSV/Excel/PDF dengan date range picker |
 | FR-22 | UMKM dapat melihat analitik & insight | P1 | Grafik penjualan, produk terlaris, rating summary, keyword safety, tracking metrics |
-| FR-23 | Sistem menghitung dynamic discount rule-based | P0 | Sistem otomatis menghitung rekomendasi diskon sesuai aturan per status kelayakan (13.2); UMKM menetapkan diskon final dalam rentang tersebut dan harga tidak pernah melanggar guardrail harga minimum (13.3) 📝 *[REVISI #36]* |
+| FR-23 | Sistem menghitung dynamic discount berbasis urgensi | P0 | Sistem otomatis menghitung harga dari label urgensi (jadwal D2, `g` = 0 / 0,5 / 1) dan Pers. (8) sesuai 13.2; UMKM menetapkan `rescue_price` dan `min_price`, dan harga tidak pernah keluar dari rentang itu (13.3) 📝 *[REVISI #36, #41]* |
 | FR-24 | Customer dapat mengelola keranjang belanja | P1 | Customer dapat menambah produk ke keranjang, mengubah kuantitas item (dibatasi stok tersedia), menghapus item dari keranjang, melihat ringkasan total harga termasuk service fee 5%, dan melakukan checkout dari keranjang; data keranjang persisten di localStorage (frontend-only); checkout tetap melalui alur order existing (1 order per item) dengan validasi stok di backend 📝 *[REVISI #39]* |
 
 > 📝 **[REVISI #3]** FR-06: pembuat pickup code dikoreksi dari "Midtrans" menjadi "Sistem SavePlate"; Midtrans hanya mengirim status pembayaran.
@@ -520,7 +524,7 @@ Food Trust Index membantu customer memahami tingkat kelayakan makanan berdasarka
 |---|---|---|
 | Fresh | Kondisi makanan masih baik berdasarkan input UMKM | Dapat dipublikasikan |
 | Layak Dijual | Masih layak dijual dengan informasi konsumsi yang jelas | Dapat dipublikasikan |
-| Segera Dijual | Mendekati batas waktu konsumsi | Dapat dipublikasikan dengan urgency dan diskon lebih tinggi |
+| Segera Dijual | Mendekati batas waktu konsumsi | Dapat dipublikasikan dengan penanda urgensi (besar diskon tetap mengikuti Section 13) 📝 *[REVISI #41]* |
 | Tidak Disarankan Dijual | Kurang ideal untuk dijual berdasarkan input UMKM | Tidak dipublikasikan dan diarahkan ke evaluasi internal UMKM |
 | Tidak Layak Konsumsi | Tidak disarankan dijual atau dikonsumsi | Tidak tampil di marketplace dan diarahkan ke Waste Log |
 
@@ -577,7 +581,7 @@ Skor akhir:
 |---|---|---|
 | 80–100 | Sangat Layak | Tampil normal di marketplace |
 | 60–79 | Layak | Tampil normal |
-| 35–59 | Segera Ambil | Tampil dengan urgency + rekomendasi diskon lebih tinggi |
+| 35–59 | Segera Ambil | Tampil dengan penanda urgensi (besar diskon tetap mengikuti Section 13) 📝 *[REVISI #41]* |
 | 1–34 | Kritis | Tampil dengan penanda urgensi tinggi; diprioritaskan untuk donasi |
 | 0 | Kedaluwarsa | Listing otomatis berstatus Expired dan disembunyikan dari marketplace |
 
@@ -677,21 +681,25 @@ function hitungFoodScore(skorAwal: number, publishAt: Date, expiresAt: Date, now
 ## 13. Dynamic Discount
 
 ### 13.1 Konsep
-Dynamic discount digunakan untuk memberi rekomendasi harga rescue deal berdasarkan status Food Trust Index. Tujuannya adalah membantu UMKM menjual makanan lebih cepat sebelum batas waktu konsumsi berakhir.
+Dynamic discount mengikuti jurnal AC-MFR: besar diskon ditentukan oleh skor urgensi `S_urg` (Pers. (5)–(7), gabungan sisa waktu sampai batas pickup/kedaluwarsa dan sisa stok), bukan oleh status Food Trust Index. Tujuannya membantu UMKM menjual makanan lebih cepat sebelum batas waktu konsumsi berakhir. UMKM menetapkan batas harganya (`rescue_price` dan `min_price`); sistem menghitung harga berjalan di antara keduanya secara otomatis di server. 📝 *[REVISI #41]*
 
-### 13.2 Aturan Diskon MVP
-| Status | Rekomendasi Diskon | Catatan |
-|---|---:|---|
-| Fresh | 10-20% | UMKM dapat memilih diskon dalam rentang aman |
-| Layak Dijual | 20-35% | Diskon menyesuaikan stok dan waktu pickup |
-| Segera Dijual | 35-50% | Sistem menyarankan diskon lebih tinggi karena waktu konsumsi lebih dekat |
-| Tidak Disarankan Dijual | Tidak diprioritaskan dijual | Produk diarahkan ke evaluasi internal UMKM |
-| Tidak Layak Konsumsi | Tidak dijual | Produk diarahkan ke Waste Log |
+### 13.2 Aturan Diskon (Jadwal D2 dan Pers. (8))
+| Label urgensi | Syarat `S_urg` | `g` | Harga `P_curr` |
+|---|---|---:|---|
+| Normal | `S_urg < τ1` | 0 | `P_orig` (tanpa diskon) |
+| Moderate | `τ1 ≤ S_urg < τ2` | 0,5 | tengah antara `P_orig` dan `P_min` |
+| High Urgency | `S_urg ≥ τ2` | 1 | `P_min` |
+
+Dengan τ1 = 0,35 dan τ2 = 0,70. Pers. (8): `P_curr = max(P_min, P_orig − (P_orig − P_min) · g)`, dengan `P_orig = rescue_price` dan `P_min = min_price`. Harga tagih `unit_price` = `P_curr` dibulatkan ke atas ke Rp1 dan dikunci server saat order dibuat (dipakai untuk `subtotal`, lihat Section 18).
+
+Harga dinamis tidak berlaku, sehingga produk dijual di `rescue_price` (tanpa diskon), jika: `min_price` 0/kosong atau lebih besar dari `rescue_price`; harga dinamis dimatikan UMKM untuk produk itu atau dimatikan global oleh platform; produk tidak punya batas pickup maupun waktu kedaluwarsa; atau kategori produk belum punya prior urgensi. 📝 *[REVISI #41]*
 
 ### 13.3 Guardrail
-- UMKM dapat menetapkan harga minimum agar tidak merugi terlalu besar.
-- Sistem tidak boleh menjual produk dengan status Tidak Disarankan Dijual atau Tidak Layak Konsumsi.
-- Harga final harus jelas sebelum customer checkout.
+- Harga tidak pernah turun di bawah `min_price` yang ditetapkan UMKM dan tidak pernah naik di atas `rescue_price`.
+- Food Trust Index tidak menentukan besar diskon; FTI tetap menjadi penjaga kelayakan jual: sistem tidak boleh menjual produk dengan status Tidak Disarankan Dijual atau Tidak Layak Konsumsi.
+- Harga final harus jelas sebelum customer checkout; jika harga naik dari yang ditampilkan, order ditolak dan customer melihat harga baru.
+
+> 📝 **[REVISI #41]** Section 13 diselaraskan dengan jurnal AC-MFR dan kode (`backend/services/acmfr/price.go`, `rank.go`, `backend/services/pricing.go`). Rentang diskon per status Food Trust Index (Fresh 10–20%, Layak Dijual 20–35%, Segera Dijual 35–50%) dihapus karena tidak dipakai untuk harga.
 
 ---
 
@@ -859,9 +867,10 @@ Waste Log membantu UMKM mencatat makanan yang tidak layak dijual atau tidak berh
 | notifications | id, user_id, title, message, is_read, created_at |
 | audit_logs | id, actor_id, action, target_type, target_id, note, created_at |
 
-**Perhitungan harga order:** `subtotal = rescue_price × quantity`; `service_fee = 5% × subtotal` (dibayar customer); `total_price = subtotal + service_fee`. UMKM menerima `subtotal` penuh; `service_fee` tercatat sebagai pendapatan platform di `platform_revenue`.
+**Perhitungan harga order:** `subtotal = unit_price × quantity`; `service_fee = 5% × subtotal` (dibayar customer); `total_price = subtotal + service_fee`. `unit_price` adalah `P_curr` Pers. (8) jurnal AC-MFR yang dibulatkan ke atas ke Rp1 dan dikunci server saat order dibuat; jika harga dinamis tidak berlaku, `unit_price = rescue_price`. UMKM menerima `subtotal` penuh (pendapatan UMKM di analitik = jumlah `subtotal`; order sebelum F7 memakai `subtotal` tersimpan); `service_fee` tercatat sebagai pendapatan platform di `platform_revenue`.
 
 > 📝 **[REVISI #2]** Rumus perhitungan subtotal/service_fee/total_price ditambahkan agar model service fee (ditambahkan ke pembayaran customer) eksplisit di data model.
+> 📝 **[REVISI #41]** `subtotal` dihitung dari `unit_price` (harga Pers. (8) AC-MFR), bukan langsung `rescue_price`; pendapatan UMKM = jumlah `subtotal`.
 > 📝 **[REVISI #10]** Field `umkm_id` pada umkm_profiles diganti menjadi `user_id` (foreign key ke tabel users), konsisten dengan customer_profiles dan mitra_donasi_profiles.
 > 📝 **[REVISI #30]** Field `keywords` pada tabel reviews ditetapkan sebagai **denormalisasi untuk tampilan** (snapshot keyword mentah yang diinput customer). Sumber kebenaran untuk klasifikasi dan badge adalah tabel `review_keywords` (plus agregat `keyword_scores`); jika keduanya berbeda, `review_keywords` yang menang.
 
@@ -954,6 +963,7 @@ Waste Log membantu UMKM mencatat makanan yang tidak layak dijual atau tidak berh
 | GET | /admin/mitra-donasi | List pendaftaran mitra donasi | Admin |
 | PATCH | /admin/mitra-donasi/{id}/verify | Verifikasi mitra donasi | Admin |
 | GET | /admin/users | Manajemen user | Admin |
+| PATCH | /admin/users/{id}/status | Ubah status akun user (approve, reject, warning, suspend) 📝 *[REVISI #42]* | Admin |
 | GET | /admin/customers | List semua customer | Admin |
 | PATCH | /admin/umkm/{id}/verification | Verifikasi UMKM | Admin |
 | GET | /admin/revenue | Dashboard keuangan platform | Admin |
@@ -1046,7 +1056,7 @@ Pengembangan menggunakan pendekatan **Agile/Scrum sederhana** karena durasi lomb
 | UMKM | UMKM membuat listing lengkap | Listing tersimpan dan Food Trust Index tampil | Must |
 | Food Trust Index | Produk Tidak Layak Konsumsi | Produk tidak tampil di marketplace | Must |
 | Food Score Decay | Skor menurun seiring waktu mendekati expired | Food Score berkurang otomatis | Must |
-| Dynamic Discount | Produk berstatus Segera Dijual | Rekomendasi diskon tampil sesuai aturan 13.2 dan harga final tidak pernah di bawah guardrail 13.3 | Must |
+| Dynamic Discount | Produk dengan `min_price` valid pada label urgensi Normal, Moderate, dan High Urgency | Harga = `rescue_price`, titik tengah, dan `min_price` sesuai 13.2 (dibulatkan ke atas ke Rp1), tidak pernah keluar dari rentang 13.3; `min_price` 0/kosong = tanpa diskon | Must |
 | Keyword | Review dengan keyword "basi" | Keyword diklasifikasikan sebagai Gawat | Must |
 | Keyword | Akumulasi keyword per restoran | Badge safety restoran berubah sesuai akumulasi | Must |
 | Marketplace | Customer filter produk | Produk sesuai filter tampil dengan Food Score dan badge keyword | Must |

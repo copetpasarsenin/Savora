@@ -25,18 +25,41 @@ export async function createOrder(orderData) {
     throw new Error('Jumlah harus minimal 1');
   }
 
+  const body = {
+    product_id: productId,        // number, bukan string
+    quantity: quantity,            // number, sudah divalidasi
+    billing_name: orderData.billingName,
+    billing_email: orderData.billingEmail,
+    billing_phone: orderData.billingPhone,
+    customer_note: orderData.customerNote || '',
+  };
+  // Harga satuan yang dilihat pembeli; server lebih mahal -> 409 PRICE_CHANGED, lebih murah -> ditagih harga server.
+  if (orderData.expectedUnitPrice != null) body.expected_unit_price = Number(orderData.expectedUnitPrice);
+
   // apiFetch otomatis tambah prefix /api, stringify body, dan handle error
-  return apiFetch('/orders', {
-    method: 'POST',
-    body: {
-      product_id: productId,        // number, bukan string
-      quantity: quantity,            // number, sudah divalidasi
-      billing_name: orderData.billingName,
-      billing_email: orderData.billingEmail,
-      billing_phone: orderData.billingPhone,
-      customer_note: orderData.customerNote || '',
-    },
-  });
+  return apiFetch('/orders', { method: 'POST', body });
+}
+
+/** Pesan checkout per code error CreateOrder (backend handlers/order.go createOrderError). */
+export const ORDER_ERROR_MESSAGES = {
+  PRODUCT_NOT_FOUND: 'Produk ini sudah tidak tersedia.',
+  PRODUCT_INACTIVE: 'Produk ini sudah tidak dijual oleh UMKM.',
+  PRODUCT_EXPIRED: 'Produk ini sudah kedaluwarsa sehingga tidak bisa dipesan.',
+  PICKUP_DEADLINE_PASSED: 'Batas waktu pengambilan produk ini sudah lewat sehingga tidak bisa dipesan lagi.',
+  DEADLINE_UNREACHABLE: 'Sisa waktu pengambilan produk ini sudah terlalu singkat sehingga tidak bisa dipesan lagi.',
+  INSUFFICIENT_STOCK: 'Stok tidak mencukupi untuk jumlah yang dipilih. Kurangi jumlah porsi lalu coba lagi.',
+  PRODUCT_WEIGHT_INVALID: 'Data berat produk belum lengkap sehingga produk ini belum bisa dipesan.',
+  PRODUCT_UNSAFE: 'Produk ini tidak memenuhi standar keamanan pangan sehingga tidak bisa dipesan.',
+  PRODUCT_SAFETY_BLOCKED: 'Produk ini sedang tidak tersedia karena ada laporan keamanan pangan dari pembeli terhadap penjualnya.',
+  PRICE_CHANGED: 'Harga produk berubah. Periksa harga baru sebelum melanjutkan.',
+  PAYMENT_INIT_FAILED: 'Gagal membuat tagihan pembayaran. Pesanan belum dibuat, silakan coba lagi.',
+};
+
+/** Code yang berarti produk tidak bisa dipesan lagi (tampilkan jalan kembali). */
+export const ORDER_UNAVAILABLE_CODES = ['PRODUCT_NOT_FOUND', 'PRODUCT_INACTIVE', 'PRODUCT_EXPIRED', 'PICKUP_DEADLINE_PASSED', 'DEADLINE_UNREACHABLE', 'PRODUCT_SAFETY_BLOCKED', 'PRODUCT_UNSAFE'];
+
+export function orderErrorMessage(err) {
+  return ORDER_ERROR_MESSAGES[err?.code] || err?.message || 'Terjadi kesalahan saat membuat pesanan';
 }
 
 /**
@@ -59,11 +82,13 @@ export function normalizeOrder(order) {
     status: order.status,
     paymentStatus: order.payment_status,
     paymentUrl: order.payment?.payment_url || order.payment_url || order.invoice_url,
+    paymentProvider: order.payment?.provider || "",
     pickupCode: order.pickup_code,
     pickupDeadline: order.pickup_deadline,
     reservedUntil: order.reserved_until,
     completedAt: order.completed_at ?? null,
     quantity: Number(order.quantity ?? 1),
+    unitPrice: order.unit_price ?? order.product?.rescue_price ?? null,
     weightPerPortionSnapshot: Number(order.weight_per_portion_snapshot ?? 0),
     subtotal: order.subtotal,
     serviceFee: order.service_fee,
@@ -118,17 +143,28 @@ export function normalizeUMKMOrder(raw) {
   const base = raw || {};
   
   // Format waktu dan tanggal sederhana dari created_at
-  let timeStr = "12:00";
-  let dateStr = "9 Jul 2026";
+  let timeStr = "-";
+  let dateStr = "-";
   if (base.created_at) {
     const d = new Date(base.created_at);
     timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
+  // Batas ambil order (orders.pickup_deadline, terisi saat PAID). Kosong = belum dibayar: jangan jatuh ke created_at.
+  let pickupLabel = null;
+  if (base.pickup_deadline) {
+    const p = new Date(base.pickup_deadline);
+    pickupLabel = {
+      time: p.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      date: p.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+    };
+  }
+
   // Jika relasi Product tidak di-load, fallback nama item
   const productName = base.product ? base.product.name : "Produk Makanan";
-  const productPrice = base.product ? (base.product.rescue_price || base.product.original_price) : 0;
+  // Harga dibayar (unit_price F7) bila ada; order lama jatuh ke harga produk.
+  const productPrice = base.unit_price ?? (base.product ? (base.product.rescue_price || base.product.original_price) : 0);
 
   // Extract payment method dari berbagai kemungkinan field
   let paymentMethod = "Belum Tersedia";
@@ -143,15 +179,23 @@ export function normalizeUMKMOrder(raw) {
   return {
     id: `SVR-${String(base.id || 0).padStart(4, '0')}`,
     original_id: base.id, // simpan ID asli untuk update
+    created_at: base.created_at || null,
+    customer_id: base.customer_id ?? customerObj?.id ?? null,
+    product_id: base.product_id ?? base.product?.id ?? null,
+    category: base.product?.category || null,
     backend_status: base.status, // simpan status backend asli
     payment_status: base.payment_status || "",
     weight_per_portion_snapshot: Number(base.weight_per_portion_snapshot ?? 0),
     quantity: Number(base.quantity ?? 1),
     completed_at: base.completed_at || null,
     pickup_deadline: base.pickup_deadline || null,
+    pickupLabel,
     customer: customerObj?.name || "Pelanggan Guest",
-    phone: customerObj?.phone || "0812-XXXX-XXXX",
+    phone: customerObj?.phone || "-",
     items: [{ name: productName, qty: base.quantity || 1, price: productPrice }],
+    // Pendapatan UMKM = subtotal tersimpan; service_fee 5% milik platform; total = yang dibayar pembeli.
+    subtotal: Number(base.subtotal ?? 0),
+    service_fee: Number(base.service_fee ?? 0),
     total: base.total_price ? Number(base.total_price) : 0,
     status: statusMap[base.status] || "Menunggu Pembayaran",
     time: timeStr,

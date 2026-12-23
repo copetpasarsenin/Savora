@@ -2,7 +2,7 @@
 
 **Module Owner:** Alia (Admin Platform)  
 **Base URL:** `http://localhost:3001/api`  
-**Last Updated:** 22 Juli 2026
+**Last Updated:** 23 Desember 2026
 
 ---
 
@@ -150,6 +150,53 @@ Authorization: Bearer <token>
 }
 ```
 
+### GET `/admin/umkm`
+
+**Description:** List profil UMKM beserta status akun, jumlah produk, dan jumlah pesanan selesai
+
+**Role:** ADMIN
+
+**Headers:**
+```
+Authorization: Bearer <token>
+```
+
+**Query Parameters:**
+- `verification_status` (optional) - Filter status verifikasi profil: PENDING, APPROVED, REJECTED
+- `status` (optional) - Nama lama `verification_status`, masih dipakai halaman Verifikasi. Kalau keduanya dikirim, `verification_status` yang dipakai
+- `account_status` (optional) - Filter status akun pemilik: ACTIVE, PENDING, SUSPENDED
+
+**Response (200 OK):** field lain dari profil UMKM ikut dikirim, tidak ditulis di contoh ini
+```json
+{
+  "success": true,
+  "data": {
+    "umkm_list": [
+      {
+        "id": 5,
+        "user_id": 10,
+        "nama_bisnis": "Warung Makan",
+        "jenis_bisnis": "warteg",
+        "verification_status": "APPROVED",
+        "user_name": "Bu Sri",
+        "user_email": "umkm@example.com",
+        "user_status": "ACTIVE",
+        "user_created_at": "2026-07-20T10:00:00Z",
+        "total_products": 10,
+        "active_products": 1,
+        "orders_completed": 5
+      }
+    ],
+    "total": 1
+  },
+  "error": null
+}
+```
+
+- `total_products` - semua listing milik UMKM, apa pun statusnya
+- `active_products` - listing berstatus Aktif
+- `orders_completed` - pesanan berstatus COMPLETED
+
 ### PATCH `/admin/umkm/{id}/verification`
 
 **Description:** Verifikasi atau tolak pendaftaran UMKM
@@ -260,7 +307,9 @@ Authorization: Bearer <token>
         "email": "umkm@example.com",
         "role": "UMKM",
         "status": "ACTIVE",
-        "created_at": "2026-07-20T10:00:00Z"
+        "created_at": "2026-07-20T10:00:00Z",
+        "total_orders": 0,
+        "last_order_at": null
       }
     ],
     "pagination": {
@@ -274,7 +323,10 @@ Authorization: Bearer <token>
 }
 ```
 
-### PATCH `/admin/users/{id}/moderate`
+`total_orders` menghitung semua pesanan milik user apa pun statusnya. `last_order_at` adalah waktu pesanan
+terbaru dibuat, atau `null` bila belum pernah memesan.
+
+### PATCH `/admin/users/{id}/status`
 
 **Description:** Moderasi user (warning, suspend, approve/reactivate)
 
@@ -297,7 +349,7 @@ Authorization: Bearer <token>
 ```
 
 **Valid Action Values:**
-- `warning` - Beri peringatan (status tidak berubah, hanya audit log)
+- `warning` - Beri peringatan (status tidak berubah; dicatat di audit log dan dikirim sebagai notifikasi in-app beserta catatannya)
 - `suspend` - Suspend akun (status → SUSPENDED)
 - `approve` - Aktifkan kembali akun suspended (status → ACTIVE)
 - `reject` - Tolak pendaftaran (status → PENDING)
@@ -324,7 +376,9 @@ Authorization: Bearer <token>
 **Side Effects:**
 - User status berubah sesuai action (kecuali `warning`)
 - Suspended UMKM tidak bisa membuat listing baru
-- Audit log tercatat dengan action `MODERATE_USER_{ACTION}` (WARNING/SUSPEND/APPROVE/REJECT)
+- Audit log tercatat dengan action `APPROVE_USER`, `REJECT_USER`, `WARNING_USER`, atau `SUSPEND_USER`
+
+Rute lama `/admin/users/{id}/warning` dan `/admin/users/{id}/suspend` masih ada dan memakai handler serta body yang sama.
 
 ---
 
@@ -441,4 +495,4 @@ See full documentation at: https://github.com/saveplate-platform/docs/admin-api
 All admin actions logged to `audit_logs` table. Run tests: `go test ./handlers -v`
 
 **Module Owner:** Wa Ode Nur Alia  
-**Last Updated:** 22 Juli 2026
+**Last Updated:** 23 Desember 2026

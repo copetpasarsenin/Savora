@@ -2,16 +2,22 @@ package handlers
 
 import (
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
 )
 
+const legacyHistoryWindow = 10
+
 // GetRecommendedProducts - GET /api/products/recommended
-// Mengembalikan produk surplus terurut oleh ML #2 (content-based TF-IDF + FoodScore + keamanan UMKM).
+// Mengembalikan produk surplus terurut oleh ML #2 (content-based TF-IDF + FoodScore + keamanan UMKM),
+// atau oleh AC-MFR sesuai flag RANKER (lihat recommendation_acmfr.go).
 func GetRecommendedProducts(c *fiber.Ctx) error {
+	ranker := selectRanker(c)
+	if ranker == rankerACMFR {
+		return recommendACMFR(c)
+	}
 	db := services.GetDB()
 
 	query := strings.TrimSpace(c.Query("q"))
@@ -29,22 +35,32 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 		})
 	}
 
+	// Veto GAWAT (Pers. (1)) di depan ranker legacy & produk serupa; bobot legacy tidak diubah.
+	// Produk referensi tetap disimpan hanya sebagai teks acuan (ranker tidak pernah mengembalikannya).
+	gawat, err := services.GawatSellerIDs(db, acmfrNow())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Gagal memuat daftar produk rekomendasi",
+		})
+	}
+	products = services.ExcludeGawatProducts(products, gawat, uint(refProductID))
+	products = services.ExcludeDeadlineUnreachable(products, acmfrNow(), uint(refProductID))
+
+	products = services.ExcludeFTIBlocked(products, uint(refProductID))
+
 	safetyByUMKM := loadUMKMSafetyMap()
 	umkmNameByID := loadUMKMNameMap()
 
 	var historyTexts []string
 	if userLocal := c.Locals("user"); userLocal != nil {
 		if claims, ok := userLocal.(*JWTClaims); ok && claims != nil {
-			var recentOrders []models.Order
-			if err := db.Preload("Product").
-				Where("customer_id = ?", claims.UserID).
-				Order("created_at desc").
-				Limit(10).
-				Find(&recentOrders).Error; err == nil {
-				for _, o := range recentOrders {
-					if o.Product.ID != 0 {
-						historyTexts = append(historyTexts, strings.TrimSpace(o.Product.Name+" "+o.Product.Category+" "+o.Product.Description))
-					}
+			if history, err := services.LoadPurchaseHistory(db, claims.UserID); err == nil {
+				// Ranker TF-IDF lama tetap memakai 10 pembelian sah terbaru (jendela sama seperti sebelumnya).
+				if len(history) > legacyHistoryWindow {
+					history = history[:legacyHistoryWindow]
+				}
+				for _, h := range history {
+					historyTexts = append(historyTexts, strings.TrimSpace(h.Product.Name+" "+h.Product.Category+" "+h.Product.Description))
 				}
 			}
 		}
@@ -60,8 +76,15 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 		mode = "personalized"
 	}
 
+	now := acmfrNow() // seam jam yang sama dengan AC-MFR (produksi: time.Now); harga ikut jam ini
+	priors, err := services.LoadPricingPriors(db)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Gagal memuat daftar produk rekomendasi",
+		})
+	}
 	recs := services.RankRecommendedProducts(products, services.RecommendationOptions{
-		Now:                time.Now(),
+		Now:                now,
 		Query:              query,
 		Category:           category,
 		ReferenceProductID: uint(refProductID),
@@ -71,6 +94,11 @@ func GetRecommendedProducts(c *fiber.Ctx) error {
 	})
 	for i := range recs {
 		recs[i].UmkmName = umkmNameByID[recs[i].UmkmID]
+		recs[i].Pricing = services.PriceProduct(recs[i].Product, priors, now)
+		recs[i].ClosingSoonAt = services.ClosingSoonAt(recs[i].Product)
+	}
+	if ranker == rankerShadow {
+		shadowACMFR(c, recs)
 	}
 
 	return c.JSON(fiber.Map{

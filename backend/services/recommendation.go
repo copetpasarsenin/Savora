@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services/acmfr"
 )
 
 const (
@@ -46,6 +47,8 @@ type RecommendedProduct struct {
 	SafetyLevel          string                  `json:"safety_level"`
 	RecommendationReason string                  `json:"recommendation_reason"`
 	ScoreBreakdown       RecommendationBreakdown `json:"score_breakdown"`
+	Pricing              acmfr.Price             `json:"pricing"`         // F7: diisi handler lewat PriceProduct, sama untuk semua ranker
+	ClosingSoonAt        *time.Time              `json:"closing_soon_at"` // label "Segera berakhir" bila now > nilai ini
 }
 
 // InitialFoodScore mengembalikan skor awal terkunci sesuai PRD Section 12.6.
@@ -102,6 +105,17 @@ func ComputeFoodScore(p models.Product, now time.Time) (score int, freshnessFrac
 		f = 0
 	}
 	return score, f, score > 0
+}
+
+// sameCategory membandingkan dua kategori lewat bentuk kanonik (alias "Bakery" = "Bakery & Roti");
+// bila salah satu tak dikenal, jatuh ke perbandingan teks case-insensitive.
+func sameCategory(a, b string) bool {
+	ca, okA := models.NormalizeCategory(a)
+	cb, okB := models.NormalizeCategory(b)
+	if okA && okB {
+		return ca == cb
+	}
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 func productDocumentText(p models.Product) string {
@@ -260,7 +274,11 @@ func RankRecommendedProducts(candidates []models.Product, opts RecommendationOpt
 		if opts.ReferenceProductID > 0 && p.ID == opts.ReferenceProductID {
 			continue
 		}
-		if catFilter != "" && !strings.EqualFold(strings.TrimSpace(p.Category), catFilter) {
+		if catFilter != "" && !sameCategory(p.Category, catFilter) {
+			continue
+		}
+		// Disaring di sini (bukan di query) agar produk referensi yang sudah lewat tetap memberi teks referensi.
+		if p.PickupDeadline != nil && !p.PickupDeadline.After(now) {
 			continue
 		}
 		score, f, ok := ComputeFoodScore(p, now)
