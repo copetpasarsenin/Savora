@@ -44,6 +44,10 @@ allergen_cols() {
     + (SELECT count(*) FROM pg_constraint WHERE conname='products_allergens_check')"
 }
 
+revenue_sources() {
+  psql_c -d "$1" -Atc "SELECT string_agg(source_type || ':' || source_id, ' ' ORDER BY source_id) FROM platform_revenue"
+}
+
 notif_umkm_id_nullable() {
   psql_c -d "$1" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
     AND table_name='notifications' AND column_name='umkm_id' AND is_nullable='YES'"
@@ -61,7 +65,8 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   migrate "$SCRATCH" price_check_up.sql # sesudah allergens; idempoten
   migrate "$SCRATCH" customer_onboarding_up.sql # sesudah price_check; idempoten
   migrate "$SCRATCH" notifications_umkm_id_nullable_up.sql # sesudah customer_onboarding; idempoten
-  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check + customer_onboarding + notifications_umkm_id_nullable."
+  migrate "$SCRATCH" platform_revenue_source_type.sql # sesudah notifications; idempoten
+  echo "Skema public disalin dari DB lokal savora + migrasi F7 + donation_columns + allergens + price_check + customer_onboarding + notifications_umkm_id_nullable + platform_revenue_source_type."
 
   # Migrasi F7 down -> up -> up (idempoten) -> down -> up di DB scratch terpisah.
   psql_c -c "DROP DATABASE IF EXISTS $MIGDB WITH (FORCE)" -c "CREATE DATABASE $MIGDB"
@@ -131,6 +136,17 @@ if [ "$(psql_c -Atc "SELECT 1 FROM pg_database WHERE datname='savora'")" = 1 ]; 
   psql_c -d "$MIGDB" -c "ALTER TABLE notifications DROP COLUMN umkm_id"
   for step in up down; do migrate "$MIGDB" "notifications_umkm_id_nullable_$step.sql"; done
   echo "Migrasi notifications bersih:$got; tanpa kolom umkm_id -> dilewati"
+
+  # Migrasi platform_revenue dua kali: nilai lama diganti, nilai baru tetap, jalan kedua tidak mengubah apa pun.
+  psql_c -d "$MIGDB" -c "INSERT INTO platform_revenue (source_type, source_id, amount, service_fee_amount)
+    VALUES ('order',1,100,5), ('ad',2,100,5), ('ORDER',3,100,5), ('ADVERTISEMENT',4,100,5)"
+  want="ORDER:1 ADVERTISEMENT:2 ORDER:3 ADVERTISEMENT:4"
+  for step in 1 2; do
+    migrate "$MIGDB" platform_revenue_source_type.sql
+    got="$(revenue_sources "$MIGDB")"
+    [ "$got" = "$want" ] || { echo "Migrasi platform_revenue tidak bersih (jalan ke-$step): $got"; exit 1; }
+  done
+  echo "Migrasi platform_revenue bersih: $got"
 else
   echo "DB lokal savora tidak ada; tabel dibuat oleh AutoMigrate di tes."
 fi

@@ -23,7 +23,7 @@ func devOrderPaid(t *testing.T, deadline time.Duration) (models.Product, models.
 	t.Setenv("XENDIT_CALLBACK_TOKEN", "tok-test")
 	t.Setenv("PAYMENT_EXPIRY_SECONDS", "")
 	buyer, p := pricingFixture(t, deadline, nil)
-	cleanupSQL(t, "DELETE FROM platform_revenue WHERE source_type = 'order' AND source_id IN (SELECT id FROM orders WHERE product_id = ?)", p.ID)
+	cleanupSQL(t, "DELETE FROM platform_revenue WHERE source_type = ? AND source_id IN (SELECT id FROM orders WHERE product_id = ?)", models.RevenueSourceOrder, p.ID)
 	cleanupSQL(t, "DELETE FROM payment_logs WHERE payment_id IN (SELECT id FROM payments WHERE order_id IN (SELECT id FROM orders WHERE product_id = ?))", p.ID)
 
 	dev := services.NewDevPaymentService()

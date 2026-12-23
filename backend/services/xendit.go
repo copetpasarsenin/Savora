@@ -270,7 +270,7 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 
 			// Insert platform_revenue (hanya jika order update berhasil)
 			revenue := models.PlatformRevenue{
-				SourceType:       "order",
+				SourceType:       models.RevenueSourceOrder,
 				SourceID:         order.ID,
 				Amount:           order.Subtotal,
 				ServiceFeeAmount: order.ServiceFee,

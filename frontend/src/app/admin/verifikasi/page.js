@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Badge from '../../../components/atoms/Badge';
 import { apiGet, apiPatch } from '@/lib/api';
 import { isAdmin } from '@/lib/auth';
+import { normalizeAdminUmkm } from '@/lib/adminUmkm';
 
 export default function VerifikasiPage() {
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function VerifikasiPage() {
     try {
       const result = await apiGet('/admin/umkm?status=PENDING');
       if (result.success) {
-        setUmkmList(result.data.umkm_list || []);
+        setUmkmList((result.data.umkm_list || []).map(normalizeAdminUmkm));
         setUmkmPendingCount(result.data.total || 0);
       }
     } catch (err) {
@@ -299,11 +300,11 @@ export default function VerifikasiPage() {
                   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '0.5rem' }}>
                     Kategori
                   </label>
-                  <p style={{ color: 'var(--text-main)' }}>{selectedItem.category}</p>
+                  <p style={{ color: 'var(--text-main)' }}>{selectedItem.category || '-'}</p>
                 </div>
                 <div style={{ marginBottom: '1rem' }}>
                   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '0.5rem' }}>Alamat</label>
-                  <p style={{ color: 'var(--text-main)' }}>{selectedItem.address}</p>
+                  <p style={{ color: 'var(--text-main)' }}>{selectedItem.address || '-'}</p>
                 </div>
                 {selectedItem.phone && (
                   <div style={{ marginBottom: '1rem' }}>

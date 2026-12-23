@@ -587,7 +587,7 @@ export default function KelolaCustomerPage() {
                     Transaksi Terakhir
                   </div>
                   <div style={{ color: "var(--text-main)" }}>
-                    {formatDate(selectedCustomer.last_order_at) || "Belum ada transaksi"}
+                    {selectedCustomer.last_order_at ? formatDate(selectedCustomer.last_order_at) : "Belum ada transaksi"}
                   </div>
                 </div>
 

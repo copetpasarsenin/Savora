@@ -260,7 +260,9 @@ Authorization: Bearer <token>
         "email": "umkm@example.com",
         "role": "UMKM",
         "status": "ACTIVE",
-        "created_at": "2026-07-20T10:00:00Z"
+        "created_at": "2026-07-20T10:00:00Z",
+        "total_orders": 0,
+        "last_order_at": null
       }
     ],
     "pagination": {
@@ -273,6 +275,9 @@ Authorization: Bearer <token>
   "error": null
 }
 ```
+
+`total_orders` menghitung semua pesanan milik user apa pun statusnya. `last_order_at` adalah waktu pesanan
+terbaru dibuat, atau `null` bila belum pernah memesan.
 
 ### PATCH `/admin/users/{id}/moderate`
 

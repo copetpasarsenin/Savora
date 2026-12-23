@@ -262,7 +262,7 @@
 - [ ] Customer checkout order → bayar via Xendit sandbox
 - [ ] Order selesai (status COMPLETED)
 - [ ] **Verify di platform_revenue:**
-  - Record baru dengan source_type = "ORDER_SERVICE_FEE"
+  - Record baru dengan source_type = "ORDER"
   - amount = order.subtotal
   - service_fee_amount = order.service_fee (5% dari subtotal)
 

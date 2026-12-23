@@ -7,6 +7,7 @@ import Badge from "@/components/atoms/Badge";
 import Button from "@/components/atoms/Button";
 import { apiFetch } from "@/lib/api";
 import { isAdmin } from "@/lib/auth";
+import { normalizeAdminUmkm } from "@/lib/adminUmkm";
 
 export default function KelolaUMKMPage() {
   const router = useRouter();
@@ -52,16 +53,7 @@ export default function KelolaUMKMPage() {
       const data = await apiFetch(`/admin/umkm?${params}`);
 
       if (data.success) {
-        const normalized = (data.data.umkm_list || []).map((u) => ({
-          ...u,
-          business_name: u.business_name || u.nama_bisnis || u.user_name || "-",
-          category: u.category || u.jenis_bisnis || "",
-          email: u.email || u.user_email || "",
-          status: u.status || u.user_status || "ACTIVE",
-          phone: u.phone || u.kontak_telepon || "",
-          address: u.address || u.alamat_operasional || "",
-        }));
-        setUmkmList(normalized);
+        setUmkmList((data.data.umkm_list || []).map(normalizeAdminUmkm));
       } else {
         setError(data.error?.message || "Gagal memuat data UMKM");
       }

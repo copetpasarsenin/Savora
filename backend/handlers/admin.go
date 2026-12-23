@@ -224,9 +224,25 @@ func GetUsersHandler(c *fiber.Ctx) error {
 		query = query.Where("name ILIKE ? OR email ILIKE ?", "%"+searchQuery+"%", "%"+searchQuery+"%")
 	}
 
+	// total_orders = semua pesanan milik user apa pun statusnya (termasuk gagal bayar, batal, dan kedaluwarsa);
+	// last_order_at = waktu pesanan terbaru dibuat. Tanpa pesanan: 0 dan null. Satu agregat untuk semua user.
+	orderStats := database.DB.Model(&models.Order{}).
+		Select("customer_id, COUNT(*) AS total_orders, MAX(created_at) AS last_order_at").
+		Group("customer_id")
+
+	type UserWithOrders struct {
+		models.User
+		TotalOrders int64
+		LastOrderAt *time.Time
+	}
+
 	// Execute query
-	var users []models.User
-	if err := query.Order("created_at desc").Find(&users).Error; err != nil {
+	var users []UserWithOrders
+	if err := query.
+		Select("users.*, COALESCE(order_stats.total_orders, 0) AS total_orders, order_stats.last_order_at").
+		Joins("LEFT JOIN (?) AS order_stats ON order_stats.customer_id = users.id", orderStats).
+		Order("users.created_at desc").
+		Scan(&users).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -237,7 +253,9 @@ func GetUsersHandler(c *fiber.Ctx) error {
 	// Sanitize users (remove password_hash)
 	sanitizedUsers := make([]fiber.Map, len(users))
 	for i, user := range users {
-		sanitizedUsers[i] = sanitizeUser(user)
+		sanitizedUsers[i] = sanitizeUser(user.User)
+		sanitizedUsers[i]["total_orders"] = user.TotalOrders
+		sanitizedUsers[i]["last_order_at"] = user.LastOrderAt
 	}
 
 	return c.JSON(APIResponse{
@@ -685,7 +703,7 @@ func GetAdminSummaryHandler(c *fiber.Ctx) error {
 		FoodRescuedKg   float64
 	}
 	var topUMKMRaw []TopUMKMRaw
-	database.DB.Table("orders").
+	if err := database.DB.Table("orders").
 		Select(`products.umkm_id,
 				COUNT(orders.id) as orders_completed,
 				`+umkmRevenueSum+` as revenue_kotor,
@@ -699,29 +717,36 @@ func GetAdminSummaryHandler(c *fiber.Ctx) error {
 		Group("products.umkm_id").
 		Order("orders_completed DESC").
 		Limit(4).
-		Scan(&topUMKMRaw)
+		Scan(&topUMKMRaw).Error; err != nil {
+		log.Printf("❌ Top UMKM: agregat pesanan gagal: %v", err)
+	}
 
 	// Enrich dengan nama UMKM & category dari umkm_profiles & products
 	summary.TopUMKM = make([]TopUMKMData, 0, len(topUMKMRaw))
 	for _, raw := range topUMKMRaw {
 		var umkmProfile models.UMKMProfile
-		var categoryProduct models.Product
+		var category string
 
 		// Get UMKM name
-		database.DB.Where("user_id = ?", raw.UMKMID).First(&umkmProfile)
+		if err := database.DB.Where("user_id = ?", raw.UMKMID).First(&umkmProfile).Error; err != nil {
+			log.Printf("❌ Top UMKM: profil user %d tidak terbaca: %v", raw.UMKMID, err)
+		}
 
-		// Get most common category dari products UMKM ini
-		database.DB.Model(&models.Product{}).
+		// Kategori terbanyak; jumlah sama -> urut abjad. Pakai Scan: First() menambah ORDER BY products.id,
+		// yang ditolak PostgreSQL karena tidak ada di GROUP BY (SQLSTATE 42803).
+		if err := database.DB.Model(&models.Product{}).
 			Where("umkm_id = ?", raw.UMKMID).
 			Select("category").
 			Group("category").
-			Order("COUNT(*) DESC").
+			Order("COUNT(*) DESC, category").
 			Limit(1).
-			First(&categoryProduct)
+			Scan(&category).Error; err != nil {
+			log.Printf("❌ Top UMKM: kategori user %d tidak terbaca: %v", raw.UMKMID, err)
+		}
 
 		summary.TopUMKM = append(summary.TopUMKM, TopUMKMData{
 			UMKMName:        umkmProfile.NamaBisnis,
-			Category:        categoryProduct.Category,
+			Category:        category,
 			OrdersCompleted: raw.OrdersCompleted,
 			RevenueKotor:    raw.RevenueKotor,
 			FoodRescuedKg:   raw.FoodRescuedKg,
@@ -764,6 +789,19 @@ type ModerateProductRequest struct {
 	Note   string `json:"note"`   // Catatan dari admin
 }
 
+// currentFoodScore menghitung Food Score saat ini; nil bila listing nonaktif, habis, atau kedaluwarsa.
+func currentFoodScore(p models.Product, now time.Time) *int {
+	// ComputeFoodScore hanya memeriksa expires_at bila production_time terisi.
+	if p.ExpiresAt != nil && !p.ExpiresAt.After(now) {
+		return nil
+	}
+	score, _, eligible := services.ComputeFoodScore(p, now)
+	if !eligible {
+		return nil
+	}
+	return &score
+}
+
 // GetProductsHandler - GET /api/admin/products
 // Return list products dengan filter status & search
 func GetProductsHandler(c *fiber.Ctx) error {
@@ -776,7 +814,7 @@ func GetProductsHandler(c *fiber.Ctx) error {
 
 	// Query products dengan join ke umkm_profiles
 	query := database.DB.Model(&models.Product{}).
-		Select("products.*, umkm_profiles.business_name as umkm_name").
+		Select("products.*, umkm_profiles.nama_bisnis as umkm_name").
 		Joins("LEFT JOIN umkm_profiles ON umkm_profiles.user_id = products.umkm_id")
 
 	// Apply filters
@@ -784,7 +822,7 @@ func GetProductsHandler(c *fiber.Ctx) error {
 		query = query.Where("products.status = ?", statusFilter)
 	}
 	if searchQuery != "" {
-		query = query.Where("products.name ILIKE ? OR umkm_profiles.business_name ILIKE ?", "%"+searchQuery+"%", "%"+searchQuery+"%")
+		query = query.Where("products.name ILIKE ? OR umkm_profiles.nama_bisnis ILIKE ?", "%"+searchQuery+"%", "%"+searchQuery+"%")
 	}
 	if categoryFilter != "" {
 		query = query.Where("products.category = ?", categoryFilter)
@@ -803,6 +841,8 @@ func GetProductsHandler(c *fiber.Ctx) error {
 	type ProductWithUMKM struct {
 		models.Product
 		UMKMName string `json:"umkm_name"`
+		// Menutupi products.food_score (tidak pernah diisi) di JSON; null = listing tidak punya skor.
+		CurrentFoodScore *int `json:"food_score" gorm:"-"`
 		// safety_s segar penjual; safety_blocked = diveto GAWAT dari marketplace & checkout.
 		SafetyLevel   string `json:"safety_level" gorm:"-"`
 		SafetyBlocked bool   `json:"safety_blocked" gorm:"-"`
@@ -828,6 +868,7 @@ func GetProductsHandler(c *fiber.Ctx) error {
 		})
 	}
 	for i := range products {
+		products[i].CurrentFoodScore = currentFoodScore(products[i].Product, now)
 		products[i].SafetyLevel, products[i].SafetyBlocked = safetyStatusOf(products[i].UmkmID, levels)
 		products[i].DeadlineUnreachable = services.DeadlineUnreachable(products[i].Product, now)
 	}

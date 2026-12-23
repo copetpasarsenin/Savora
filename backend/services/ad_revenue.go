@@ -12,7 +12,7 @@ import (
 func RecordAdRevenue(db *gorm.DB, adID uint, price float64) error {
 	serviceFee := CalculateServiceFee(price)
 	revenue := models.PlatformRevenue{
-		SourceType:       "ad",
+		SourceType:       models.RevenueSourceAdvertisement,
 		SourceID:         adID,
 		Amount:           price,
 		ServiceFeeAmount: serviceFee,
