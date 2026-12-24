@@ -44,7 +44,8 @@ func pricingFixture(t *testing.T, deadline time.Duration, mod func(*models.Produ
 	}
 	cleanupUser(t, buyer.ID)
 
-	now := time.Now()
+	// PostgreSQL menyimpan mikrodetik; tanpa ini waktu di struct berbeda dari yang dibaca ulang.
+	now := time.Now().Truncate(time.Microsecond)
 	past, dl, exp := now.Add(-time.Hour), now.Add(deadline), now.Add(deadline+time.Hour)
 	p := models.Product{
 		UmkmID: buyer.ID, Name: "Nasi F7", Category: "Makanan Siap Saji",
