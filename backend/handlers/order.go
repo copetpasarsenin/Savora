@@ -2,12 +2,14 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"gorm.io/gorm"
 )
 
 // canAccessOrder memeriksa hak akses pengguna atas suatu order.
@@ -152,6 +154,60 @@ func createOrderError(c *fiber.Ctx, err error) error {
 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 }
 
+// orderReviewSummary: ulasan milik satu pesanan. Level = keyword terberat, nil bila tidak ada keyword.
+type orderReviewSummary struct {
+	ID     uint    `json:"id"`
+	Rating int     `json:"rating"`
+	Level  *string `json:"level"`
+}
+
+// customerOrder: respons GET /orders untuk CUSTOMER. Sengaja bukan relasi di models.Order,
+// supaya AutoMigrate tidak menambah foreign key.
+type customerOrder struct {
+	models.Order
+	Review *orderReviewSummary `json:"review"`
+}
+
+// withReviews menyertakan ringkasan ulasan ke setiap pesanan lewat satu query.
+func withReviews(db *gorm.DB, orders []models.Order) ([]customerOrder, error) {
+	out := make([]customerOrder, len(orders))
+	if len(orders) == 0 {
+		return out, nil
+	}
+	ids := make([]uint, len(orders))
+	for i, o := range orders {
+		ids[i] = o.ID
+	}
+
+	var rows []struct {
+		OrderID uint
+		ID      uint
+		Rating  int
+		Level   *string
+	}
+	err := db.Raw(`
+		SELECT r.order_id, r.id, r.rating,
+		       CASE MAX(CASE rk.level WHEN ? THEN 3 WHEN ? THEN 2 WHEN ? THEN 1 END)
+		            WHEN 3 THEN ? WHEN 2 THEN ? WHEN 1 THEN ? END AS level
+		FROM reviews r LEFT JOIN review_keywords rk ON rk.review_id = r.id
+		WHERE r.order_id IN ?
+		GROUP BY r.id, r.order_id, r.rating`,
+		models.KeywordGawat, models.KeywordWarning, models.KeywordAman,
+		models.KeywordGawat, models.KeywordWarning, models.KeywordAman, ids).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	byOrder := make(map[uint]*orderReviewSummary, len(rows))
+	for _, r := range rows {
+		byOrder[r.OrderID] = &orderReviewSummary{ID: r.ID, Rating: r.Rating, Level: r.Level}
+	}
+	for i, o := range orders {
+		out[i] = customerOrder{Order: o, Review: byOrder[o.ID]}
+	}
+	return out, nil
+}
+
 // GetOrders - GET /orders (list order by role)
 func (h *OrderHandler) GetOrders(c *fiber.Ctx) error {
 	db := services.GetDB()
@@ -198,6 +254,15 @@ func (h *OrderHandler) GetOrders(c *fiber.Ctx) error {
 		for i := range orders {
 			maskOrderForRole(roleUpper, &orders[i])
 		}
+	}
+
+	if roleUpper == models.RoleCustomer {
+		withReview, err := withReviews(db, orders)
+		if err != nil {
+			log.Printf("[orders] gagal memuat ulasan customer %d: %v", userID, err)
+			return c.Status(500).JSON(fiber.Map{"error": "Gagal memuat ulasan pesanan"})
+		}
+		return c.JSON(withReview)
 	}
 
 	return c.JSON(orders)

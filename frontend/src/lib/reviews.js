@@ -270,6 +270,19 @@ export async function fetchUmkmKeywordSafety(umkmId) {
   }
 }
 
+/**
+ * Status ulasan satu pesanan di riwayat order.
+ * Level hanya dari data pesanan (review_keywords di backend), karena prediksi ML saat kirim bisa berbeda.
+ *
+ * @param {{ review?: { level?: string | null } | null }} order pesanan dari GET /orders.
+ * @param {boolean} [justReviewed] ulasan sudah tersimpan, tetapi data pesanan belum dimuat ulang.
+ * @returns {{ level: string | null } | null} null = belum diulas; level null = level tidak diketahui.
+ */
+export function orderReviewStatus(order, justReviewed = false) {
+  if (order?.review) return { level: order.review.level || null };
+  return justReviewed ? { level: null } : null;
+}
+
 export async function submitReview({ orderId, rating, comment = "", keywords = [] } = {}) {
   const oid = Number(orderId);
   if (!Number.isInteger(oid) || oid <= 0) {
