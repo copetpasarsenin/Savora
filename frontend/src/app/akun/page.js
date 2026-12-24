@@ -18,7 +18,7 @@ import { computeImpactSummary } from "@/lib/impact";
 import { useCart } from "@/lib/CartContext";
 import { apiGet } from "@/lib/api";
 import { getUser, logout } from "@/lib/auth";
-import { REVIEW_KEYWORD_OPTIONS, submitReview } from "@/lib/reviews";
+import { REVIEW_KEYWORD_OPTIONS, orderReviewStatus, submitReview } from "@/lib/reviews";
 import SavePlateNavbar from "@/components/navbar/SavePlateNavbar";
 
 // ── Data demo lokal (fallback tanpa backend) ──────────────────────────────
@@ -122,6 +122,7 @@ async function fetchOrders() {
       pickup_code: order.pickup_code || null,
       created_at: order.created_at || null,
       completed_at: order.completed_at || null,
+      review: order.review || null,
     }));
 
     return { orders: normalized, source: "api" };
@@ -250,7 +251,7 @@ function OrderTable({ orders, reviewedMap, onOpenReview }) {
             const isPaidOrReady = statusKey === "paid" || statusKey === "ready_for_pickup";
             const isPendingPay = statusKey === "payment_pending" || statusKey === "payment pending" || statusKey === "created";
             const hasNumericId = Number.isInteger(Number(order.id));
-            const reviewResult = reviewedMap?.[order.id];
+            const reviewResult = orderReviewStatus(order, reviewedMap?.[order.id]);
             return (
               <tr key={order.id}>
                 <td className="beranda-akun-order-id">{order.id}</td>
@@ -407,14 +408,13 @@ function ReviewModal({
     if (!res.ok) {
       setErrorMsg(res.error || "Gagal menyimpan ulasan");
       if (String(res.error || "").toLowerCase().includes("sudah direview")) {
-        onSuccess(order.id, { level: null }, false);
+        onSuccess(order.id, false);
       }
       return;
     }
 
-    const pred = res.prediction || { level: "AMAN", confidence: 1, top_terms: [] };
-    setPrediction(pred);
-    onSuccess(order.id, pred, true);
+    setPrediction(res.prediction || { level: null });
+    onSuccess(order.id, true);
   };
 
   const levelBadgeColor = (level) => {
@@ -464,26 +464,28 @@ function ReviewModal({
           <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
             <div style={{ padding: "14px", borderRadius: "12px", background: "#f0fdf4", border: "1px solid #bbf7d0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, color: "#15803d", fontSize: "14px", marginBottom: "6px" }}>
-                <ShieldCheck size={18} /> Ulasan tersimpan & dianalisis ML #1
+                <ShieldCheck size={18} /> {prediction.level ? "Ulasan tersimpan & dianalisis ML #1" : "Ulasan tersimpan"}
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13px" }}>
-                <span>Status Keamanan:</span>
-                <span style={{
-                  padding: "2px 10px",
-                  borderRadius: "999px",
-                  fontWeight: 700,
-                  fontSize: "12px",
-                  background: levelBadgeColor(prediction.level).bg,
-                  color: levelBadgeColor(prediction.level).text,
-                }}>
-                  {prediction.level}
-                </span>
-                {typeof prediction.confidence === "number" && (
-                  <span style={{ color: "#4b5563" }}>
-                    (Confidence {Math.round(prediction.confidence * 100)}%)
+              {prediction.level && (
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13px" }}>
+                  <span>Status Keamanan:</span>
+                  <span style={{
+                    padding: "2px 10px",
+                    borderRadius: "999px",
+                    fontWeight: 700,
+                    fontSize: "12px",
+                    background: levelBadgeColor(prediction.level).bg,
+                    color: levelBadgeColor(prediction.level).text,
+                  }}>
+                    {prediction.level}
                   </span>
-                )}
-              </div>
+                  {typeof prediction.confidence === "number" && (
+                    <span style={{ color: "#4b5563" }}>
+                      (Confidence {Math.round(prediction.confidence * 100)}%)
+                    </span>
+                  )}
+                </div>
+              )}
               {Array.isArray(prediction.top_terms) && prediction.top_terms.length > 0 && (
                 <div style={{ marginTop: "8px", fontSize: "12px", color: "#374151" }}>
                   Sinyal kata terdeteksi: <strong>{prediction.top_terms.join(", ")}</strong>
@@ -655,11 +657,15 @@ export default function AkunPage() {
     });
   }, []);
 
-  const handleReviewSaved = (orderId, pred, keepOpen) => {
-    setReviewedMap((prev) => ({ ...prev, [orderId]: pred || { level: "AMAN" } }));
+  const handleReviewSaved = (orderId, keepOpen) => {
+    setReviewedMap((prev) => ({ ...prev, [orderId]: true }));
     if (!keepOpen) {
       setReviewOrder(null);
     }
+    // Ambil level dari server. Kalau gagal, riwayat yang tampil jangan diganti data demo.
+    fetchOrders().then(({ orders: data, source }) => {
+      if (source === "api" && data.length > 0) setOrders(data);
+    });
   };
 
   if (authLoading) {

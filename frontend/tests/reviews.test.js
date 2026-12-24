@@ -7,6 +7,7 @@ import {
   fetchUmkmKeywordSafety,
   normalizeBackendReview,
   normalizeSafetyLevel,
+  orderReviewStatus,
   SAFETY_LEVELS,
   submitReview,
 } from "../src/lib/reviews.js";
@@ -290,4 +291,28 @@ test("submitReview validates inputs and returns ML #1 + Hybrid LLM prediction on
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+// ---------------------------------------------------------------------------
+// orderReviewStatus — status ulasan di riwayat order
+// ---------------------------------------------------------------------------
+
+test("orderReviewStatus: tanpa ulasan tetap belum diulas", () => {
+  assert.equal(orderReviewStatus({ id: 1, review: null }), null);
+  assert.equal(orderReviewStatus({ id: 1 }), null);
+});
+
+test("orderReviewStatus: ulasan dari server terbaca tanpa hasil kirim di halaman", () => {
+  for (const level of ["AMAN", "WARNING", "GAWAT"]) {
+    assert.deepEqual(orderReviewStatus({ id: 1, review: { id: 9, rating: 4, level } }), { level });
+  }
+});
+
+test("orderReviewStatus: level null tidak ditebak AMAN", () => {
+  assert.deepEqual(orderReviewStatus({ id: 1, review: { id: 9, rating: 4, level: null } }), { level: null });
+});
+
+test("orderReviewStatus: baru dikirim langsung sudah diulas, level menunggu data server", () => {
+  assert.deepEqual(orderReviewStatus({ id: 1, review: null }, true), { level: null });
+  assert.deepEqual(orderReviewStatus({ id: 1, review: { id: 9, rating: 2, level: "WARNING" } }, true), { level: "WARNING" });
 });
