@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"gorm.io/gorm"
 )
 
 // CreateTicketRequest body
@@ -85,21 +87,35 @@ func CreateTicketHandler(c *fiber.Ctx) error {
 		Status:      models.TicketStatusOpen,
 	}
 
-	if err := database.DB.Create(&ticket).Error; err != nil {
+	// Tiket dan status pesanan (PRD Section 14.7) tersimpan bersama atau tidak sama sekali
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if req.OrderID != nil {
+			res := tx.Model(&models.Order{}).
+				Where("id = ? AND customer_id = ?", *req.OrderID, claims.UserID).
+				Update("status", models.OrderHelpRequested)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		return tx.Create(&ticket).Error
+	})
+	// Pesanan orang lain dan pesanan yang tidak ada sengaja dibalas sama
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(APIResponse{
+			Success: false,
+			Data:    nil,
+			Error:   &ErrorInfo{Code: "ORDER_NOT_FOUND", Message: "Pesanan tidak ditemukan"},
+		})
+	}
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal membuat ticket bantuan"},
 		})
-	}
-
-	// Update order status ke HELP_REQUESTED jika order_id ada (PRD Section 14.7)
-	if req.OrderID != nil {
-		var order models.Order
-		if err := database.DB.First(&order, *req.OrderID).Error; err == nil {
-			order.Status = "HELP_REQUESTED"
-			database.DB.Save(&order)
-		}
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(APIResponse{
