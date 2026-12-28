@@ -1,7 +1,7 @@
 // Modul Manajemen Produk UMKM
 //
 // Membaca data produk dari backend Go (services/product.go) dengan pola
-// fetch + fallback demo lokal agar UI tetap jalan saat backend belum tersedia (aturan AGENTS.md).
+// fetch + fallback demo lokal agar UI tetap jalan saat backend belum tersedia.
 
 import { apiFetch } from './api.js';
 import { getUser } from './auth.js';

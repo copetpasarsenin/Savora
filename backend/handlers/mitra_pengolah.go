@@ -355,7 +355,7 @@ func VerifyMitraPengolahHandler(c *fiber.Ctx) error {
 		}
 	}
 
-	// Create audit log (CLAUDE.md Section 12: semua aksi admin wajib ke audit_logs)
+	// Create audit log (CLAUDE.md, bagian Backend: semua aksi admin wajib ke audit_logs)
 	action := "VERIFY_MITRA_PENGOLAH_APPROVED"
 	if req.Status == models.VerificationRejected {
 		action = "VERIFY_MITRA_PENGOLAH_REJECTED"
