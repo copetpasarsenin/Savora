@@ -81,7 +81,11 @@ backend/check_*.sql
 backend/check_*.go
 PROPOSAL AMBA.docx
 Template Proposal CODE 6.0 (2).pdf
-.claude
+# Claude Code: hanya konfigurasi bersama yang di-commit
+.claude/*
+!.claude/settings.json
+!.claude/rules/
+!.claude/skills/
 
 # Offline ML training artifacts
 ml/.venv/

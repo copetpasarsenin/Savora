@@ -34,12 +34,14 @@ SavePlate/
 ├── frontend/                 # Aplikasi web Next.js 16 + React 19
 ├── tests/                    # Skenario E2E Playwright & dokumentasi cakupan uji
 ├── docs/
-│   ├── SavePlate_PRD_v3.9.md # Product Requirements Document (sumber kebenaran)
-│   └── CLAUDE.md             # Panduan arsitektur & aturan bisnis teknis
+│   └── SavePlate_PRD_v3.9.md # Product Requirements Document (isi v3.10, sumber kebenaran)
+├── CLAUDE.md                 # Panduan arsitektur & aturan bisnis teknis
 └── playwright.config.js
 ```
 
 ## Menjalankan Secara Lokal
+
+Cara tercepat (backend + frontend, DB Docker lokal): `backend/scripts/dev/run-local.sh`, lihat `docs/RUN_LOCAL.md`. Langkah manual:
 
 ### 1. Backend (port dari `PORT`; `.env` lokal memakai `3001`)
 
@@ -70,11 +72,14 @@ npm run dev
 ## Pengujian
 
 ```bash
-# Unit test frontend
-cd frontend && npm test
+# Semua pengecekan sekaligus (lint, tes, build), sama dengan CI. Butuh Docker.
+scripts/check.sh
 
-# Build & test backend
-cd backend && go build ./... && go test ./middleware/... ./services/...
+# Dari root repo. Unit test frontend
+(cd frontend && npm test)
+
+# Build & test backend (DB scratch lokal di Docker, tidak menyentuh produksi)
+(cd backend && go build ./...) && backend/scripts/test-local.sh
 
 # End-to-End Playwright (membutuhkan backend & frontend aktif + data uji)
 npx playwright test
@@ -82,6 +87,6 @@ npx playwright test
 
 ## Dokumentasi Terkait
 
-- PRD v3.9: `docs/SavePlate_PRD_v3.9.md` dan `frontend/docs/PRD.md`
+- PRD v3.10: `docs/SavePlate_PRD_v3.9.md` dan `frontend/docs/PRD.md`
 - Spesifikasi Admin: `docs/admin-dashboard-spec.md`, `docs/admin-endpoints.md`
 - Panduan Pengujian E2E: `tests/README-PLAYWRIGHT.md`, `tests/TEST-COVERAGE-SUMMARY.md`

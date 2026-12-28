@@ -10,7 +10,7 @@ import (
 	"github.com/saveplate/backend/models"
 )
 
-// Response format seragam (CLAUDE.md Section 12)
+// Response format seragam (CLAUDE.md, bagian Backend)
 type APIResponse struct {
 	Success bool        `json:"success"`
 	Data    interface{} `json:"data"`

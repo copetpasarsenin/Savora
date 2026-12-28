@@ -44,7 +44,7 @@ func pricingFixture(t *testing.T, deadline time.Duration, mod func(*models.Produ
 	}
 	cleanupUser(t, buyer.ID)
 
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond) // presisi timestamptz Postgres
 	past, dl, exp := now.Add(-time.Hour), now.Add(deadline), now.Add(deadline+time.Hour)
 	p := models.Product{
 		UmkmID: buyer.ID, Name: "Nasi F7", Category: "Makanan Siap Saji",
