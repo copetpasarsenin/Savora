@@ -39,35 +39,100 @@ SavePlate/
 └── playwright.config.js
 ```
 
-## Menjalankan Secara Lokal
+## Instalasi
 
-Cara tercepat (backend + frontend, DB Docker lokal): `backend/scripts/dev/run-local.sh`, lihat `docs/RUN_LOCAL.md`. Langkah manual:
-
-### 1. Backend (port dari `PORT`; `.env` lokal memakai `3001`)
+Prasyarat: Git, Docker, Go 1.26.2 atau lebih baru, dan Node.js 20.9 atau lebih baru. Perintah di bawah ditulis untuk bash/zsh; di Windows gunakan Git Bash atau WSL.
 
 ```bash
-cd backend
-cp .env.example .env
-# Isi DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, JWT_SECRET,
-# XENDIT_SECRET_KEY, XENDIT_CALLBACK_TOKEN
-go run main.go
+git clone -b chore/rebrand-saveplate-xendit https://github.com/copetpasarsenin/Savora.git
+cd Savora
+cp -n backend/.env.example backend/.env
+cp -n frontend/.env.example frontend/.env.local
+(cd frontend && npm install)
 ```
 
-Seeder akun demo (opsional):
+Nilai bawaan di kedua berkas `.env` sudah cocok dengan langkah di bawah dan hanya untuk pengembangan lokal. Penjelasan tiap variabel ada di `backend/.env.example`.
+
+## Menyiapkan Database
+
+Semua perintah dijalankan dari root repo.
+
+### 1. Membuat PostgreSQL lokal
+
+```bash
+docker run -d --name savora-db -e POSTGRES_PASSWORD=savora_lokal -e POSTGRES_DB=savora -p 127.0.0.1:5434:5432 postgres:17
+until docker exec savora-db pg_isready -q -h 127.0.0.1 -U postgres -d savora; do sleep 1; done
+```
+
+### 2. Membuat skema
+
+`scripts/check-schema.sql` membuat schema `public` sendiri, jadi schema bawaan yang masih kosong dihapus lebih dulu. Tidak ada ekstensi PostgreSQL yang perlu dipasang.
+
+```bash
+docker exec savora-db psql -U postgres -d savora -c 'DROP SCHEMA public CASCADE'
+docker exec -i savora-db psql -U postgres -d savora -q -v ON_ERROR_STOP=1 < scripts/check-schema.sql
+```
+
+`AUTO_MIGRATE=true` bukan pengganti langkah ini karena tidak membuat tabel `audit_logs`, `app_settings`, `order_items`, dan `platform_revenues`.
+
+### 3. Mengisi data dummy
+
+> **Peringatan:** seeder mengosongkan semua tabel di database yang ditunjuk `DATABASE_URL` pada `backend/.env`. Pakai hanya untuk database lokal yang isinya boleh hilang. Seeder menolak database yang bukan lokal.
+
+```bash
+(cd backend && go run cmd/seed/main.go)
+```
+
+Seeder membuat akun dummy, 4 produk, dan 6 iklan. Produk dummy kedaluwarsa 2 sampai 6 jam setelah dibuat; jalankan seeder lagi bila marketplace sudah kosong.
+
+## Menjalankan Secara Lokal
+
+Jalankan backend dan frontend di dua terminal terpisah, dari root repo.
+
+### 1. Backend (`:3001`)
 
 ```bash
 cd backend
-go run cmd/seed/main.go
+go run main.go
 ```
 
 ### 2. Frontend (`:3000`)
 
 ```bash
 cd frontend
-cp .env.example .env.local
-npm install
 npm run dev
 ```
+
+Buka <http://localhost:3000/marketplace>, lalu masuk dengan salah satu [akun dummy](#akun-dummy).
+
+### Batasan di lokal
+
+- Pembayaran disimulasikan (`PAYMENT_MODE=dev`), tanpa panggilan ke Xendit. Untuk menandai pesanan lunas, ganti `1` pada `dev-1` dengan ID pesanan:
+
+  ```bash
+  curl -X POST http://localhost:3001/api/payments/xendit-webhook \
+    -H 'x-callback-token: your-xendit-callback-token-here' \
+    -H 'Content-Type: application/json' \
+    -d '{"id":"dev-1","status":"PAID"}'
+  ```
+
+- Upload gambar butuh kredensial Supabase Storage (`SUPABASE_*`).
+- Fitur LLM butuh `LLM_API_KEY` yang valid.
+
+### Pilihan untuk anggota kelompok
+
+Anggota yang sudah punya container `savora-local-db` berisi data lokal bisa menjalankan backend dan frontend sekaligus dengan `backend/scripts/dev/run-local.sh`. Lihat `docs/RUN_LOCAL.md`.
+
+## Akun Dummy
+
+Akun berikut dibuat oleh seeder dan hanya berlaku di database lokal.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@savora.com` | `admin123` |
+| Customer | `customer@savora.com` | `customer123` |
+| UMKM | `umkm@savora.com` | `umkm123` |
+| Mitra Donasi | `mitra@savora.com` | `mitra123` |
 
 ## Pengujian
 
