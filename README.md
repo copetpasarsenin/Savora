@@ -44,7 +44,7 @@ SavePlate/
 Prasyarat: Git, Docker, Go 1.26.2 atau lebih baru, dan Node.js 20.9 atau lebih baru. Perintah di bawah ditulis untuk bash/zsh; di Windows gunakan Git Bash atau WSL.
 
 ```bash
-git clone -b chore/rebrand-saveplate-xendit https://github.com/copetpasarsenin/Savora.git
+git clone -b ksi-lkm06 https://github.com/copetpasarsenin/Savora.git
 cd Savora
 cp -n backend/.env.example backend/.env
 cp -n frontend/.env.example frontend/.env.local
