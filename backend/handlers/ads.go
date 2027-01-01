@@ -71,7 +71,10 @@ func GetAdsByUMKM(c *fiber.Ctx) error {
 // UpdateAdStatus - ubah status iklan (mis. aktifkan iklan Draft).
 // PUT /api/ads/:id/status  body: {"status": "Aktif"}
 func UpdateAdStatus(c *fiber.Ctx) error {
-	id := c.Params("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID tidak valid"})
+	}
 
 	type Request struct {
 		Status string `json:"status"`

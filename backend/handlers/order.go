@@ -212,9 +212,14 @@ func (h *OrderHandler) GetOrderDetail(c *fiber.Ctx) error {
 		})
 	}
 	claims := userLocal.(*JWTClaims)
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "ID tidak valid",
+		})
+	}
 
 	db := services.GetDB()
-	id := c.Params("id")
 
 	var order models.Order
 	if err := db.Preload("Product").Preload("Customer").Preload("Payment").First(&order, id).Error; err != nil {
@@ -301,6 +306,12 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 		})
 	}
 	claims := userLocal.(*JWTClaims)
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "ID tidak valid",
+		})
+	}
 
 	type Request struct {
 		Status string `json:"status"`
@@ -321,7 +332,6 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 	}
 
 	db := services.GetDB()
-	id := c.Params("id")
 
 	var order models.Order
 	if err := db.Preload("Product").First(&order, id).Error; err != nil {
@@ -393,9 +403,14 @@ func (h *OrderHandler) ValidatePickupCode(c *fiber.Ctx) error {
 		})
 	}
 	claims := userLocal.(*JWTClaims)
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "ID tidak valid",
+		})
+	}
 
 	db := services.GetDB()
-	id := c.Params("id")
 
 	type Request struct {
 		PickupCode string `json:"pickup_code"`

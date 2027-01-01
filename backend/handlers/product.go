@@ -519,7 +519,10 @@ func UpdateProduct(c *fiber.Ctx) error {
 	}
 	claims := userLocal.(*JWTClaims)
 
-	id := c.Params("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID tidak valid"})
+	}
 	var product models.Product
 
 	if err := services.GetDB().First(&product, id).Error; err != nil {
@@ -667,7 +670,10 @@ func DeleteProduct(c *fiber.Ctx) error {
 	}
 	claims := userLocal.(*JWTClaims)
 
-	id := c.Params("id")
+	id, ok := paramID(c, "id")
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID tidak valid"})
+	}
 	var product models.Product
 
 	if err := services.GetDB().First(&product, id).Error; err != nil {

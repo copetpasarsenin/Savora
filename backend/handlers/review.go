@@ -156,7 +156,12 @@ func (h *ReviewHandler) GetReviewsByUmkm(c *fiber.Ctx) error {
 // GetReviewsByProduct - GET /reviews/product/:product_id (Public)
 func (h *ReviewHandler) GetReviewsByProduct(c *fiber.Ctx) error {
 	db := services.GetDB()
-	productID := c.Params("product_id")
+	productID, ok := paramID(c, "product_id")
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "ID tidak valid",
+		})
+	}
 
 	var product models.Product
 	if err := db.First(&product, productID).Error; err != nil {
