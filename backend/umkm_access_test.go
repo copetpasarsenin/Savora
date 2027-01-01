@@ -54,9 +54,11 @@ func bearer(t *testing.T, userID uint, role string) string {
 	return "Bearer " + s
 }
 
-func request(t *testing.T, app *fiber.App, method, path, auth string) (int, string) {
+// request mengirim body JSON bila diisi.
+func request(t *testing.T, app *fiber.App, method, path, auth string, body ...string) (int, string) {
 	t.Helper()
-	req := httptest.NewRequest(method, path, nil)
+	req := httptest.NewRequest(method, path, strings.NewReader(strings.Join(body, "")))
+	req.Header.Set("Content-Type", "application/json")
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
 	}

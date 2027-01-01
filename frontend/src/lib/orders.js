@@ -52,6 +52,7 @@ export const ORDER_ERROR_MESSAGES = {
   PRODUCT_UNSAFE: 'Produk ini tidak memenuhi standar keamanan pangan sehingga tidak bisa dipesan.',
   PRODUCT_SAFETY_BLOCKED: 'Produk ini sedang tidak tersedia karena ada laporan keamanan pangan dari pembeli terhadap penjualnya.',
   PRICE_CHANGED: 'Harga produk berubah. Periksa harga baru sebelum melanjutkan.',
+  FORBIDDEN: 'Pesanan hanya bisa dibuat dengan akun Customer.',
   PAYMENT_INIT_FAILED: 'Gagal membuat tagihan pembayaran. Pesanan belum dibuat, silakan coba lagi.',
 };
 

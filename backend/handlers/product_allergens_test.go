@@ -34,7 +34,8 @@ func TestCreateProductAllergensDB(t *testing.T) {
 	cleanupSQL(t, "DELETE FROM products WHERE umkm_id = ?", owner.ID)
 
 	exp := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
-	base := fmt.Sprintf(`"name":"Roti Alergen","stock":3,"weight_per_portion":100,"category":"Makanan Siap Saji","rescue_price":10000,"min_price":7000,"expires_at":%q`, exp)
+	produced := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	base := fmt.Sprintf(`"name":"Roti Alergen","stock":3,"weight_per_portion":100,"category":"Makanan Siap Saji","rescue_price":10000,"min_price":7000,"production_time":%q,"expires_at":%q`, produced, exp)
 	for _, c := range []struct {
 		name, extra string
 		want        []string

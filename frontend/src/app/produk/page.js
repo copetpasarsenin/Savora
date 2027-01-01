@@ -256,7 +256,7 @@ export default function ProdukPage() {
     setValidationErrors([]);
     setMinPriceFieldError(null);
     setExpiryExtensionWarning(null);
-    setIsProductionTimeEditable(false);
+    setIsProductionTimeEditable(!p.production_time); // produk lama tanpa waktu produksi langsung bisa dilengkapi
     
     setAddMode('manual');
     setIsModalOpen(true);
@@ -790,7 +790,7 @@ export default function ProdukPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-                          <label style={{ fontSize: '0.875rem', fontWeight: 600 }}>Waktu Masak / Produksi</label>
+                          <label style={{ fontSize: '0.875rem', fontWeight: 600 }}>Waktu Masak / Produksi *</label>
                           {editingProductId && !isProductionTimeEditable && (
                             <button
                               type="button"
@@ -808,7 +808,7 @@ export default function ProdukPage() {
                           disabled={editingProductId && !isProductionTimeEditable}
                           style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', backgroundColor: (editingProductId && !isProductionTimeEditable) ? '#F9FAFB' : '#fff', cursor: (editingProductId && !isProductionTimeEditable) ? 'not-allowed' : 'text' }}
                         />
-                        {editingProductId && isProductionTimeEditable && (
+                        {editingProductId && isProductionTimeEditable && originalProductData?.production_time && (
                           <p style={{ fontSize: '0.75rem', color: '#6B7280', marginTop: '4px', marginBottom: 0 }}>
                             Waktu produksi hanya diubah untuk koreksi salah input
                           </p>

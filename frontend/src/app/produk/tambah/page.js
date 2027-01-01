@@ -5,7 +5,7 @@ import { useAuthGuard } from "@/lib/useAuthGuard";
 import { apiFetch } from "@/lib/api";
 import { getUser } from "@/lib/auth";
 import { PRODUCT_TAGS, ALLERGEN_OPTIONS, PICKUP_DEADLINE_HELP } from "@/lib/constants";
-import { validatePickupDeadline, pickupAfterExpiryChange } from "@/lib/dateValidation";
+import { validatePickupDeadline, pickupAfterExpiryChange, productionTimeToISO, validateProductDates } from "@/lib/dateValidation";
 import { minPriceError, isMinPriceServerError } from "@/lib/pricing";
 import {
   LayoutDashboard,
@@ -1059,6 +1059,15 @@ function Step1Form({
     ? validatePickupDeadline(form.pickupDeadline, form.expiresAt)
     : null;
 
+  // Pesan waktu baru tampil setelah tombol lanjut ditekan, lalu mengikuti isian.
+  const [showDateErrors, setShowDateErrors] = useState(false);
+  const dateErrors = validateProductDates(productionTimeToISO(form.productionTime), form.expiresAt).errors;
+
+  function handleNext() {
+    setShowDateErrors(true);
+    if (dateErrors.length === 0) onNext();
+  }
+
   return (
     <div className="grid grid-cols-5 gap-6">
       {/* Left: Form */}
@@ -1140,7 +1149,7 @@ function Step1Form({
                 placeholder="Pilih Kategori"
               />
             </FormField>
-            <FormField label="Jam Produksi" hint="Jam saat makanan selesai diproduksi">
+            <FormField label="Jam Produksi *" hint="Jam saat makanan selesai diproduksi">
               <Input
                 value={form.productionTime}
                 onChange={(v) => set("productionTime", v)}
@@ -1150,7 +1159,7 @@ function Step1Form({
             </FormField>
           </div>
           <div className="grid grid-cols-1 gap-4">
-            <FormField label="Tanggal & Jam Kedaluwarsa" hint="Waktu produk tidak layak konsumsi (sesuai standar BPOM/produsen)">
+            <FormField label="Tanggal & Jam Kedaluwarsa *" hint="Waktu produk tidak layak konsumsi (sesuai standar BPOM/produsen)">
               <Input
                 value={form.expiresAt}
                 onChange={(v) => setForm((prev) => ({
@@ -1172,6 +1181,11 @@ function Step1Form({
               {pickupError && <p role="alert" className="text-xs text-red-600">{pickupError}</p>}
             </FormField>
           </div>
+          {showDateErrors && dateErrors.length > 0 && (
+            <div role="alert" className="mt-4 space-y-1 text-xs text-red-600">
+              {dateErrors.map((message) => <p key={message}>{message}</p>)}
+            </div>
+          )}
         </div>
 
         {/* Section card: Harga & Stok */}
@@ -1318,7 +1332,7 @@ function Step1Form({
             Simpan Draft
           </button>
           <button
-            onClick={onNext}
+            onClick={handleNext}
             disabled={!form.qualityChecked || Boolean(pickupError) || Boolean(minPriceMessage)}
             className="px-6 py-2.5 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
           >
@@ -2224,7 +2238,10 @@ export default function App() {
       }
 
       // Cek ulang: waktu bisa lewat antara langkah 1 dan publish.
-      const pickupError = form.expiresAt ? validatePickupDeadline(form.pickupDeadline, form.expiresAt) : null;
+      const productionTime = productionTimeToISO(form.productionTime);
+      const dateErrors = validateProductDates(productionTime, form.expiresAt).errors;
+      if (dateErrors.length > 0) throw new Error(dateErrors.join(". "));
+      const pickupError = validatePickupDeadline(form.pickupDeadline, form.expiresAt);
       if (pickupError) throw new Error(pickupError);
 
       const currentUser = getUser();
@@ -2247,14 +2264,8 @@ export default function App() {
         pickup_address: currentUser?.address || "Alamat UMKM",
         packaging_condition: assessment.packaging || "Baik",
         storage_method: assessment.storage || "Sesuai",
-        production_time: form.productionTime ? (() => {
-          const [h, m] = form.productionTime.split(":").map(Number);
-          const d = new Date();
-          d.setHours(h, m, 0, 0);
-          if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
-          return d.toISOString();
-        })() : null,
-        expires_at: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        production_time: productionTime,
+        expires_at: new Date(form.expiresAt).toISOString(),
         pickup_deadline: form.pickupDeadline ? new Date(form.pickupDeadline).toISOString() : null,
         tags: form.tags,
         allergens: form.allergens,

@@ -92,7 +92,7 @@ func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 
 	// Order routes (seluruh operasi order wajib JWT + cek kepemilikan di handler)
 	orderHandler := handlers.NewOrderHandler(paymentService)
-	api.Post("/orders", middleware.AuthMiddleware, orderHandler.CreateOrder)
+	api.Post("/orders", middleware.AuthMiddleware, middleware.RequireRole(models.RoleCustomer), orderHandler.CreateOrder)
 	api.Get("/orders", middleware.AuthMiddleware, orderHandler.GetOrders)
 	api.Get("/orders/:id", middleware.AuthMiddleware, orderHandler.GetOrderDetail)
 	api.Patch("/orders/:id/status", middleware.AuthMiddleware, orderHandler.UpdateOrderStatus)

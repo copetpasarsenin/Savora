@@ -5,6 +5,8 @@
 
 import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import * as dateValidation from '../src/lib/dateValidation.js';
 import { validateProductDates, isoToDatetimeLocal, datetimeLocalToISO, detectExpiryExtension } from '../src/lib/dateValidation.js';
 import { normalizeProduct, createProduct, updateProduct } from '../src/lib/products.js';
 
@@ -32,20 +34,50 @@ describe('Date Validation Helpers', () => {
       assert.ok(result.errors.some(e => e.includes('setelah waktu produksi')));
     });
 
-    it('should accept valid future expires_at', () => {
+    it('should reject empty production_time', () => {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-      const result = validateProductDates(null, tomorrow);
-      assert.strictEqual(result.valid, true);
-      assert.strictEqual(result.errors.length, 0);
+      for (const empty of [null, '']) {
+        assert.deepStrictEqual(validateProductDates(empty, tomorrow), { valid: false, errors: ['Waktu produksi wajib diisi'] });
+      }
     });
 
-    it('should accept expires_at after production_time', () => {
+    it('should reject production_time in the future', () => {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const dayAfter = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
       
-      const result = validateProductDates(tomorrow, dayAfter);
-      assert.strictEqual(result.valid, true);
-      assert.strictEqual(result.errors.length, 0);
+      assert.deepStrictEqual(validateProductDates(tomorrow, dayAfter), { valid: false, errors: ['Waktu produksi tidak boleh di masa depan'] });
+    });
+
+    it('should accept past or current production_time with future expires_at (toleransi 5 menit, sama dengan server)', () => {
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      for (const minutes of [-60, 0, 4]) {
+        const produced = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+        assert.deepStrictEqual(validateProductDates(produced, tomorrow), { valid: true, errors: [] });
+      }
+      const sixMinutes = new Date(Date.now() + 6 * 60 * 1000).toISOString();
+      assert.strictEqual(validateProductDates(sixMinutes, tomorrow).valid, false);
+    });
+  });
+
+  describe('productionTimeToISO', () => {
+    const now = new Date(2026, 6, 26, 10, 30).getTime();
+    it('memakai hari ini, atau kemarin bila jamnya belum lewat', () => {
+      assert.strictEqual(dateValidation.productionTimeToISO('08:15', now), new Date(2026, 6, 26, 8, 15).toISOString());
+      assert.strictEqual(dateValidation.productionTimeToISO('23:45', now), new Date(2026, 6, 25, 23, 45).toISOString());
+    });
+    it('kosong tetap kosong', () => {
+      assert.strictEqual(dateValidation.productionTimeToISO('', now), null);
+    });
+  });
+
+  // Halaman tidak dirender di sini; alurnya diperiksa di browser.
+  describe('form produk memakai validasi waktu', () => {
+    const page = (path) => readFileSync(new URL(`../src/app/produk/${path}`, import.meta.url), 'utf8');
+    it('form tambah memeriksa waktu sebelum langkah 2 dan saat publish', () => {
+      assert.strictEqual(page('tambah/page.js').match(/validateProductDates\(/g)?.length, 2);
+    });
+    it('form edit membuka waktu produksi untuk produk lama yang belum memilikinya', () => {
+      assert.match(page('page.js'), /setIsProductionTimeEditable\(!p\.production_time\)/);
     });
   });
 

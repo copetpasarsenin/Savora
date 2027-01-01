@@ -207,3 +207,16 @@ test("normalizeOrder: paymentProvider dari payment.provider (dev vs xendit)", ()
   assert.strictEqual(normalizeOrder({ id: 1, payment: { provider: "xendit" } }).paymentProvider, "xendit");
   assert.strictEqual(normalizeOrder({ id: 1 }).paymentProvider, "");
 });
+
+// Temuan F-07: POST /orders hanya untuk Customer; role lain dibalas 403 FORBIDDEN dengan error berbentuk { code, message }.
+test('createOrder: 403 FORBIDDEN menjadi pesan khusus Customer di checkout', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({ success: false, data: null, error: { code: 'FORBIDDEN', message: 'Akses ditolak' } }),
+    { status: 403, headers: { 'content-type': 'application/json' } },
+  );
+  const err = await createOrder({ productId: 1, quantity: 1 }).catch((e) => e);
+  assert.strictEqual(err.code, 'FORBIDDEN');
+  assert.strictEqual(orderErrorMessage(err), 'Pesanan hanya bisa dibuat dengan akun Customer.');
+});

@@ -43,12 +43,34 @@ export function datetimeLocalToISO(datetimeLocal) {
 }
 
 /**
- * Validasi waktu kedaluwarsa produk
+ * Jam produksi "HH:mm" ke ISO string: hari ini, atau kemarin bila jamnya belum lewat.
+ */
+export function productionTimeToISO(time, now = Date.now()) {
+  if (!time) return null;
+  const [hours, minutes] = time.split(":").map(Number);
+  const date = new Date(now);
+  date.setHours(hours, minutes, 0, 0);
+  if (date.getTime() > now) date.setDate(date.getDate() - 1);
+  return date.toISOString();
+}
+
+// Sama dengan maxProductionTimeAhead di backend/handlers/product.go.
+const MAX_PRODUCTION_AHEAD_MS = 5 * 60 * 1000;
+
+/**
+ * Validasi waktu produksi dan kedaluwarsa produk
  * Returns: { valid: boolean, errors: string[] }
  */
 export function validateProductDates(production_time, expires_at) {
   const errors = [];
   const now = Date.now();
+  
+  // production_time wajib ada dan tidak di masa depan
+  if (!production_time) {
+    errors.push("Waktu produksi wajib diisi");
+  } else if (new Date(production_time).getTime() > now + MAX_PRODUCTION_AHEAD_MS) {
+    errors.push("Waktu produksi tidak boleh di masa depan");
+  }
   
   // expires_at wajib ada
   if (!expires_at) {
