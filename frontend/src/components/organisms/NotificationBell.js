@@ -6,7 +6,7 @@ import { useNotifications } from '@/context/NotificationContext';
 import './NotificationBell.css';
 
 export default function NotificationBell() {
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { notifications, unreadCount, error, markAsRead, markAllAsRead } = useNotifications();
   const [isOpen, setIsOpen] = useState(false);
 
   const handleMarkAsRead = (notificationId, e) => {
@@ -131,7 +131,7 @@ export default function NotificationBell() {
                   fontSize: '0.9rem',
                 }}
               >
-                Tidak ada notifikasi
+                {error || 'Tidak ada notifikasi'}
               </div>
             ) : (
               notifications.map((notif) => (
