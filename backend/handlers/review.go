@@ -182,7 +182,7 @@ func (h *ReviewHandler) GetReviewsByProduct(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"product": product,
+		"product": productView{Product: product},
 		"reviews": reviews,
 	})
 }

@@ -228,7 +228,7 @@ func TestACMFRResponseContract(t *testing.T) {
 		"expires_at", "tags", "smart_score", "computed_food_score", "safety_level", "recommendation_reason", "score_breakdown"}
 	acmfrKeys := []string{"s_final", "s_base", "s_rep", "s_urg", "s_prox", "s_pref", "urgency_level", "review_flag",
 		"status_flags", "distance_km", "safety"}
-	pricingKeys := []string{"unit_price", "p_curr_raw", "p_orig", "p_min", "tier", "s_urg", "dynamic_active"}
+	pricingKeys := []string{"unit_price", "p_curr_raw", "p_orig", "tier", "s_urg", "dynamic_active"}
 	for _, it := range items {
 		p := it.(map[string]any)
 		pr, _ := p["pricing"].(map[string]any)
@@ -236,6 +236,11 @@ func TestACMFRResponseContract(t *testing.T) {
 			if _, ok := pr[k]; !ok {
 				t.Errorf("produk %v: pricing.%s hilang: %v", p["id"], k, pr)
 			}
+		}
+		_, pMin := pr["p_min"]
+		_, minPrice := p["min_price"]
+		if pMin || minPrice { // F-04: harga minimum rahasia UMKM
+			t.Errorf("produk %v: harga minimum terkirim: %v", p["id"], p)
 		}
 		for _, k := range legacyKeys {
 			if _, ok := p[k]; !ok {

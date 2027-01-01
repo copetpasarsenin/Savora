@@ -41,6 +41,7 @@ type RecommendationBreakdown struct {
 // RecommendedProduct menyertakan data produk beserta skor ranking ML #2.
 type RecommendedProduct struct {
 	models.Product
+	MinPrice             *float64                `json:"min_price,omitempty"` // selalu nil: menutupi min_price milik Product
 	UmkmName             string                  `json:"umkm_name,omitempty"`
 	SmartScore           float64                 `json:"smart_score"`
 	ComputedFoodScore    int                     `json:"computed_food_score"`

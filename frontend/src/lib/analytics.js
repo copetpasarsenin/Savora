@@ -64,7 +64,9 @@ export function normalizeInsight(raw) {
 }
 
 async function fetchJson(path, timeoutMs = 5000) {
+  const token = getToken();
   const response = await fetch(`${baseUrl()}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     signal: AbortSignal.timeout(timeoutMs),
   });
   const contentType = response.headers.get("content-type") || "";

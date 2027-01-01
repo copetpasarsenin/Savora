@@ -226,14 +226,28 @@ func GetProductsByUMKM(c *fiber.Ctx) error {
 		log.Printf("GetProductsByUMKM safety levels: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Gagal mengambil data produk"})
 	}
-	return c.JSON(withSafetyStatus(products, levels, now))
+	out := withSafetyStatus(products, levels, now)
+	// Endpoint ini publik; min_price hanya untuk pemilik atau Admin (form edit di /produk).
+	if claims, _ := c.Locals("user").(*JWTClaims); canManageProduct(claims, uint(umkmID)) {
+		for i := range out {
+			out[i].MinPrice = &products[i].MinPrice
+		}
+	}
+	return c.JSON(out)
+}
+
+// productView = produk di dalam respons lain. MinPrice menutupi min_price milik Product;
+// nil = key tidak dikirim, pointer ke 0 tetap dikirim sebagai 0.
+type productView struct {
+	models.Product
+	MinPrice *float64 `json:"min_price,omitempty"`
 }
 
 // ProductSafetyStatus = produk + safety_s segar penjualnya (aturan & jendela sama dengan AC-MFR).
 // SafetyBlocked = true: tidak tampil ke pembeli dan tidak bisa dipesan (veto GAWAT, Pers. (1)).
 // DeadlineUnreachable = true: sama, karena sisa waktu ambil < t_buf (veto deadline Pers. (1), t_travel = 0).
 type ProductSafetyStatus struct {
-	models.Product
+	productView
 	SafetyLevel         string `json:"safety_level"`
 	SafetyBlocked       bool   `json:"safety_blocked"`
 	DeadlineUnreachable bool   `json:"deadline_unreachable"`
@@ -251,7 +265,7 @@ func withSafetyStatus(products []models.Product, levels map[uint]string, now tim
 	out := make([]ProductSafetyStatus, 0, len(products))
 	for _, p := range products {
 		lvl, blocked := safetyStatusOf(p.UmkmID, levels)
-		out = append(out, ProductSafetyStatus{Product: p, SafetyLevel: lvl, SafetyBlocked: blocked,
+		out = append(out, ProductSafetyStatus{productView: productView{Product: p}, SafetyLevel: lvl, SafetyBlocked: blocked,
 			DeadlineUnreachable: services.DeadlineUnreachable(p, now)})
 	}
 	return out
@@ -259,7 +273,7 @@ func withSafetyStatus(products []models.Product, levels map[uint]string, now tim
 
 // MarketplaceProductResponse memperkaya produk aktif dengan nama bisnis, status keamanan UMKM, dan harga dinamis F7.
 type MarketplaceProductResponse struct {
-	models.Product
+	productView             // tanpa min_price
 	UmkmName    string      `json:"umkm_name,omitempty"`
 	SafetyLevel string      `json:"safety_level,omitempty"`
 	Pricing     acmfr.Price `json:"pricing"`
@@ -354,7 +368,7 @@ func GetActiveMarketplaceProducts(c *fiber.Ctx) error {
 
 func marketplaceItem(p models.Product, names, safety map[uint]string, priors acmfr.Priors, now time.Time) MarketplaceProductResponse {
 	return MarketplaceProductResponse{
-		Product:       p,
+		productView:   productView{Product: p},
 		UmkmName:      names[p.UmkmID],
 		SafetyLevel:   safety[p.UmkmID],
 		Pricing:       services.PriceProduct(p, priors, now),

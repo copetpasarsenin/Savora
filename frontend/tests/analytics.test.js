@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   fallbackTopProducts,
+  fetchListingMetrics,
+  fetchSalesTrend,
   fetchUmkmInsight,
+  fetchWasteLogs,
   normalizeInsight,
   normalizeProductSales,
 } from "../src/lib/analytics.js";
@@ -109,4 +112,31 @@ test("fetchUmkmInsight returns api source with ai_insight and falls back safely 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+// Temuan F-04: endpoint analitik dan waste log wajib login, jadi token sesi harus ikut terkirim.
+test("analitik dan waste log mengirim Authorization hanya bila token ada", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let token = "token-uji";
+  globalThis.window = {};
+  globalThis.localStorage = { getItem: (key) => (key === "saveplate_token" ? token : null) };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    delete globalThis.window;
+    delete globalThis.localStorage;
+  });
+  let sent;
+  globalThis.fetch = async (url, options) => {
+    sent.push(new Headers(options.headers).get("authorization"));
+    return Response.json([]);
+  };
+  const callAll = async () => {
+    sent = [];
+    for (const call of [fetchUmkmInsight, fetchListingMetrics, fetchSalesTrend, fetchWasteLogs]) await call(3);
+    return sent;
+  };
+
+  assert.deepEqual(await callAll(), Array(4).fill("Bearer token-uji"));
+  token = null;
+  assert.deepEqual(await callAll(), Array(4).fill(null));
 });

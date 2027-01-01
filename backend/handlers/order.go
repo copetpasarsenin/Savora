@@ -56,6 +56,19 @@ func validatePickupEligibility(order models.Order, inputCode string, now time.Ti
 	return nil
 }
 
+// customerOrder = order untuk Customer: field product menutupi milik Order, tanpa min_price.
+type customerOrder struct {
+	models.Order
+	Product productView `json:"product"`
+}
+
+// paymentView = pembayaran di detail order. Payment.Order tidak pernah dimuat tetapi tetap ditulis ke JSON
+// sebagai order kosong, jadi ditutupi supaya key min_price di dalamnya ikut hilang.
+type paymentView struct {
+	*models.Payment
+	Order customerOrder `json:"order"`
+}
+
 type OrderHandler struct {
 	xenditService services.PaymentService
 }
@@ -199,6 +212,13 @@ func (h *OrderHandler) GetOrders(c *fiber.Ctx) error {
 			maskOrderForRole(roleUpper, &orders[i])
 		}
 	}
+	if roleUpper == models.RoleCustomer {
+		views := make([]customerOrder, len(orders))
+		for i, o := range orders {
+			views[i] = customerOrder{Order: o, Product: productView{Product: o.Product}}
+		}
+		return c.JSON(views)
+	}
 
 	return c.JSON(orders)
 }
@@ -265,9 +285,9 @@ func (h *OrderHandler) GetOrderDetail(c *fiber.Ctx) error {
 		CompletedAt              *time.Time `json:"completed_at,omitempty"`
 
 		// Relations (selective fields only)
-		Product      models.Product  `json:"product,omitempty"`
-		CustomerName string          `json:"customer_name"`
-		Payment      *models.Payment `json:"payment,omitempty"`
+		Product      productView  `json:"product"`
+		CustomerName string       `json:"customer_name"`
+		Payment      *paymentView `json:"payment,omitempty"`
 	}
 
 	response := OrderDetailResponse{
@@ -289,9 +309,14 @@ func (h *OrderHandler) GetOrderDetail(c *fiber.Ctx) error {
 		CreatedAt:                order.CreatedAt,
 		PaidAt:                   order.PaidAt,
 		CompletedAt:              order.CompletedAt,
-		Product:                  order.Product,
+		Product:                  productView{Product: order.Product},
 		CustomerName:             order.Customer.Name,
-		Payment:                  order.Payment,
+	}
+	if canManageProduct(claims, order.Product.UmkmID) {
+		response.Product.MinPrice = &order.Product.MinPrice
+	}
+	if order.Payment != nil {
+		response.Payment = &paymentView{Payment: order.Payment}
 	}
 
 	return c.JSON(response)

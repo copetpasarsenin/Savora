@@ -82,7 +82,7 @@ func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 	api := app.Group("/api")
 
 	// Product routes (read publik; mutasi wajib JWT + cek kepemilikan di handler)
-	api.Get("/products/umkm/:umkm_id", handlers.GetProductsByUMKM)
+	api.Get("/products/umkm/:umkm_id", middleware.OptionalAuthMiddleware, handlers.GetProductsByUMKM)
 	api.Get("/products/marketplace", handlers.GetActiveMarketplaceProducts)
 	api.Get("/products/marketplace/:id", handlers.GetMarketplaceProduct)
 	api.Get("/products/recommended", middleware.OptionalAuthMiddleware, handlers.GetRecommendedProducts)
@@ -120,10 +120,10 @@ func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
 	api.Patch("/help-tickets/:id/status", middleware.AuthMiddleware, middleware.RequireRole(models.RoleAdmin), helpHandler.UpdateTicketStatus)
 
 	// Waste Log routes (Tugas 2)
-	api.Get("/waste-logs/umkm/:umkm_id", handlers.GetWasteLogsByUMKM)
+	api.Get("/waste-logs/umkm/:umkm_id", middleware.AuthMiddleware, handlers.RequireUmkmOwner, handlers.GetWasteLogsByUMKM)
 	api.Post("/waste-logs", middleware.AuthMiddleware, middleware.RequireRole(models.RoleUmkm), handlers.CreateWasteLog)
 
 	// Analytics routes (Tugas 4)
-	api.Get("/analytics/insight/:umkm_id", handlers.GetUmkmInsight)
-	api.Get("/analytics/listing-metrics/:umkm_id", handlers.GetListingMetrics)
+	api.Get("/analytics/insight/:umkm_id", middleware.AuthMiddleware, handlers.RequireUmkmOwner, handlers.GetUmkmInsight)
+	api.Get("/analytics/listing-metrics/:umkm_id", middleware.AuthMiddleware, handlers.RequireUmkmOwner, handlers.GetListingMetrics)
 }

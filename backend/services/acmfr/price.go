@@ -11,8 +11,8 @@ type Price struct {
 	UnitPrice     float64 `json:"unit_price"`
 	PCurrRaw      float64 `json:"p_curr_raw"`
 	POrig         float64 `json:"p_orig"`
-	PMin          float64 `json:"p_min"` // efektif: = P_orig bila harga dinamis tidak berlaku
-	Tier          string  `json:"tier"`  // Normal | Moderate | High Urgency
+	PMin          float64 `json:"-"`    // efektif: = P_orig bila harga dinamis tidak berlaku; rahasia UMKM, tidak dikirim ke klien
+	Tier          string  `json:"tier"` // Normal | Moderate | High Urgency
 	SUrg          float64 `json:"s_urg"`
 	DynamicActive bool    `json:"dynamic_active"`
 	Reason        string  `json:"reason,omitempty"` // alasan tidak berlaku; "" = aktif

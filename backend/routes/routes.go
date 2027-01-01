@@ -30,8 +30,8 @@ func SetupRoutes(app *fiber.App) {
 	notifications.Put("/:id/read", handlers.MarkAsRead)
 	notifications.Put("/read-all/:user_id", handlers.MarkAllAsRead)
 
-	// Analytics
-	api.Get("/analytics/trend/:umkm_id", handlers.GetSalesTrend)
+	// Analytics (protected - UMKM pemilik atau Admin)
+	api.Get("/analytics/trend/:umkm_id", middleware.AuthMiddleware, handlers.RequireUmkmOwner, handlers.GetSalesTrend)
 
 	// Dynamic Discount
 	api.Post("/discount/calculate", handlers.CalculateDynamicDiscount)
