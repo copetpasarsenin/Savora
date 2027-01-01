@@ -1,0 +1,94 @@
+# Konfigurasi scripts/secret-scan.sh (F-03): semua aturan bawaan Gitleaks, ditambah empat aturan khusus Savora
+# untuk rahasia yang tidak dikenali aturan bawaan. Setiap bentuknya diuji di scripts/secret-scan-test.sh.
+# Pengecualian hanya per nilai dan per berkas, dengan alasan. Jangan mengecualikan folder atau jenis berkas,
+# dan jangan mengecualikan rahasia sungguhan: cabut dulu di layanan asalnya.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "savora-database-url"
+description = "Password di URL koneksi PostgreSQL"
+regex = '''(?i)\bpostgres(?:ql)?(?:\+\w+)?://[^\s:@/"'`]*:([^\s@"'`]+)@[^\s"'`]+'''
+keywords = ["postgres"]
+  # Hanya lokal bila satu-satunya host lokal: daftar host, ?host=, dan nama seperti 127.0.0.1.nip.io tetap ditandai.
+  [[rules.allowlists]]
+  description = "Database di komputer sendiri"
+  regexTarget = "match"
+  regexes = ['''(?i)@(?:localhost|127\.0\.0\.1|\[::1\])(?::[^/?,@]*)?(?:/[^?@]*)?(?:\?(?:(?:[^h&@]|h[^o&@])[^&@]*&?)*)?$''']
+
+[[rules]]
+id = "savora-database-dsn"
+description = "Password di DSN PostgreSQL berbentuk host=... password=..."
+regex = '''(?i)\b(?:(?:(?:host|hostaddr|port|user|dbname|database|sslmode|sslrootcert|connect_timeout|application_name|options|timezone|search_path|target_session_attrs)=(?:'[^'\n]*'|[^\s'"`]*)[ \t]+)+password=(?:'([^'\n]+)'|([^\s'"`]+))(?:[ \t]+(?:host|hostaddr|port|user|dbname|database|sslmode|sslrootcert|connect_timeout|application_name|options|timezone|search_path|target_session_attrs)=(?:'[^'\n]*'|[^\s'"`]*))*|password=(?:'([^'\n]+)'|([^\s'"`]+))(?:[ \t]+(?:host|hostaddr|port|user|dbname|database|sslmode|sslrootcert|connect_timeout|application_name|options|timezone|search_path|target_session_attrs)=(?:'[^'\n]*'|[^\s'"`]*))+)'''
+keywords = ["password="]
+  [[rules.allowlists]]
+  description = "Database di komputer sendiri"
+  regexTarget = "match"
+  regexes = ['''(?i)\bhost='?(?:localhost|127\.0\.0\.1|::1)'?(?:\s|$)''']
+
+[[rules]]
+id = "savora-env-value"
+description = "Nilai yang diisikan langsung ke variabel rahasia Savora"
+# Urutan pilihan: nilai berkutip, NAMA=nilai, NAMA = nilai, NAMA= nilai, NAMA: nilai (YAML), dan ${NAMA:-nilai}.
+regex = '''(?m)(?:DB_PASSWORD|PGPASSWORD|JWT_SECRET|XENDIT_SECRET_KEY|XENDIT_CALLBACK_TOKEN|SUPABASE_SERVICE_ROLE_KEY|FIGMA_TOKEN)(?:["'*\]`\\]{0,3}[ \t]*(?::=|[:=])[ \t]*(?:\\?"([^"\s\\][^"\n]*)"|'([^'\s][^'\n]*)')|=([^\s"'`#=\\),;][^\s"'`]*)|[ \t]+=[ \t]+([^\s"'`#=\\),;][^\s"'`]*)|=[ \t]+([^\s"'`#=\\),;][^\s"'`]*)[ \t]*\r?$|["'*\]`\\]{0,3}[ \t]*:[ \t]+([^\s"'`#=\\),;?\-][^\s"'`]*)[ \t]*(?:["'`#,}].*)?\r?$|:-([^\s"'`$}][^\s"'`}]*))'''
+keywords = ["db_password", "pgpassword", "jwt_secret", "xendit_secret_key", "xendit_callback_token", "supabase_service_role_key", "figma_token"]
+
+[[rules]]
+id = "savora-xendit-key"
+description = "Kunci API Xendit"
+regex = '''\bxnd_(?:[a-z]+_)*([0-9A-Za-z+/=]{20,})'''
+entropy = 2.5
+keywords = ["xnd_"]
+
+[[allowlists]]
+description = "Rujukan ke variabel atau perintah, bukan nilainya, termasuk yang di-escape: $NAMA, ${NAMA}, ${NAMA:-}, $(perintah), ${{ secrets.NAMA }}, %s, process.env.NAMA"
+targetRules = ["savora-database-url", "savora-database-dsn", "savora-env-value"]
+regexes = [
+  '''^\\*\$[A-Z_][A-Z0-9_]*\\*$''',
+  '''^\\*\$\{[A-Za-z_][\w.()]*(?::?-(?:\$\w+)?)?\}\\*$''',
+  '''^\\*\$\{[A-Za-z_]\w*:?\?''',
+  '''^\\*\$\(''',
+  '''^\\*\$\{\{''',
+  '''^%[sqv]$''',
+  '''^process\.env\.\w+;?$''',
+]
+
+[[allowlists]]
+description = "Placeholder di contoh .env backend; DB_PASSWORD adalah password container lokal dari README"
+condition = "AND"
+targetRules = ["savora-env-value"]
+paths = ['''^backend/\.env\.example$''']
+regexes = ['''^your-secret-key-change-in-production$''', '''^xnd_development_your_secret_key_here$''', '''^your-xendit-callback-token-here$''', '''^savora_lokal$''']
+
+[[allowlists]]
+description = "Nilai contoh x-callback-token di perintah curl untuk pembayaran simulasi lokal"
+condition = "AND"
+paths = ['''^README\.md$''']
+regexes = ['''^your-xendit-callback-token-here$''']
+
+[[allowlists]]
+description = "Contoh token yang hanya berisi header JWT baku lalu titik-titik, tanpa isi dan tanda tangan"
+condition = "AND"
+paths = ['''^docs/admin-endpoints\.md$''', '''^frontend/\.env\.example$''']
+regexes = ['''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.\.\.$''']
+
+# Ditulis dengan 8 huruf awal dan panjangnya, supaya nilainya tidak disalin lagi ke berkas ini.
+[[allowlists]]
+description = "ID berkas Figma dari URL desain, bukan token akses. Token Figma dibaca dari FIGMA_TOKEN"
+condition = "AND"
+paths = ['''^frontend/script/fetch-(ads|categories|shops)\.mjs$''']
+regexes = ['''^5LDAeIHn[0-9A-Za-z]{14}$''']
+
+[[allowlists]]
+description = "Nilai contoh token callback untuk tes Playwright di localhost"
+condition = "AND"
+targetRules = ["savora-env-value"]
+paths = ['''^tests/README-PLAYWRIGHT\.md$''']
+regexes = ['''^your_test_token$''']
+
+[[allowlists]]
+description = "Nilai contoh token callback untuk tes Playwright di localhost"
+condition = "AND"
+targetRules = ["savora-env-value"]
+paths = ['''^tests/TEST-COVERAGE-SUMMARY\.md$''']
+regexes = ['''^test_xendit_callback_token$''']

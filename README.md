@@ -150,6 +150,41 @@ scripts/check.sh
 npx playwright test
 ```
 
+## Pemindai Rahasia
+
+Gitleaks mencari token, kunci API, dan nilai acak yang ikut ter-commit. Aturan tambahan di `.gitleaks.toml` mencari:
+
+- password di URL dan DSN PostgreSQL, kecuali untuk host `localhost`, `127.0.0.1`, dan `::1`
+- nilai yang diisikan langsung ke `DB_PASSWORD`, `PGPASSWORD`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN`, `SUPABASE_SERVICE_ROLE_KEY`, dan `FIGMA_TOKEN`
+- kunci Xendit berawalan `xnd_`
+
+Password yang mudah dibaca di variabel lain dan nilai cadangan di kode, misalnya `process.env.JWT_SECRET || "..."`, bisa tidak terdeteksi, jadi tetap periksa diff sebelum commit. Butuh Docker. Berkas `.env` yang tidak ter-commit tidak dibaca.
+
+Aktifkan hook sekali di setiap komputer, supaya commit yang berisi rahasia langsung ditolak:
+
+```bash
+git config core.hooksPath scripts/hooks
+```
+
+Menjalankan pemindai secara manual:
+
+```bash
+# Berkas di commit terakhir dan semua commit setelah tag v1.0-audit, sama dengan workflow di GitHub
+scripts/secret-scan.sh
+
+# Perubahan yang akan di-commit, sama dengan hook
+scripts/secret-scan.sh --staged
+
+# Tes pemindainya sendiri
+scripts/secret-scan-test.sh
+```
+
+Kalau ada temuan:
+
+1. Cabut atau ganti rahasianya dulu di layanan asalnya. Menghapus barisnya saja tidak cukup, karena nilainya tetap ada di riwayat Git dan mungkin sudah disalin orang.
+2. Pindahkan nilai baru ke `.env`, lalu hapus nilai lama dari kode.
+3. Kalau nilainya palsu, kecualikan nilai dan berkas itu saja di `.gitleaks.toml`, beserta alasannya.
+
 ## Dokumentasi Terkait
 
 - PRD v3.10: `docs/SavePlate_PRD_v3.9.md` dan `frontend/docs/PRD.md`

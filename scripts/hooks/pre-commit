@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Menolak commit yang berisi rahasia (F-03). Aktifkan dengan: git config core.hooksPath scripts/hooks
+exec "$(dirname "$0")/../secret-scan.sh" --staged
