@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -125,8 +126,13 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 
 	response, err := services.CreateOrder(db, customerID, req, h.xenditService)
 	if err != nil {
-		return createOrderError(c, err)
+		replyErr := createOrderError(c, err)
+		if c.Response().StatusCode() >= fiber.StatusInternalServerError {
+			createAuditLog(c, customerID, "CREATE_ORDER", "ORDER", 0, fmt.Sprintf("produk %d, order tidak tersimpan", req.ProductID), services.AuditFailed)
+		}
+		return replyErr
 	}
+	createAuditLog(c, customerID, "CREATE_ORDER", "ORDER", response.OrderID, "status "+response.Status, services.AuditSuccess)
 
 	return c.Status(201).JSON(response)
 }
@@ -371,6 +377,8 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 		})
 	}
 
+	note := order.Status + " -> " + req.Status
+
 	// Validasi transisi khusus: Paid -> Ready for Pickup (REVISI #8)
 	if req.Status == models.OrderReadyForPickup {
 		if order.Status != models.OrderPaid {
@@ -386,6 +394,7 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 			})
 
 		if res.Error != nil {
+			createAuditLog(c, claims.UserID, "UPDATE_ORDER_STATUS", "ORDER", order.ID, note, services.AuditFailed)
 			return c.Status(500).JSON(fiber.Map{
 				"error": res.Error.Error(),
 			})
@@ -396,6 +405,8 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 				"error": "Order sudah diproses atau status berubah",
 			})
 		}
+
+		createAuditLog(c, claims.UserID, "UPDATE_ORDER_STATUS", "ORDER", order.ID, note, services.AuditSuccess)
 
 		// Refresh order untuk response
 		db.Preload("Product").First(&order, id)
@@ -409,10 +420,16 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 
 	// Transisi lain (mis. No Show)
 	if err := services.TransitionOrderStatus(db, order.ID, req.Status); err != nil {
+		// Transisinya sah tetapi gagal = gagal menyimpan, walau endpoint ini membalas 400 untuk keduanya.
+		if services.ValidateOrderTransition(order.Status, req.Status) == nil {
+			createAuditLog(c, claims.UserID, "UPDATE_ORDER_STATUS", "ORDER", order.ID, note, services.AuditFailed)
+		}
 		return c.Status(400).JSON(fiber.Map{
 			"error": err.Error(),
 		})
 	}
+
+	createAuditLog(c, claims.UserID, "UPDATE_ORDER_STATUS", "ORDER", order.ID, note, services.AuditSuccess)
 
 	return c.JSON(fiber.Map{
 		"message": "Status order berhasil diupdate",
@@ -476,7 +493,9 @@ func (h *OrderHandler) ValidatePickupCode(c *fiber.Ctx) error {
 			"completed_at": now,
 		})
 
+	const note = models.OrderReadyForPickup + " -> " + models.OrderCompleted
 	if res.Error != nil {
+		createAuditLog(c, claims.UserID, "VALIDATE_PICKUP", "ORDER", order.ID, note, services.AuditFailed)
 		return c.Status(500).JSON(fiber.Map{
 			"error": res.Error.Error(),
 		})
@@ -487,6 +506,8 @@ func (h *OrderHandler) ValidatePickupCode(c *fiber.Ctx) error {
 			"error": "Order sudah diproses atau status berubah",
 		})
 	}
+
+	createAuditLog(c, claims.UserID, "VALIDATE_PICKUP", "ORDER", order.ID, note, services.AuditSuccess)
 
 	// Refresh order untuk response
 	db.Preload("Product").First(&order, id)

@@ -78,6 +78,9 @@ func main() {
 }
 
 func setupRoutes(app *fiber.App, paymentService services.PaymentService) {
+	// Paling awal, supaya berlaku untuk semua route di sini dan di routes/routes.go
+	app.Use(middleware.AuditDenied)
+
 	// Grup /api untuk semua route backend (konvensi final tim)
 	api := app.Group("/api")
 

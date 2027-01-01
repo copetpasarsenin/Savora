@@ -169,7 +169,10 @@ CREATE TABLE public.audit_logs (
     target_type character varying(50) NOT NULL,
     target_id bigint,
     note text,
-    created_at timestamp with time zone
+    created_at timestamp with time zone,
+    result character varying(20),
+    ip character varying(45),
+    CONSTRAINT audit_logs_result_check CHECK (((result)::text = ANY ((ARRAY['SUCCESS'::character varying, 'FAILED'::character varying, 'DENIED'::character varying])::text[])))
 );
 
 

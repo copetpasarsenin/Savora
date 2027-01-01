@@ -88,16 +88,19 @@ func CreateTicketHandler(c *fiber.Ctx) error {
 		Status:      models.TicketStatusOpen,
 	}
 
+	var oldStatus string // status order sebelum tiket dibuat; kosong bila tanpa order atau ordernya ditolak
+
 	// Tiket dan status order (PRD Section 14.7) tersimpan bersama atau tidak sama sekali.
 	err := database.DB.Transaction(func(tx *gorm.DB) error {
 		if req.OrderID != nil {
 			var order models.Order
-			if err := tx.Select("customer_id").First(&order, *req.OrderID).Error; err != nil {
+			if err := tx.Select("customer_id", "status").First(&order, *req.OrderID).Error; err != nil {
 				return err
 			}
 			if order.CustomerID != claims.UserID {
 				return errTicketOrderForbidden
 			}
+			oldStatus = order.Status
 			res := tx.Model(&models.Order{}).
 				Where("id = ? AND customer_id = ?", *req.OrderID, claims.UserID).
 				Update("status", models.OrderHelpRequested)
@@ -123,6 +126,14 @@ func CreateTicketHandler(c *fiber.Ctx) error {
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "FORBIDDEN", Message: "Anda tidak memiliki akses ke order ini"},
 		})
+	}
+	// Order yang sudah HELP_REQUESTED tidak berubah status, jadi tidak dicatat.
+	if oldStatus != "" && oldStatus != models.OrderHelpRequested {
+		result := services.AuditSuccess
+		if err != nil {
+			result = services.AuditFailed
+		}
+		createAuditLog(c, claims.UserID, "ORDER_HELP_REQUESTED", "ORDER", *req.OrderID, oldStatus+" -> "+models.OrderHelpRequested, result)
 	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
@@ -231,6 +242,10 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	// Audit log tiket ditulis setelah tiket disimpan. CANCEL_ORDER mencatat order-nya sendiri.
+	action, targetType, targetID := "UPDATE_HELP_TICKET_STATUS", "HELP_TICKET", uint(ticketID)
+	orderLogged := false
+
 	// Handle aksi penanganan sesuai PRD Section 14.8
 	switch req.Action {
 	case "WARN_UMKM":
@@ -245,8 +260,7 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 		if ticket.OrderID != nil {
 			var order models.Order
 			if err := database.DB.Preload("Product").First(&order, *ticket.OrderID).Error; err == nil {
-				// Catat ke audit_logs dengan target UMKM
-				createAuditLog(claims.UserID, "WARN_UMKM", "UMKM", order.Product.UmkmID, req.AdminNote)
+				action, targetType, targetID = "WARN_UMKM", "UMKM", order.Product.UmkmID
 			}
 		}
 		// Update ticket status ke RESOLVED
@@ -266,10 +280,14 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 			var order models.Order
 			if err := database.DB.First(&order, *ticket.OrderID).Error; err == nil {
 				// Update order status ke CANCELLED
-				order.Status = "CANCELLED"
-				database.DB.Save(&order)
-				// Catat ke audit_logs
-				createAuditLog(claims.UserID, "CANCEL_ORDER", "ORDER", order.ID, req.AdminNote)
+				note := order.Status + " -> " + models.OrderCancelled + ". " + req.AdminNote
+				result := services.AuditSuccess
+				order.Status = models.OrderCancelled
+				if err := database.DB.Save(&order).Error; err != nil {
+					result = services.AuditFailed
+				}
+				createAuditLog(c, claims.UserID, "CANCEL_ORDER", "ORDER", order.ID, note, result)
+				orderLogged = true
 			}
 		}
 		// Update ticket status ke RESOLVED
@@ -288,8 +306,7 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 		// Update ticket status ke CLOSED
 		ticket.Status = models.TicketStatusClosed
 		ticket.AdminNote = req.AdminNote
-		// Catat ke audit_logs
-		createAuditLog(claims.UserID, "CLOSE_INVALID_TICKET", "HELP_TICKET", uint(ticketID), req.AdminNote)
+		action = "CLOSE_INVALID_TICKET"
 
 	default:
 		// Default: update status biasa (behaviour existing untuk backward compatibility)
@@ -311,17 +328,19 @@ func UpdateTicketStatusHandler(c *fiber.Ctx) error {
 		if req.AdminNote != "" {
 			ticket.AdminNote = req.AdminNote
 		}
-		// Catat ke audit_logs
-		createAuditLog(claims.UserID, "UPDATE_HELP_TICKET_STATUS", "HELP_TICKET", uint(ticketID), req.AdminNote)
 	}
 
 	// Save ticket
 	if err := database.DB.Save(&ticket).Error; err != nil {
+		createAuditLog(c, claims.UserID, action, targetType, targetID, req.AdminNote, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal memperbarui ticket"},
 		})
+	}
+	if !orderLogged {
+		createAuditLog(c, claims.UserID, action, targetType, targetID, req.AdminNote, services.AuditSuccess)
 	}
 
 	return c.JSON(APIResponse{

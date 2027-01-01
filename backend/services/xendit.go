@@ -210,12 +210,18 @@ func (x *XenditService) HandleWebhook(db *gorm.DB, payload map[string]interface{
 		return nil
 	}
 
-	return processPaymentStatus(db, payment, status)
+	return processPaymentStatus(db, payment, status, "webhook")
 }
 
-// processPaymentStatus mengupdate order berdasarkan payment status
-func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) error {
-	return db.Transaction(func(tx *gorm.DB) error {
+// orderStatusForInvoice: status invoice Xendit -> status order. Status lain diabaikan.
+var orderStatusForInvoice = map[string]string{
+	"PAID": models.OrderPaid, "SETTLED": models.OrderPaid, "EXPIRED": models.OrderExpired, "FAILED": models.OrderPaymentFailed,
+}
+
+// processPaymentStatus mengupdate order berdasarkan payment status. source dicatat di audit log.
+func processPaymentStatus(db *gorm.DB, payment models.Payment, status, source string) error {
+	changed := false // status order benar-benar berubah di transaksi ini
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var order models.Order
 		if err := tx.First(&order, payment.OrderID).Error; err != nil {
 			return err
@@ -267,6 +273,7 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 				// Order sudah berubah status dari jalur lain — skip revenue insert
 				return nil
 			}
+			changed = true
 
 			// Insert platform_revenue (hanya jika order update berhasil)
 			revenue := models.PlatformRevenue{
@@ -303,6 +310,7 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 				// Sudah di-expire dari jalur lain (scheduler) — JANGAN release stok lagi
 				return nil
 			}
+			changed = true
 
 			// Release stok hanya jika order update berhasil (tepat satu kali)
 			return ReleaseReservedStock(tx, order.ID)
@@ -331,12 +339,17 @@ func processPaymentStatus(db *gorm.DB, payment models.Payment, status string) er
 			if res.RowsAffected == 0 {
 				return nil
 			}
+			changed = true
 
 			return ReleaseReservedStock(tx, order.ID)
 		}
 
 		return nil
 	})
+	if to := orderStatusForInvoice[status]; to != "" && (changed || err != nil) {
+		auditOrderStatus(db, payment.OrderID, models.OrderPaymentPending, to, source, err)
+	}
+	return err
 }
 
 // generatePickupCode membuat pickup code random unique (8 karakter alfanumerik uppercase)
@@ -425,7 +438,7 @@ func (x *XenditService) CheckPaymentStatus(db *gorm.DB, paymentID uint) error {
 			RawPayload: string(rawBody),
 			TokenValid: true,
 		})
-		return processPaymentStatus(db, payment, status)
+		return processPaymentStatus(db, payment, status, "sinkronisasi Xendit")
 	default:
 		return nil
 	}

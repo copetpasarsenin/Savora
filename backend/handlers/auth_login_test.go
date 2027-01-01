@@ -245,6 +245,7 @@ func TestRegisterPasswordLengthDB(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			email := uniqueEmail("f06_daftar")
 			cleanupSQL(t, "DELETE FROM users WHERE email = ?", email)
+			cleanupSQL(t, "DELETE FROM audit_logs WHERE actor_id IN (SELECT id FROM users WHERE email = ?)", email)
 			cleanupSQL(t, "DELETE FROM customer_profiles WHERE user_id IN (SELECT id FROM users WHERE email = ?)", email)
 			code, accounts := "", int64(1)
 			if c.status == 400 {

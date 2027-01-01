@@ -38,6 +38,7 @@ func (s *SchedulerService) ExpireStalePayments() {
 	log.Printf("⏰ Scheduler: found %d expired payments, processing...", len(payments))
 
 	for _, payment := range payments {
+		changed := false // status order benar-benar berubah di transaksi ini
 		err := s.db.Transaction(func(tx *gorm.DB) error {
 			// Update payment dengan Updates untuk hindari menulis semua field
 			res := tx.Model(&models.Payment{}).
@@ -67,11 +68,15 @@ func (s *SchedulerService) ExpireStalePayments() {
 				// Order sudah expired dari webhook — JANGAN release stok lagi
 				return nil
 			}
+			changed = true
 
 			// Release stok hanya jika order update berhasil (tepat satu kali)
 			return ReleaseReservedStock(tx, payment.OrderID)
 		})
 
+		if changed || err != nil {
+			auditOrderStatus(s.db, payment.OrderID, models.OrderPaymentPending, models.OrderExpired, "scheduler", err)
+		}
 		if err != nil {
 			log.Printf("❌ Scheduler: failed to expire payment %d: %v", payment.ID, err)
 		} else {
@@ -106,6 +111,9 @@ func (s *SchedulerService) ProcessNoShowAt(now time.Time) {
 		res := s.db.Model(&models.Order{}).
 			Where("id = ? AND status IN (?, ?)", order.ID, models.OrderPaid, models.OrderReadyForPickup).
 			Update("status", models.OrderNoShow)
+		if res.Error != nil || res.RowsAffected > 0 {
+			auditOrderStatus(s.db, order.ID, order.Status, models.OrderNoShow, "scheduler", res.Error)
+		}
 		if res.Error != nil {
 			log.Printf("❌ Scheduler: failed to mark no-show order %d: %v", order.ID, res.Error)
 		} else if res.RowsAffected > 0 {

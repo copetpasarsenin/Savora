@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 // ApplyMitraPengolahRequest body
@@ -328,6 +329,11 @@ func VerifyMitraPengolahHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	action := "VERIFY_MITRA_PENGOLAH_APPROVED"
+	if req.Status == models.VerificationRejected {
+		action = "VERIFY_MITRA_PENGOLAH_REJECTED"
+	}
+
 	// Update verification status
 	now := time.Now()
 	application.VerificationStatus = req.Status
@@ -337,6 +343,7 @@ func VerifyMitraPengolahHandler(c *fiber.Ctx) error {
 	}
 
 	if err := database.DB.Save(&application).Error; err != nil {
+		createAuditLog(c, claims.UserID, action, "MITRA_PENGOLAH", uint(mitraID), req.Note, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -349,18 +356,18 @@ func VerifyMitraPengolahHandler(c *fiber.Ctx) error {
 	// Tapi kita ikuti pola yang sama dengan mitra donasi untuk konsistensi
 	if req.Status == models.VerificationApproved {
 		var user models.User
-		if err := database.DB.First(&user, application.UserID).Error; err == nil {
+		err := database.DB.First(&user, application.UserID).Error
+		if err == nil {
 			user.Status = models.StatusActive
-			database.DB.Save(&user)
+			err = database.DB.Save(&user).Error
+		}
+		if err != nil {
+			createAuditLog(c, claims.UserID, action, "USER", application.UserID, "akun gagal diaktifkan", services.AuditFailed)
 		}
 	}
 
 	// Create audit log (CLAUDE.md, bagian Backend: semua aksi admin wajib ke audit_logs)
-	action := "VERIFY_MITRA_PENGOLAH_APPROVED"
-	if req.Status == models.VerificationRejected {
-		action = "VERIFY_MITRA_PENGOLAH_REJECTED"
-	}
-	createAuditLog(claims.UserID, action, "MITRA_PENGOLAH", uint(mitraID), req.Note)
+	createAuditLog(c, claims.UserID, action, "MITRA_PENGOLAH", uint(mitraID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,

@@ -1,88 +1,63 @@
 package middleware
 
 import (
-	"time"
+	"encoding/json"
+	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/handlers"
+	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
-// AuditLog model (minimal untuk Task 1, lengkap di Task 2)
-type AuditLog struct {
-	ID         uint      `gorm:"primaryKey" json:"id"`
-	ActorID    uint      `json:"actor_id"`    // User yang melakukan action
-	Action     string    `json:"action"`      // Nama action (e.g., "VERIFY_UMKM", "SUSPEND_USER")
-	TargetType string    `json:"target_type"` // Tipe entity yang dimodifikasi (e.g., "USER", "PRODUCT")
-	TargetID   uint      `json:"target_id"`   // ID entity yang dimodifikasi
-	Note       string    `json:"note"`        // Catatan tambahan
-	CreatedAt  time.Time `json:"created_at"`
-}
+// deniedUserID: kunci c.Locals untuk pemilik token sah yang ditolak AuthMiddleware.
+const deniedUserID = "denied_user_id"
 
-// TableName for AuditLog
-func (AuditLog) TableName() string {
-	return "audit_logs"
-}
+const maxAuditPath = 200 // byte
 
-// AuditMiddleware logs admin actions to audit_logs table
-// Call this AFTER the handler succeeds using c.Locals() to pass audit data
-func AuditMiddleware(action string) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		// Execute the handler first
-		err := c.Next()
-		if err != nil {
-			return err // Don't log if handler failed
-		}
-
-		// Get user from context
-		userLocal := c.Locals("user")
-		if userLocal == nil {
-			return nil // Skip audit if no user (shouldn't happen for protected routes)
-		}
-
-		claims := userLocal.(*handlers.JWTClaims)
-
-		// Get audit data from context (set by handler)
-		targetType, _ := c.Locals("audit_target_type").(string)
-		targetID, _ := c.Locals("audit_target_id").(uint)
-		note, _ := c.Locals("audit_note").(string)
-
-		// Create audit log entry
-		auditLog := AuditLog{
-			ActorID:    claims.UserID,
-			Action:     action,
-			TargetType: targetType,
-			TargetID:   targetID,
-			Note:       note,
-			CreatedAt:  time.Now(),
-		}
-
-		// Save to database (async, don't block response)
-		go func() {
-			database.DB.Create(&auditLog)
-		}()
-
-		return nil
+// AuditDenied mencatat setiap respons 401 dan 403 sebagai ACCESS_DENIED. Dipasang sebelum semua route.
+func AuditDenied(c *fiber.Ctx) error {
+	err := c.Next()
+	status := c.Response().StatusCode()
+	var fe *fiber.Error
+	if errors.As(err, &fe) {
+		status = fe.Code // respons baru ditulis ErrorHandler setelah middleware ini selesai
 	}
-}
-
-// LogAudit is a helper to manually log an audit entry (for use in handlers)
-func LogAudit(actorID uint, action, targetType string, targetID uint, note string) {
-	auditLog := AuditLog{
-		ActorID:    actorID,
-		Action:     action,
-		TargetType: targetType,
-		TargetID:   targetID,
-		Note:       note,
-		CreatedAt:  time.Now(),
+	if status != fiber.StatusUnauthorized && status != fiber.StatusForbidden {
+		return err
+	}
+	// LoginHandler mencatat sendiri penolakannya. Path route dipakai karena URL bisa ditulis dengan huruf lain.
+	if c.Route().Path == "/api/auth/login" || !services.AllowDeniedAudit(database.DB, c.IP()) {
+		return err
 	}
 
-	go func() {
-		database.DB.Create(&auditLog)
-	}()
+	entry := models.AuditLog{Action: "ACCESS_DENIED", TargetType: "ROUTE", Result: services.AuditDenied, IP: c.IP()}
+	if claims, ok := c.Locals("user").(*handlers.JWTClaims); ok {
+		entry.ActorID = claims.UserID
+	} else if id, ok := c.Locals(deniedUserID).(uint); ok {
+		entry.ActorID = id
+	}
+	entry.Note = fmt.Sprintf("status %d", status)
+	if code := errorCode(c.Response().Body()); code != "" {
+		entry.Note += ", kode " + code
+	}
+	path := c.Path() // tanpa query string
+	entry.Note += fmt.Sprintf(", %s %s", c.Method(), path[:min(len(path), maxAuditPath)])
+	services.WriteAuditLog(database.DB, entry)
+	return err
 }
 
-// Helper to auto-migrate audit_logs table
-func InitAuditLog() {
-	database.DB.AutoMigrate(&AuditLog{})
+// errorCode membaca kode dari kedua bentuk respons error: {"error":{"code":...}} dan {"error":"...","code":...}.
+func errorCode(body []byte) string {
+	var flat struct {
+		Code  string          `json:"code"`
+		Error json.RawMessage `json:"error"`
+	}
+	_ = json.Unmarshal(body, &flat)
+	if flat.Code == "" {
+		_ = json.Unmarshal(flat.Error, &flat)
+	}
+	return flat.Code
 }

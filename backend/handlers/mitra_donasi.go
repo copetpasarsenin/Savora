@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 // RegisterMitraDonasiRequest body
@@ -357,6 +358,11 @@ func VerifyMitraDonasiHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	action := "VERIFY_MITRA_DONASI_APPROVED"
+	if req.Status == models.VerificationRejected {
+		action = "VERIFY_MITRA_DONASI_REJECTED"
+	}
+
 	// Update verification status
 	now := time.Now()
 	mitraProfile.VerificationStatus = req.Status
@@ -364,6 +370,7 @@ func VerifyMitraDonasiHandler(c *fiber.Ctx) error {
 	mitraProfile.VerifiedAt = &now
 
 	if err := database.DB.Save(&mitraProfile).Error; err != nil {
+		createAuditLog(c, claims.UserID, action, "MITRA_DONASI", uint(mitraID), req.Note, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -375,18 +382,18 @@ func VerifyMitraDonasiHandler(c *fiber.Ctx) error {
 	// Jika REJECTED, biarkan status user PENDING (tidak bisa login)
 	if req.Status == models.VerificationApproved {
 		var user models.User
-		if err := database.DB.First(&user, mitraProfile.UserID).Error; err == nil {
+		err := database.DB.First(&user, mitraProfile.UserID).Error
+		if err == nil {
 			user.Status = models.StatusActive
-			database.DB.Save(&user)
+			err = database.DB.Save(&user).Error
+		}
+		if err != nil {
+			createAuditLog(c, claims.UserID, action, "USER", mitraProfile.UserID, "akun gagal diaktifkan", services.AuditFailed)
 		}
 	}
 
 	// Create audit log (CLAUDE.md, bagian Backend: semua aksi admin wajib ke audit_logs)
-	action := "VERIFY_MITRA_DONASI_APPROVED"
-	if req.Status == models.VerificationRejected {
-		action = "VERIFY_MITRA_DONASI_REJECTED"
-	}
-	createAuditLog(claims.UserID, action, "MITRA_DONASI", uint(mitraID), req.Note)
+	createAuditLog(c, claims.UserID, action, "MITRA_DONASI", uint(mitraID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,

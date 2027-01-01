@@ -12,6 +12,7 @@ DELETE FROM review_keywords WHERE id BETWEEN 900001 AND 900003;
 DELETE FROM reviews WHERE id = 900001;
 DELETE FROM products WHERE id BETWEEN 900001 AND 900010;
 DELETE FROM umkm_profiles WHERE id = 900001 AND user_id = 900001;
+DELETE FROM audit_logs WHERE actor_id = 900001; -- percobaan login ke akun demo ikut tercatat
 DELETE FROM users WHERE id = 900001 AND email = 'umkm-baru@demo.savora.local';
 
 -- Hanya mengosongkan pin yang persis ditulis seed.

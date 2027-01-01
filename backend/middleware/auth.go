@@ -17,10 +17,11 @@ import (
 type authFailure struct {
 	status        int
 	code, message string
+	userID        uint // pemilik token yang sah tetapi ditolak, untuk audit log; 0 bila tidak diketahui
 }
 
 func unauthorized(message string) *authFailure {
-	return &authFailure{fiber.StatusUnauthorized, "UNAUTHORIZED", message}
+	return &authFailure{status: fiber.StatusUnauthorized, code: "UNAUTHORIZED", message: message}
 }
 
 // authenticate memeriksa token, lalu akun pemiliknya di database. Dipakai kedua middleware di bawah.
@@ -68,11 +69,11 @@ func authenticate(c *fiber.Ctx) (*handlers.JWTClaims, *authFailure) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, unauthorized(sessionEnded)
 	case err != nil:
-		return nil, &authFailure{fiber.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memeriksa sesi. Coba lagi nanti"}
+		return nil, &authFailure{status: fiber.StatusInternalServerError, code: "INTERNAL_ERROR", message: "Gagal memeriksa sesi. Coba lagi nanti"}
 	case user.Status == models.StatusSuspended:
-		return nil, &authFailure{fiber.StatusUnauthorized, "ACCOUNT_SUSPENDED", handlers.AccountSuspendedMessage}
+		return nil, &authFailure{fiber.StatusUnauthorized, "ACCOUNT_SUSPENDED", handlers.AccountSuspendedMessage, user.ID}
 	case user.TokenVersion != claims.TokenVersion:
-		return nil, unauthorized(sessionEnded)
+		return nil, &authFailure{fiber.StatusUnauthorized, "UNAUTHORIZED", sessionEnded, user.ID}
 	}
 
 	// Nilai dari database, supaya perubahan role langsung berlaku.
@@ -84,6 +85,9 @@ func authenticate(c *fiber.Ctx) (*handlers.JWTClaims, *authFailure) {
 func AuthMiddleware(c *fiber.Ctx) error {
 	claims, failure := authenticate(c)
 	if failure != nil {
+		if failure.userID != 0 {
+			c.Locals(deniedUserID, failure.userID)
+		}
 		return c.Status(failure.status).JSON(handlers.APIResponse{
 			Error: &handlers.ErrorInfo{Code: failure.code, Message: failure.message},
 		})

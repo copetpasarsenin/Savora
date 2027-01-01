@@ -7,6 +7,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 )
 
 // updateAdStatuses checks and updates advertisement statuses based on time
@@ -249,6 +250,10 @@ func ApproveRejectAdHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	action := "APPROVE_ADVERTISEMENT"
+	if req.Status == models.AdStatusRejected {
+		action = "REJECT_ADVERTISEMENT"
+	}
 	now := time.Now()
 	adminID := claims.UserID
 
@@ -272,10 +277,13 @@ func ApproveRejectAdHandler(c *fiber.Ctx) error {
 			ServiceFeeAmount: ad.ServiceFee,
 			Description:      "Service fee iklan: " + ad.Title,
 		}
-		database.DB.Create(&revenue)
+		if err := database.DB.Create(&revenue).Error; err != nil {
+			createAuditLog(c, claims.UserID, action, "ADVERTISEMENT", uint(adID), "pendapatan iklan gagal dicatat", services.AuditFailed)
+		}
 	}
 
 	if err := database.DB.Save(&ad).Error; err != nil {
+		createAuditLog(c, claims.UserID, action, "ADVERTISEMENT", uint(adID), req.Note, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -283,12 +291,7 @@ func ApproveRejectAdHandler(c *fiber.Ctx) error {
 		})
 	}
 
-	// Create audit log
-	action := "APPROVE_ADVERTISEMENT"
-	if req.Status == models.AdStatusRejected {
-		action = "REJECT_ADVERTISEMENT"
-	}
-	createAuditLog(claims.UserID, action, "ADVERTISEMENT", uint(adID), req.Note)
+	createAuditLog(c, claims.UserID, action, "ADVERTISEMENT", uint(adID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,

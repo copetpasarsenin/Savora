@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
 	"gorm.io/gorm"
 )
 
@@ -75,6 +79,29 @@ type UpdateProfileRequest struct {
 	Longitude *float64 `json:"longitude,omitempty"`
 }
 
+var emailShape = regexp.MustCompile(`^[^@\s]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$`)
+
+// maskEmail menyamarkan email untuk audit log: r***@domain.com. Isian yang bukan email tidak ditampilkan sama
+// sekali, karena orang kadang mengetik password di kolom email.
+func maskEmail(email string) string {
+	email = strings.TrimSpace(email)
+	first, size := utf8.DecodeRuneInString(email)
+	if (first == utf8.RuneError && size <= 1) || len(email) > 254 || !emailShape.MatchString(email) {
+		return "format email tidak valid"
+	}
+	return fmt.Sprintf("email %c***%s", first, email[strings.Index(email, "@"):])
+}
+
+// auditDeniedLogin mencatat login gagal (FAILED) atau ditolak (DENIED). Actor dan target diisi bila emailnya terdaftar.
+func auditDeniedLogin(c *fiber.Ctx, email, reason, result string) {
+	if !services.AllowDeniedAudit(database.DB, c.IP()) {
+		return
+	}
+	var user models.User
+	database.DB.Select("id").Where("email = ?", email).Limit(1).Find(&user)
+	createAuditLog(c, user.ID, "LOGIN", "USER", user.ID, reason+", "+maskEmail(email), result)
+}
+
 // RegisterHandler - POST /api/auth/register
 func RegisterHandler(c *fiber.Ctx) error {
 	req := new(RegisterRequest)
@@ -133,6 +160,7 @@ func RegisterHandler(c *fiber.Ctx) error {
 	}
 
 	if err := user.SetPassword(req.Password); err != nil {
+		createAuditLog(c, 0, "REGISTER", "USER", 0, "password gagal dienkripsi, "+maskEmail(req.Email), services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -145,6 +173,7 @@ func RegisterHandler(c *fiber.Ctx) error {
 
 	// Simpan user
 	if err := database.DB.Create(&user).Error; err != nil {
+		createAuditLog(c, 0, "REGISTER", "USER", 0, "akun gagal disimpan, "+maskEmail(req.Email), services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -166,12 +195,14 @@ func RegisterHandler(c *fiber.Ctx) error {
 	// Generate JWT token
 	token, err := generateJWT(user)
 	if err != nil {
+		createAuditLog(c, user.ID, "REGISTER", "USER", user.ID, "akun tersimpan, token gagal dibuat", services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal membuat token"},
 		})
 	}
+	createAuditLog(c, user.ID, "REGISTER", "USER", user.ID, "", services.AuditSuccess)
 
 	return c.Status(fiber.StatusCreated).JSON(APIResponse{
 		Success: true,
@@ -204,6 +235,7 @@ func LoginHandler(c *fiber.Ctx) error {
 
 	attempt, wait := loginLimit.begin(req.Email, c.IP())
 	if wait > 0 {
+		auditDeniedLogin(c, req.Email, "batas percobaan tercapai", services.AuditDenied)
 		seconds := int((wait + time.Second - 1) / time.Second) // dibulatkan ke atas
 		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(seconds))
 		return apiError(c, fiber.StatusTooManyRequests, "TOO_MANY_ATTEMPTS",
@@ -213,6 +245,11 @@ func LoginHandler(c *fiber.Ctx) error {
 	// Cari user berdasarkan email
 	var user models.User
 	if err := database.DB.Where("email = ?", req.Email).First(&user).Error; err != nil {
+		reason := "email tidak terdaftar"
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			reason = "akun gagal diperiksa"
+		}
+		auditDeniedLogin(c, req.Email, reason, services.AuditFailed)
 		return c.Status(fiber.StatusUnauthorized).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -222,6 +259,7 @@ func LoginHandler(c *fiber.Ctx) error {
 
 	// Cek password
 	if !user.CheckPassword(req.Password) {
+		auditDeniedLogin(c, req.Email, "password salah", services.AuditFailed)
 		return c.Status(fiber.StatusUnauthorized).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -232,6 +270,7 @@ func LoginHandler(c *fiber.Ctx) error {
 	// Cek status user
 	if user.Status == models.StatusSuspended {
 		attempt.cancel()
+		auditDeniedLogin(c, req.Email, "akun disuspend", services.AuditDenied)
 		return c.Status(fiber.StatusForbidden).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -244,12 +283,15 @@ func LoginHandler(c *fiber.Ctx) error {
 	// Generate JWT token
 	token, err := generateJWT(user)
 	if err != nil {
+		createAuditLog(c, user.ID, "LOGIN", "USER", user.ID, "token gagal dibuat", services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "INTERNAL_ERROR", Message: "Gagal membuat token"},
 		})
 	}
+
+	createAuditLog(c, user.ID, "LOGIN", "USER", user.ID, "", services.AuditSuccess)
 
 	// Tambahkan verification_status untuk UMKM (K4: solusi ADITIF untuk redirect logic)
 	responseData := fiber.Map{
@@ -291,8 +333,10 @@ func LogoutHandler(c *fiber.Ctx) error {
 	if err := database.DB.Model(&models.User{}).
 		Where("id = ? AND token_version = ?", claims.UserID, claims.TokenVersion).
 		Update("token_version", gorm.Expr("token_version + 1")).Error; err != nil {
+		createAuditLog(c, claims.UserID, "LOGOUT", "USER", claims.UserID, "", services.AuditFailed)
 		return apiError(c, fiber.StatusInternalServerError, "INTERNAL_ERROR", "Gagal logout")
 	}
+	createAuditLog(c, claims.UserID, "LOGOUT", "USER", claims.UserID, "", services.AuditSuccess)
 	return c.JSON(APIResponse{Success: true, Data: fiber.Map{"message": "Logout berhasil"}})
 }
 
@@ -339,13 +383,15 @@ func GetProfileHandler(c *fiber.Ctx) error {
 	case models.RoleMitraDonasi:
 		var mp models.MitraDonasiProfile
 		if err := database.DB.Where("user_id = ?", user.ID).First(&mp).Error; err == nil {
-			// Query audit_logs untuk mendapatkan catatan admin terbaru (dari audit_logs, bukan kolom tabel)
+			// Query audit_logs untuk mendapatkan catatan admin terbaru (dari audit_logs, bukan kolom tabel).
+			// Hanya verifikasi yang tersimpan; baris lama belum punya hasil.
 			var auditLog struct {
 				Note string
 			}
 			database.DB.Table("audit_logs").
 				Select("note").
 				Where("target_type = ? AND target_id = ?", "MITRA_DONASI", mp.ID).
+				Where("result IS NULL OR result = ?", services.AuditSuccess).
 				Order("created_at DESC").
 				Limit(1).
 				Scan(&auditLog)

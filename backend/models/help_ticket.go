@@ -41,15 +41,17 @@ type HelpTicket struct {
 	Order    *Order `gorm:"foreignKey:OrderID" json:"order,omitempty"`
 }
 
-// AuditLog represents system audit trail for admin actions (PRD Section 18)
-// Tracks all critical admin operations for compliance and accountability
+// AuditLog: jejak login, akses ditolak, perubahan data penting, dan aksi admin (PRD Section 18).
+// Ditulis hanya lewat services.WriteAuditLog. default:null = nilai kosong (0 atau "") disimpan sebagai NULL.
 type AuditLog struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`
-	ActorID    uint      `gorm:"not null;index" json:"actor_id"`      // FK ke users (admin yang melakukan aksi)
-	Action     string    `gorm:"size:100;not null" json:"action"`     // approve_umkm, suspend_listing, anulir_keyword, etc
-	TargetType string    `gorm:"size:50;not null" json:"target_type"` // order, review, product, user, etc
-	TargetID   uint      `gorm:"not null;index" json:"target_id"`     // ID dari target yang diakses
+	ActorID    uint      `gorm:"default:null;index" json:"actor_id"`  // FK ke users; kosong bila pelakunya tidak diketahui
+	Action     string    `gorm:"size:100;not null" json:"action"`     // LOGIN, ACCESS_DENIED, SUSPEND_USER, dll
+	TargetType string    `gorm:"size:50;not null" json:"target_type"` // USER, ORDER, PRODUCT, ROUTE, dll
+	TargetID   uint      `gorm:"default:null;index" json:"target_id"` // kosong bila targetnya bukan baris data
 	Note       string    `gorm:"type:text" json:"note"`               // Catatan tambahan/alasan
+	Result     string    `gorm:"size:20;default:null" json:"result"`  // SUCCESS, FAILED, DENIED; kosong untuk baris lama
+	IP         string    `gorm:"size:45;default:null" json:"ip"`      // kosong untuk webhook dan scheduler
 	CreatedAt  time.Time `gorm:"index" json:"created_at"`
 
 	// Relations

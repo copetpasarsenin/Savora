@@ -23,32 +23,11 @@ type ModerateUserRequest struct {
 	Note   string `json:"note"`   // Catatan dari admin
 }
 
-// Helper: Create audit log entry (inline to avoid import cycle with middleware)
-func createAuditLog(actorID uint, action, targetType string, targetID uint, note string) {
-	// Define AuditLog locally to avoid importing middleware (which imports handlers -> cycle)
-	type AuditLog struct {
-		ID         uint      `gorm:"primaryKey" json:"id"`
-		ActorID    uint      `json:"actor_id"`
-		Action     string    `json:"action"`
-		TargetType string    `json:"target_type"`
-		TargetID   uint      `json:"target_id"`
-		Note       string    `json:"note"`
-		CreatedAt  time.Time `json:"created_at"`
-	}
-
-	auditLog := AuditLog{
-		ActorID:    actorID,
-		Action:     action,
-		TargetType: targetType,
-		TargetID:   targetID,
-		Note:       note,
-		CreatedAt:  time.Now(),
-	}
-
-	// Async insert to avoid blocking response
-	go func() {
-		database.DB.Table("audit_logs").Create(&auditLog)
-	}()
+// createAuditLog mencatat kejadian dari request ini beserta hasilnya (services.AuditSuccess atau AuditFailed).
+// Panggil setelah data disimpan. actorID dan targetID 0 disimpan sebagai NULL.
+func createAuditLog(c *fiber.Ctx, actorID uint, action, targetType string, targetID uint, note, result string) {
+	services.WriteAuditLog(database.DB, models.AuditLog{ActorID: actorID, Action: action, TargetType: targetType,
+		TargetID: targetID, Note: note, Result: result, IP: c.IP()})
 }
 
 // VerifyUMKMHandler - PATCH /api/admin/umkm/{id}/verification
@@ -112,9 +91,15 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	action := "VERIFY_UMKM_APPROVED"
+	if req.Status == "REJECTED" {
+		action = "VERIFY_UMKM_REJECTED"
+	}
+
 	// Update verification status
 	umkmProfile.VerificationStatus = req.Status
 	if err := database.DB.Save(&umkmProfile).Error; err != nil {
+		createAuditLog(c, claims.UserID, action, "UMKM", uint(umkmID), req.Note, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
@@ -124,15 +109,12 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 
 	// Jika APPROVED, update user status menjadi ACTIVE
 	if req.Status == "APPROVED" {
-		database.DB.Model(&models.User{}).Where("id = ?", umkmProfile.UserID).Update("status", models.StatusActive)
+		if err := database.DB.Model(&models.User{}).Where("id = ?", umkmProfile.UserID).Update("status", models.StatusActive).Error; err != nil {
+			createAuditLog(c, claims.UserID, action, "USER", umkmProfile.UserID, "akun gagal diaktifkan", services.AuditFailed)
+		}
 	}
 
-	// Create audit log
-	action := "VERIFY_UMKM_APPROVED"
-	if req.Status == "REJECTED" {
-		action = "VERIFY_UMKM_REJECTED"
-	}
-	createAuditLog(claims.UserID, action, "UMKM", uint(umkmID), req.Note)
+	createAuditLog(c, claims.UserID, action, "UMKM", uint(umkmID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,
@@ -298,6 +280,7 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 			changes["token_version"] = gorm.Expr("token_version + 1") // token lama tetap ditolak setelah akun diaktifkan lagi
 		}
 		if err := database.DB.Model(&models.User{}).Where("id = ?", user.ID).Updates(changes).Error; err != nil {
+			createAuditLog(c, claims.UserID, auditAction, "USER", uint(userID), req.Note, services.AuditFailed)
 			return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 				Success: false,
 				Data:    nil,
@@ -307,7 +290,7 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 	}
 
 	// Create audit log
-	createAuditLog(claims.UserID, auditAction, "USER", uint(userID), req.Note)
+	createAuditLog(c, claims.UserID, auditAction, "USER", uint(userID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,
@@ -861,6 +844,7 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 	if normalizedStatus != "Warning" {
 		product.Status = normalizedStatus
 		if err := database.DB.Save(&product).Error; err != nil {
+			createAuditLog(c, claims.UserID, action, "PRODUCT", uint(productID), req.Note, services.AuditFailed)
 			return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 				Success: false,
 				Data:    nil,
@@ -870,7 +854,7 @@ func ModerateProductHandler(c *fiber.Ctx) error {
 	}
 
 	// Create audit log
-	createAuditLog(claims.UserID, action, "PRODUCT", uint(productID), req.Note)
+	createAuditLog(c, claims.UserID, action, "PRODUCT", uint(productID), req.Note, services.AuditSuccess)
 
 	return c.JSON(APIResponse{
 		Success: true,

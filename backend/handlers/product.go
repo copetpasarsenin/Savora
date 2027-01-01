@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,6 +101,22 @@ func (in productInput) model() models.Product {
 		PickupDeadline: in.PickupDeadline, PackagingCondition: in.PackagingCondition, StorageMethod: in.StorageMethod,
 		Tags: in.Tags, Allergens: in.Allergens,
 	}
+}
+
+// sentProductColumns: nama kolom produk di body, urut abjad. Key lain dibuang supaya isinya tidak masuk audit log.
+// Huruf besar disamakan karena encoding/json juga tidak membedakannya.
+func sentProductColumns(body map[string]json.RawMessage) []string {
+	var known map[string]json.RawMessage
+	raw, _ := json.Marshal(productInput{})
+	_ = json.Unmarshal(raw, &known)
+	columns := []string{}
+	for key := range body {
+		if key = strings.ToLower(key); known[key] != nil {
+			columns = append(columns, key)
+		}
+	}
+	slices.Sort(columns)
+	return slices.Compact(columns)
 }
 
 func productErrorBody(err error) fiber.Map {
@@ -604,8 +621,10 @@ func CreateProduct(c *fiber.Ctx) error {
 	}
 
 	if err := services.GetDB().Create(&product).Error; err != nil {
+		createAuditLog(c, claims.UserID, "CREATE_PRODUCT", "PRODUCT", 0, "", services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+	createAuditLog(c, claims.UserID, "CREATE_PRODUCT", "PRODUCT", product.ID, "", services.AuditSuccess)
 
 	if product.Status == models.ProductStatusLimbah {
 		estimatedWeight := float64(product.Stock) * product.WeightPerPortion / 1000.0
@@ -769,9 +788,13 @@ func UpdateProduct(c *fiber.Ctx) error {
 	if err == nil {
 		err = tx.Commit().Error
 	}
+	auditNote := "kolom: " + strings.Join(sentProductColumns(rawBody), ", ")
 	if err != nil {
+		tx.Rollback() // audit log ditulis di luar transaksi
+		createAuditLog(c, claims.UserID, "UPDATE_PRODUCT", "PRODUCT", product.ID, auditNote, services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+	createAuditLog(c, claims.UserID, "UPDATE_PRODUCT", "PRODUCT", product.ID, auditNote, services.AuditSuccess)
 	if updateData.DynamicPricingEnabled != nil {
 		product.DynamicPricingEnabled = updateData.DynamicPricingEnabled
 	}
@@ -840,8 +863,11 @@ func DeleteProduct(c *fiber.Ctx) error {
 				"error": "Produk tidak dapat dihapus karena sudah memiliki order. Silakan ubah status menjadi 'Habis' atau 'Draft' sebagai gantinya.",
 			})
 		}
+		tx.Rollback() // audit log ditulis di luar transaksi
+		createAuditLog(c, claims.UserID, "DELETE_PRODUCT", "PRODUCT", product.ID, "", services.AuditFailed)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+	createAuditLog(c, claims.UserID, "DELETE_PRODUCT", "PRODUCT", product.ID, "", services.AuditSuccess)
 
 	return c.JSON(fiber.Map{"message": "Product successfully deleted"})
 }

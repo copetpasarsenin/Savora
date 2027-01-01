@@ -171,8 +171,14 @@ docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f 
 docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/token_version_up.sql
 ```
 
-`token_version_up.sql` tidak dijalankan otomatis oleh `run-local.sh`. Jalankan sekali juga di DB lokal yang sudah
-ada, sebelum menyalakan backend baru. Tanpa kolom `users.token_version`, registrasi dan semua request berlogin gagal.
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/audit_log_result_up.sql
+```
+
+`token_version_up.sql` dan `audit_log_result_up.sql` tidak dijalankan otomatis oleh `run-local.sh`. Jalankan sekali juga
+di DB lokal yang sudah ada, sebelum menyalakan backend baru. Tanpa kolom `users.token_version`, registrasi dan semua
+request berlogin gagal. Tanpa kolom `audit_logs.result` dan `audit_logs.ip`, aplikasi tetap jalan tetapi semua audit log
+gagal ditulis dan log server memuat `AUDIT_LOG_GAGAL`.
 
 Cek hasilnya (harus mencetak `initial_stock`):
 
