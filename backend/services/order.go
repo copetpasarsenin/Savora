@@ -48,7 +48,10 @@ func ValidateOrderTransition(from, to string) error {
 	return fmt.Errorf("invalid transition from %s to %s", from, to)
 }
 
-// TransitionOrderStatus mengubah status order dengan validasi
+// ErrOrderStatusChanged: status order sudah diubah proses lain sejak dibaca.
+var ErrOrderStatusChanged = errors.New("Order sudah diproses atau status berubah")
+
+// TransitionOrderStatus mengubah status order dengan validasi, hanya bila status yang dibaca masih berlaku.
 func TransitionOrderStatus(db *gorm.DB, orderID uint, newStatus string) error {
 	var order models.Order
 	if err := db.First(&order, orderID).Error; err != nil {
@@ -59,7 +62,11 @@ func TransitionOrderStatus(db *gorm.DB, orderID uint, newStatus string) error {
 		return err
 	}
 
-	return db.Model(&order).Update("status", newStatus).Error
+	res := db.Model(&order).Where("status = ?", order.Status).Update("status", newStatus)
+	if res.Error == nil && res.RowsAffected == 0 {
+		return ErrOrderStatusChanged
+	}
+	return res.Error
 }
 
 // CreateOrderRequest adalah payload request checkout

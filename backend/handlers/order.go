@@ -377,6 +377,14 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 		})
 	}
 
+	// F-19: status lain hanya berubah lewat pembayaran, scheduler, tiket bantuan, atau verifikasi pickup.
+	if req.Status != models.OrderReadyForPickup && req.Status != models.OrderNoShow {
+		return c.Status(400).JSON(fiber.Map{
+			"error": "Status ini tidak bisa diubah manual",
+			"code":  "ORDER_STATUS_NOT_ALLOWED",
+		})
+	}
+
 	note := order.Status + " -> " + req.Status
 
 	// Validasi transisi khusus: Paid -> Ready for Pickup (REVISI #8)
@@ -418,10 +426,11 @@ func (h *OrderHandler) UpdateOrderStatus(c *fiber.Ctx) error {
 		})
 	}
 
-	// Transisi lain (mis. No Show)
+	// No Show
 	if err := services.TransitionOrderStatus(db, order.ID, req.Status); err != nil {
 		// Transisinya sah tetapi gagal = gagal menyimpan, walau endpoint ini membalas 400 untuk keduanya.
-		if services.ValidateOrderTransition(order.Status, req.Status) == nil {
+		// Kalah cepat dari perubahan lain bukan gagal menyimpan.
+		if !errors.Is(err, services.ErrOrderStatusChanged) && services.ValidateOrderTransition(order.Status, req.Status) == nil {
 			createAuditLog(c, claims.UserID, "UPDATE_ORDER_STATUS", "ORDER", order.ID, note, services.AuditFailed)
 		}
 		return c.Status(400).JSON(fiber.Map{

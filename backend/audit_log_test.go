@@ -268,7 +268,7 @@ func TestAuditOrderDB(t *testing.T) {
 		wantAudit(t, "no show gagal", row("UPDATE_ORDER_STATUS", id, 1, "FAILED", "PAID -> NO_SHOW"))
 		undo()
 		wantReply(t, app, "transisi tidak sah", "PATCH", path(id, "status"), owner, `{"status":"COMPLETED"}`, 400, "")
-		wantReply(t, app, "transisi tidak sah", "PATCH", path(id, "status"), owner, `{"status":"EXPIRED"}`, 400, "")
+		wantReply(t, app, "transisi tidak sah", "PATCH", path(id, "status"), owner, `{"status":"EXPIRED"}`, 400, "ORDER_STATUS_NOT_ALLOWED")
 		wantReply(t, app, "order tidak ada", "PATCH", path(999999999, "status"), owner, `{"status":"NO_SHOW"}`, 404, "")
 		wantAudit(t, "penolakan validasi")
 		wantReply(t, app, "siap diambil", "PATCH", path(id, "status"), owner, `{"status":"READY_FOR_PICKUP"}`, 200, "")
