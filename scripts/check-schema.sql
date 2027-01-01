@@ -935,7 +935,8 @@ CREATE TABLE public.users (
     status character varying(50) DEFAULT 'ACTIVE'::character varying,
     created_at timestamp with time zone,
     updated_at timestamp with time zone,
-    password character varying(255) NOT NULL
+    password character varying(255) NOT NULL,
+    token_version integer DEFAULT 1 NOT NULL
 );
 
 

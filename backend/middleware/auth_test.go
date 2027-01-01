@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -8,8 +9,57 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/handlers"
+	"github.com/saveplate/backend/models"
+	"github.com/saveplate/backend/services"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+// accountDB memasang tabel users kosong di schema sendiri, karena tes antar-package berjalan bersamaan
+// di database yang sama, lalu mengisinya dengan akun yang diberikan.
+func accountDB(t *testing.T, users ...models.User) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if err := services.CheckLocalDSN(dsn); err != nil {
+		t.Skipf("tes DB dilewati: TEST_DATABASE_URL: %v", err)
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetMaxOpenConns(1) // search_path berlaku per koneksi
+
+	exec := func(sql string) {
+		t.Helper()
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	schema := fmt.Sprintf("middleware_test_%d", time.Now().UnixNano())
+	exec("CREATE SCHEMA " + schema)
+	t.Cleanup(func() {
+		if err := db.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
+			t.Errorf("hapus schema tes: %v", err)
+		}
+	})
+	exec(fmt.Sprintf("CREATE TABLE %s.users (LIKE public.users INCLUDING ALL)", schema))
+	exec("SET search_path TO " + schema)
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	old := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = old })
+}
 
 // Helper: Generate valid JWT token for testing
 func generateTestToken(userID uint, email, role string) (string, error) {
@@ -19,9 +69,10 @@ func generateTestToken(userID uint, email, role string) (string, error) {
 	}
 
 	claims := handlers.JWTClaims{
-		UserID: userID,
-		Email:  email,
-		Role:   role,
+		UserID:       userID,
+		Email:        email,
+		Role:         role,
+		TokenVersion: 1,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -143,6 +194,7 @@ func TestAuthMiddleware_ExpiredToken(t *testing.T) {
 
 // Test: AuthMiddleware - Valid token (200)
 func TestAuthMiddleware_ValidToken(t *testing.T) {
+	accountDB(t, models.User{ID: 123, Email: "test@example.com", Role: "CUSTOMER"})
 	app := fiber.New()
 
 	var capturedUserID uint
@@ -213,6 +265,7 @@ func TestOptionalAuthMiddleware_NoToken(t *testing.T) {
 
 // Test: OptionalAuthMiddleware - Valid token (sets user)
 func TestOptionalAuthMiddleware_ValidToken(t *testing.T) {
+	accountDB(t, models.User{ID: 123, Email: "test@example.com", Role: "CUSTOMER"})
 	app := fiber.New()
 
 	var hasUser bool

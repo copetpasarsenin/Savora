@@ -167,6 +167,13 @@ docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f 
 docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/allergens_up.sql
 ```
 
+```bash
+docker exec -i savora-local-db psql -U postgres -d savora -v ON_ERROR_STOP=1 -f - < backend/migrations/token_version_up.sql
+```
+
+`token_version_up.sql` tidak dijalankan otomatis oleh `run-local.sh`. Jalankan sekali juga di DB lokal yang sudah
+ada, sebelum menyalakan backend baru. Tanpa kolom `users.token_version`, registrasi dan semua request berlogin gagal.
+
 Cek hasilnya (harus mencetak `initial_stock`):
 
 ```bash

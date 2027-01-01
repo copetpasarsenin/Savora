@@ -24,6 +24,9 @@ type User struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
+	// TokenVersion naik saat logout dan suspend; token dengan versi lain ditolak AuthMiddleware.
+	TokenVersion int `gorm:"type:integer;not null;default:1" json:"-"`
+
 	// Profile relations (dari main - existing code anggota lain)
 	CustomerProfile    *CustomerProfile    `json:"customer_profile,omitempty" gorm:"foreignKey:UserID"`
 	UMKMProfile        *UMKMProfile        `json:"umkm_profile,omitempty" gorm:"foreignKey:UserID"`

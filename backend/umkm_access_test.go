@@ -42,16 +42,41 @@ func routeApp(t *testing.T) *fiber.App {
 	return app
 }
 
+// bearer memastikan akun userID ada di database tes dengan role itu, lalu membuat token yang sah untuknya.
 func bearer(t *testing.T, userID uint, role string) string {
 	t.Helper()
-	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, handlers.JWTClaims{
-		UserID: userID, Role: role,
-		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
-	}).SignedString([]byte("test-secret"))
+	var version int
+	if err := services.DB.Raw(`INSERT INTO users (id, name, email, password, role, status) VALUES (?, 'Akun tes', ?, '!', ?, 'ACTIVE')
+		ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role RETURNING token_version`,
+		userID, fmt.Sprintf("akun%d@test.com", userID), role).Scan(&version).Error; err != nil {
+		t.Fatal(err)
+	}
+	return signToken(t, jwt.MapClaims{"user_id": userID, "role": role, "token_version": version, "exp": time.Now().Add(time.Hour).Unix()})
+}
+
+func signToken(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("test-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return "Bearer " + s
+}
+
+func setRole(t *testing.T, userID uint, role string) {
+	t.Helper()
+	if err := services.DB.Exec("UPDATE users SET role = ? WHERE id = ?", role, userID).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownerRole: role akun testOwnerID untuk satu kasus. Role dibaca dari database, jadi kasus Customer
+// (ID sama dengan umkm_id, tetapi bukan UMKM) mengubahnya dulu.
+func ownerRole(caseName string) string {
+	if caseName == "Customer" {
+		return models.RoleCustomer
+	}
+	return models.RoleUmkm
 }
 
 // request mengirim body JSON bila diisi.
@@ -191,6 +216,11 @@ func TestUmkmDataAccessDB(t *testing.T) {
 	for _, e := range endpoints {
 		for _, c := range rejected {
 			t.Run(e.path+" "+c.name, func(t *testing.T) {
+				setRole(t, testOwnerID, ownerRole(c.name))
+				accountChecks := 1 // query akun di AuthMiddleware, hanya untuk token yang sah
+				if c.status == 401 {
+					accountChecks = 0
+				}
 				queries.n, llmCalls = 0, 0
 				status, body := request(t, app, "GET", e.path+c.id, c.auth)
 				var got handlers.APIResponse
@@ -203,7 +233,7 @@ func TestUmkmDataAccessDB(t *testing.T) {
 				if got.Data != nil || strings.Contains(body, secretName) {
 					t.Errorf("respons ditolak memuat data: %s", body)
 				}
-				if queries.n != 0 || llmCalls != 0 {
+				if queries.n != accountChecks || llmCalls != 0 {
 					t.Errorf("ditolak setelah %d query dan %d panggilan LLM", queries.n, llmCalls)
 				}
 			})
@@ -216,7 +246,7 @@ func TestUmkmDataAccessDB(t *testing.T) {
 					t.Errorf("status=%d body=%s, want 200 berisi %s", status, body, e.want)
 				}
 				// Penghitung di atas hanya berarti kalau memang bergerak saat permintaan diterima.
-				if insight := strings.Contains(e.path, "insight"); insight && (queries.n == 0 || llmCalls != 1) {
+				if insight := strings.Contains(e.path, "insight"); insight && (queries.n <= 1 || llmCalls != 1) {
 					t.Errorf("insight: %d query, %d panggilan LLM", queries.n, llmCalls)
 				}
 			})
@@ -241,6 +271,7 @@ func TestUmkmProductsMinPriceDB(t *testing.T) {
 		{"Customer", bearer(t, testOwnerID, models.RoleCustomer), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			setRole(t, testOwnerID, ownerRole(c.name))
 			status, body := request(t, app, "GET", fmt.Sprintf("/api/products/umkm/%d", testOwnerID), c.auth)
 			var products []map[string]any
 			if err := json.Unmarshal([]byte(body), &products); err != nil || status != 200 || len(products) != 2 {

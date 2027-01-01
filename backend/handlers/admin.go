@@ -8,6 +8,7 @@ import (
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
 	"github.com/saveplate/backend/services"
+	"gorm.io/gorm"
 )
 
 // VerifyUMKMRequest body
@@ -123,11 +124,7 @@ func VerifyUMKMHandler(c *fiber.Ctx) error {
 
 	// Jika APPROVED, update user status menjadi ACTIVE
 	if req.Status == "APPROVED" {
-		var user models.User
-		if err := database.DB.First(&user, umkmProfile.UserID).Error; err == nil {
-			user.Status = models.StatusActive
-			database.DB.Save(&user)
-		}
+		database.DB.Model(&models.User{}).Where("id = ?", umkmProfile.UserID).Update("status", models.StatusActive)
 	}
 
 	// Create audit log
@@ -296,7 +293,11 @@ func ModerateUserHandler(c *fiber.Ctx) error {
 
 	// Save user jika status berubah
 	if req.Action != "warning" {
-		if err := database.DB.Save(&user).Error; err != nil {
+		changes := map[string]interface{}{"status": user.Status}
+		if req.Action == "suspend" {
+			changes["token_version"] = gorm.Expr("token_version + 1") // token lama tetap ditolak setelah akun diaktifkan lagi
+		}
+		if err := database.DB.Model(&models.User{}).Where("id = ?", user.ID).Updates(changes).Error; err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(APIResponse{
 				Success: false,
 				Data:    nil,

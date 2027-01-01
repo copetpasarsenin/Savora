@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { apiPost } from '@/lib/api';
-import { setToken, setUser, getRedirectAfterLogin, isAuthenticated, getUser } from '@/lib/auth';
+import { setToken, setUser, getRedirectAfterLogin, isAuthenticated, getUser, validateNewPassword, PASSWORD_MIN_LENGTH } from '@/lib/auth';
 import Button from '@/components/atoms/Button';
 import Input from '@/components/atoms/Input';
 import { SUPPORTED_CITIES } from '@/lib/constants';
@@ -52,8 +52,9 @@ export default function RegisterPage() {
       return;
     }
 
-    if (formData.password.length < 6) {
-      setError('Password minimal 6 karakter');
+    const passwordError = validateNewPassword(formData.password);
+    if (passwordError) {
+      setError(passwordError);
       setLoading(false);
       return;
     }
@@ -161,7 +162,7 @@ export default function RegisterPage() {
                   name="password"
                   value={formData.password}
                   onChange={handleChange}
-                  placeholder="Min. 6 karakter"
+                  placeholder={`Min. ${PASSWORD_MIN_LENGTH} karakter`}
                   disabled={loading}
                   required
                   style={{ height: '42px', borderRadius: '10px', border: '1px solid #E5E7EB', paddingRight: '40px' }}

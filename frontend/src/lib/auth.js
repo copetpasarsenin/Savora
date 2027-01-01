@@ -1,6 +1,20 @@
 // frontend/src/lib/auth.js
 // Auth helper functions untuk manage JWT token dan user session
 
+import { baseUrl } from './apiBase.js';
+
+// Sama dengan minPasswordChars di backend/handlers/auth.go.
+export const PASSWORD_MIN_LENGTH = 8;
+
+/**
+ * Cek password baru di form registrasi, dihitung per karakter seperti di backend.
+ * @param {string} password
+ * @returns {string|null} Pesan error, atau null bila sah
+ */
+export function validateNewPassword(password) {
+  return [...password].length < PASSWORD_MIN_LENGTH ? `Password minimal ${PASSWORD_MIN_LENGTH} karakter` : null;
+}
+
 // Dipicu sinkron di tab ini setiap saveplate_user berubah (login/logout/401); tab lain lewat event "storage".
 export const USER_CHANGED_EVENT = 'saveplate:user-changed';
 const notifyUserChanged = () => window.dispatchEvent(new Event(USER_CHANGED_EVENT));
@@ -68,12 +82,26 @@ export function isAuthenticated() {
 }
 
 /**
- * Logout user (clear token and user data)
+ * Logout user: cabut token di server, lalu hapus token dan data user di browser.
+ * fetch langsung, bukan apiFetch: api.js mengimpor file ini.
+ * @param {string} [redirectTo] - Halaman tujuan, default home (F3a: bukan /login)
  */
-export function logout() {
+export async function logout(redirectTo = '/') {
+  const token = getToken();
+  if (token) {
+    try {
+      await fetch(`${baseUrl()}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch {
+      // Server mati atau lambat: logout di browser tetap jalan.
+    }
+  }
   removeToken();
   if (typeof window !== 'undefined') {
-    window.location.href = '/'; // F3a: redirect home (bukan /login)
+    window.location.href = redirectTo;
   }
 }
 

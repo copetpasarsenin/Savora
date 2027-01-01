@@ -1,13 +1,27 @@
 package handlers
 
 import (
+	"fmt"
 	"os"
+	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/saveplate/backend/database"
 	"github.com/saveplate/backend/models"
+	"gorm.io/gorm"
+)
+
+const (
+	minPasswordChars = 8
+	maxPasswordBytes = 72 // batas bcrypt
+
+	tokenLifetime = 8 * time.Hour
+
+	// AccountSuspendedMessage dipakai login dan AuthMiddleware.
+	AccountSuspendedMessage = "Akun Anda telah disuspend. Hubungi admin untuk informasi lebih lanjut"
 )
 
 // Response format seragam (CLAUDE.md, bagian Backend)
@@ -27,6 +41,8 @@ type JWTClaims struct {
 	UserID uint   `json:"user_id"`
 	Email  string `json:"email"`
 	Role   string `json:"role"`
+	// TokenVersion harus sama dengan users.token_version. Token lama tanpa versi terbaca 0, jadi ditolak.
+	TokenVersion int `json:"token_version"`
 	jwt.RegisteredClaims
 }
 
@@ -77,6 +93,13 @@ func RegisterHandler(c *fiber.Ctx) error {
 			Data:    nil,
 			Error:   &ErrorInfo{Code: "VALIDATION_ERROR", Message: "Nama, email, dan password wajib diisi"},
 		})
+	}
+
+	if utf8.RuneCountInString(req.Password) < minPasswordChars {
+		return apiError(c, fiber.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Password minimal %d karakter", minPasswordChars))
+	}
+	if len(req.Password) > maxPasswordBytes {
+		return apiError(c, fiber.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Password terlalu panjang, maksimal %d byte", maxPasswordBytes))
 	}
 
 	city, err := normalizeOptionalCity(req.City)
@@ -179,6 +202,14 @@ func LoginHandler(c *fiber.Ctx) error {
 		})
 	}
 
+	attempt, wait := loginLimit.begin(req.Email, c.IP())
+	if wait > 0 {
+		seconds := int((wait + time.Second - 1) / time.Second) // dibulatkan ke atas
+		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(seconds))
+		return apiError(c, fiber.StatusTooManyRequests, "TOO_MANY_ATTEMPTS",
+			fmt.Sprintf("Terlalu banyak percobaan login. Coba lagi dalam %d menit", (seconds+59)/60))
+	}
+
 	// Cari user berdasarkan email
 	var user models.User
 	if err := database.DB.Where("email = ?", req.Email).First(&user).Error; err != nil {
@@ -200,12 +231,15 @@ func LoginHandler(c *fiber.Ctx) error {
 
 	// Cek status user
 	if user.Status == models.StatusSuspended {
+		attempt.cancel()
 		return c.Status(fiber.StatusForbidden).JSON(APIResponse{
 			Success: false,
 			Data:    nil,
-			Error:   &ErrorInfo{Code: "ACCOUNT_SUSPENDED", Message: "Akun Anda telah disuspend. Hubungi admin untuk informasi lebih lanjut"},
+			Error:   &ErrorInfo{Code: "ACCOUNT_SUSPENDED", Message: AccountSuspendedMessage},
 		})
 	}
+
+	attempt.succeed()
 
 	// Generate JWT token
 	token, err := generateJWT(user)
@@ -244,6 +278,22 @@ func LoginHandler(c *fiber.Ctx) error {
 		Data:    responseData,
 		Error:   nil,
 	})
+}
+
+// LogoutHandler - POST /api/auth/logout (protected)
+// Menaikkan token_version, sehingga semua token lama akun ini ditolak AuthMiddleware.
+func LogoutHandler(c *fiber.Ctx) error {
+	claims, ok := c.Locals("user").(*JWTClaims)
+	if !ok {
+		return apiError(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Token tidak valid")
+	}
+	// Syarat versi: dua logout bersamaan tidak ikut mencabut token dari login baru di antaranya.
+	if err := database.DB.Model(&models.User{}).
+		Where("id = ? AND token_version = ?", claims.UserID, claims.TokenVersion).
+		Update("token_version", gorm.Expr("token_version + 1")).Error; err != nil {
+		return apiError(c, fiber.StatusInternalServerError, "INTERNAL_ERROR", "Gagal logout")
+	}
+	return c.JSON(APIResponse{Success: true, Data: fiber.Map{"message": "Logout berhasil"}})
 }
 
 // GetProfileHandler - GET /api/me (protected)
@@ -392,8 +442,7 @@ func UpdateProfileHandler(c *fiber.Ctx) error {
 	}
 
 	if req.Name != "" {
-		user.Name = req.Name
-		database.DB.Save(&user)
+		database.DB.Model(&user).Update("name", req.Name)
 	}
 
 	if umkmLocationSent {
@@ -451,13 +500,15 @@ func generateJWT(user models.User) (string, error) {
 		secret = "saveplate-secret-key-change-in-production" // Default untuk development
 	}
 
+	now := time.Now()
 	claims := JWTClaims{
-		UserID: user.ID,
-		Email:  user.Email,
-		Role:   user.Role,
+		UserID:       user.ID,
+		Email:        user.Email,
+		Role:         user.Role,
+		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour * 7)), // 7 hari
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(now.Add(tokenLifetime)),
+			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	}
 

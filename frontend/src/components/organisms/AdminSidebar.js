@@ -116,13 +116,7 @@ export default function AdminSidebar({ onClose }) {
     }
   ];
 
-  const handleLogout = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('saveplate_token');
-      localStorage.removeItem('saveplate_user');
-      window.location.href = '/login';
-    }
-  };
+  const handleLogout = () => logout('/login');
 
   return (
     <>

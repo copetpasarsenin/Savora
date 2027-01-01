@@ -13,6 +13,7 @@ func SetupRoutes(app *fiber.App) {
 	// Auth Routes (public) - Added by Alia (auth module)
 	api.Post("/auth/register", handlers.RegisterHandler)
 	api.Post("/auth/login", handlers.LoginHandler)
+	api.Post("/auth/logout", middleware.AuthMiddleware, handlers.LogoutHandler)
 
 	// Profile Routes (protected) - Added by Alia (admin module, BUG 2 fix)
 	api.Get("/me", middleware.AuthMiddleware, handlers.GetProfileHandler)

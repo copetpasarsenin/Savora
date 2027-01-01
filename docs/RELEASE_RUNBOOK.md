@@ -1,6 +1,6 @@
-# Runbook Rilis: F3a + F7 + donation_columns + allergens + price_check + customer_onboarding
+# Runbook Rilis: F3a + F7 + donation_columns + allergens + price_check + customer_onboarding + token_version
 
-Urutan: backup Supabase → F3a → F3a move → F7 → donation_columns → allergens → price_check → customer_onboarding → deploy backend + frontend → `RANKER=shadow`.
+Urutan: backup Supabase → F3a → F3a move → F7 → donation_columns → allergens → price_check → customer_onboarding → token_version → deploy backend + frontend → `RANKER=shadow`.
 
 Dry-run penuh di salinan produksi (dump 2026-12-13) sudah lulus: semua migrasi sukses, idempoten, punya file down, dan rollback mengembalikan skema persis ke kondisi awal. Ringkasannya ada di [Hasil dry-run](#hasil-dry-run-2026-12-13).
 
@@ -90,6 +90,7 @@ Durasi tiap langkah di dry-run 70–115 ms (lokal). Lock `ACCESS EXCLUSIVE` hany
 | 3.5 | `pgmig allergens_up.sql` | tanpa UPDATE | `pgro "select count(*) from products where allergens <> '[]'::jsonb"` → 0 |
 | 3.6 | `pgmig price_check_up.sql` | tanpa UPDATE | `pgro "select convalidated from pg_constraint where conname='products_min_price_check'"` → `t` |
 | 3.7 | `pgmig customer_onboarding_up.sql` | tanpa UPDATE | `pgro "select count(*) from customer_profiles where food_interests is not null"` → 0 |
+| 3.8 | `pgmig token_version_up.sql` | tanpa UPDATE | `pgro "select count(*) from users where token_version <> 1"` → 0 |
 
 NOTICE `... does not exist, skipping` (DROP CONSTRAINT IF EXISTS) dan `already exists, skipping` (kalau dijalankan ulang) itu normal.
 
@@ -112,7 +113,11 @@ Sesudah opsi dipilih, jalankan ulang `pgmig price_check_up.sql` (idempoten).
 
 Menambah `customer_profiles.food_interests jsonb NULL` (onboarding minat pembeli = `p_u^init` AC-MFR, Pers. 11) dan CHECK `customer_profiles_food_interests_check`. DDL saja: semua baris lama tetap NULL (= belum menjawab), sehingga ranker untuk pembeli lama tidak berubah sampai pembeli mengisi minatnya. Wajib **sebelum** deploy backend, karena backend baru membaca kolom ini di setiap rekomendasi AC-MFR dan di `/api/me/preferences`. Tidak bergantung pada hasil 3.6: kalau 3.6 ditunda (opsi D), 3.7 tetap boleh dijalankan.
 
-**Titik cek 3** (sesudah 3.7):
+### 3.8 token_version
+
+Menambah `users.token_version integer NOT NULL DEFAULT 1` (temuan audit F-08). Logout dan suspend menaikkan nilainya, sehingga token lama akun itu ditolak. Wajib **sebelum** deploy backend, karena backend baru membaca kolom ini di setiap request yang memakai token. Token yang terbit dari backend lama tidak punya versi, jadi semua pengguna login ulang sekali. Migrasi ini dibuat sesudah dry-run 2026-12-13 dan belum ikut diuji di salinan produksi.
+
+**Titik cek 3** (sesudah 3.8):
 
 ```bash
 pgro "select conname||'|'||convalidated from pg_constraint where conname in ('chk_umkm_profiles_latitude','chk_umkm_profiles_longitude','chk_umkm_profiles_latlon_pair','customer_profiles_food_interests_check','products_allergens_check','products_min_price_check') order by 1"   # 6 baris, semua t
@@ -197,9 +202,10 @@ Jangan naik ke `RANKER=acmfr` sebelum profil UMKM lengkap dan log shadow menunju
 
 ## 6. Rollback DB (hanya bila rilis dibatalkan)
 
-Syarat: backend yang menulis kolom baru **sudah dimatikan atau diturunkan**, karena INSERT produknya menyebut `allergens`, `tags`, dan kolom lain, dan adapter AC-MFR membaca `customer_profiles.food_interests`.
+Syarat: backend yang menulis kolom baru **sudah dimatikan atau diturunkan**, karena INSERT produknya menyebut `allergens`, `tags`, dan kolom lain, dan adapter AC-MFR membaca `customer_profiles.food_interests`. Backend baru juga membaca `users.token_version` di setiap request yang memakai token.
 
 ```bash
+pgmig token_version_down.sql
 pgmig customer_onboarding_down.sql
 pgmig price_check_down.sql
 pgmig allergens_down.sql
@@ -209,7 +215,7 @@ pgmig f3a_move_admin_products_down.sql
 pgmig f3a_acmfr_schema_down.sql
 ```
 
-Semua down idempoten (sudah diuji dua kali). Yang hilang: minat onboarding pembeli (`food_interests`), data alergen, `donation_offers.title`, snapshot harga order (`unit_price`/`price_tier`/`s_urg`), kota/koordinat UMKM dan pembeli, `tags`, `initial_stock`.
+Semua down idempoten (sudah diuji dua kali). Yang hilang: versi token (`users.token_version`), minat onboarding pembeli (`food_interests`), data alergen, `donation_offers.title`, snapshot harga order (`unit_price`/`price_tier`/`s_urg`), kota/koordinat UMKM dan pembeli, `tags`, `initial_stock`.
 
 Yang **tidak** dikembalikan oleh down:
 
